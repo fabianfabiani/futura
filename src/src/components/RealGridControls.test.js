@@ -1,0 +1,12 @@
+import React,{act} from 'react';
+import {createRoot} from 'react-dom/client';
+import RealGridControls from './RealGridControls';
+let root,host,engine;
+beforeEach(()=>{global.IS_REACT_ACT_ENVIRONMENT=true;host=document.createElement('div');document.body.appendChild(host);root=createRoot(host);engine={grids:[],capabilities:{create:true},queries:{previewGrid:jest.fn().mockResolvedValue({token:'t',at:Date.now(),budgetCap:'10',estimatedRequired:'9.9',levels:[{index:1,price:'90',quantity:'1',notional:'90'}]})},actions:{activateGrid:jest.fn().mockResolvedValue({message:'Activated'}),controlGrid:jest.fn().mockResolvedValue({message:'Stopped'})}};});
+afterEach(()=>{act(()=>root.unmount());host.remove();});
+const render=()=>act(()=>root.render(<RealGridControls engine={engine} position={{symbol:'BTCUSDT'}}/>));
+const button=t=>[...host.querySelectorAll('button')].find(b=>b.textContent===t);
+test('grid calculation never submits; activation is a separate explicit action',async()=>{render();await act(async()=>button('Calcular grid REAL').click());expect(engine.actions.activateGrid).not.toHaveBeenCalled();expect(host.textContent).toContain('0%');await act(async()=>button('Confirmar y activar grid REAL').click());expect(engine.actions.activateGrid).toHaveBeenCalledWith('t');});
+test('active plan exposes pause and cancel with its actual fill percentage',async()=>{engine.grids=[{id:'g',symbol:'BTCUSDT',status:'ACTIVE',remainingBudget:'8',levels:[{index:1,price:'90',quantity:'2',notional:'180',executedQty:'1',status:'PARTIAL'}]}];render();expect(host.textContent).toContain('50%');expect(button('Calcular grid REAL')).toBeUndefined();await act(async()=>button('Pausar grid').click());expect(engine.actions.controlGrid).toHaveBeenCalledWith({id:'g',action:'PAUSE'});await act(async()=>button('Cancelar reentradas').click());expect(engine.actions.controlGrid).toHaveBeenCalledWith({id:'g',action:'CANCEL'});});
+test('disconnected engine cannot activate an existing review',async()=>{render();await act(async()=>button('Calcular grid REAL').click());engine={...engine,capabilities:{create:false}};render();expect(button('Confirmar y activar grid REAL').disabled).toBe(true);});
+test('pause and cancel remain available when account data is stale',async()=>{engine.capabilities.create=false;engine.grids=[{id:'g',symbol:'BTCUSDT',status:'ACTIVE',remainingBudget:'10',levels:[]}];render();expect(button('Pausar grid').disabled).toBe(false);expect(button('Cancelar reentradas').disabled).toBe(false);});

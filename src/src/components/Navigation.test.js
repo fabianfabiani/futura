@@ -1,0 +1,31 @@
+import React, { act } from 'react';
+import { createRoot } from 'react-dom/client';
+import { MemoryRouter } from 'react-router-dom';
+import Navigation from './Navigation';
+const mockSet = jest.fn();
+const mockStart = jest.fn();
+const mockStop = jest.fn();
+let mockScanning = false;
+jest.mock('../context/MarketContext', () => ({ useMarket: () => ({ scanning: mockScanning, status: 'connected', start: mockStart, stop: mockStop }) }));
+jest.mock('../context/TradingContext', () => ({ useTrading: () => ({ settings: { mode: 'SIMULATION', autoByAlerts: true }, setSettings: mockSet }) }));
+test('destaca solo la sección actual y cambia modo sin activar automático', () => {
+  global.IS_REACT_ACT_ENVIRONMENT = true;
+  const host = document.createElement('div'); const root = createRoot(host);
+  act(() => root.render(<MemoryRouter initialEntries={['/operation-settings']} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}><Navigation /></MemoryRouter>));
+  expect(host.querySelectorAll('a[aria-current="page"]')).toHaveLength(1);
+  expect(host.querySelector('a[aria-current="page"]').textContent).toBe('Config. operaciones');
+  expect(host.textContent).not.toMatch(/Precios en vivo|Activar audio|Cuenta Binance|grids sin entrada/);
+  act(() => [...host.querySelectorAll('button')].find(b => b.textContent === 'Real').click());
+  expect(mockSet).toHaveBeenCalledWith({ mode: 'REAL', autoByAlerts: false });
+  act(() => [...host.querySelectorAll('button')].find(b => b.textContent === 'Escanear').click());
+  expect(mockStart).toHaveBeenCalledTimes(1);
+  mockScanning = true;
+  act(() => root.render(<MemoryRouter><Navigation /></MemoryRouter>));
+  act(() => [...host.querySelectorAll('button')].find(b => b.textContent === 'Escaneando').click());
+  expect(mockStop).toHaveBeenCalledTimes(1);
+  mockScanning = false;
+  act(() => root.render(<MemoryRouter><Navigation /></MemoryRouter>));
+  expect([...host.querySelectorAll('button')].some(b => b.textContent === 'Escanear')).toBe(true);
+  act(() => root.unmount());
+});
+

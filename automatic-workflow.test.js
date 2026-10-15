@@ -1,0 +1,188 @@
+const {test}=require('node:test');const assert=require('node:assert/strict');
+const {createDemoOrders}=require('./demo-orders');const {createDemoProtection}=require('./demo-protection');
+function fixture(native=false,symbol='BTCUSDT',onOrderPlan=()=>{}){
+ let positions=[],pending=null,history=[],groups=[],grids=[],lastOrder;const posts=[],algos=new Map();
+ const state={marginType:'CROSSED',settingsPosts:[],limitStatus:null,leverage:10,fill:true,timeout:false,other:[],normal:[],available:'1000'};
+ const contract={symbol:symbol,status:'TRADING',contractType:'PERPETUAL',quoteAsset:'USDT',filters:[{filterType:'LOT_SIZE',stepSize:'0.001',minQty:'0.001',maxQty:'10000'},{filterType:'PRICE_FILTER',tickSize:'0.01',minPrice:'0.01',maxPrice:'1000000'},{filterType:'MIN_NOTIONAL',notional:'5'}]};
+ const client={environment:'REAL',snapshot:async()=>({assets:[{asset:'USDT',availableBalance:state.available}],positions:[...positions,...state.other]}),openOrders:async()=>({orders:state.normal}),markPrice:async()=>({markPrice:state.markPrice||'100'}),exchangeInfo:async()=>({symbols:[contract]}),signed:async(path,p={},method='GET')=>{
+  if(path.endsWith('/leverage')&&method==='POST'){state.settingsPosts.push(p);state.leverage=p.leverage;return {leverage:p.leverage};}
+  if(path.endsWith('/marginType')&&method==='POST'){state.settingsPosts.push(p);state.marginType=p.marginType;return {code:200};}
+  if(path.endsWith('/dual'))return {dualSidePosition:false};if(path.endsWith('/multiAssetsMargin'))return {multiAssetsMargin:false};
+  if(path.endsWith('/symbolConfig'))return [{symbol:p.symbol,leverage:state.leverage,marginType:state.marginType,maxNotionalValue:'1000000'}];
+  if(path.endsWith('/commissionRate'))return {symbol:p.symbol,takerCommissionRate:'0.0004'};
+  if(path.endsWith('/openOrders'))return native?state.normal.filter(o=>o.status==='NEW'||o.status==='PARTIALLY_FILLED'):[];
+  if(path.endsWith('/openAlgoOrders'))return [...algos.values()].filter(o=>o.algoStatus==='NEW');
+  if(path.endsWith('/userTrades'))return [{id:1,orderId:1,qty:positions[0]?.quantity}];
+  if(path.endsWith('/algoOrder')){
+   if(method==='POST'){const o={...p,algoStatus:'NEW'};algos.set(p.clientAlgoId,o);return o;}
+   if(native&&method==='DELETE'){algos.get(p.clientAlgoId).algoStatus='CANCELED';return {code:200,clientAlgoId:p.clientAlgoId};}return algos.get(p.clientAlgoId);
+  }
+  if(native&&path.endsWith('/order')&&p.newClientOrderId?.startsWith('fsg-')&&method==='POST'){
+   assert.ok(grids.some(g=>g.levels.some(l=>l.clientOrderId===p.newClientOrderId&&l.status==='SENDING')));posts.push(p);
+   const o={...p,clientOrderId:p.newClientOrderId,orderId:posts.length,origQty:p.quantity,executedQty:'0',avgPrice:'0',cumQuote:'0',status:'NEW'};state.normal.push(o);return structuredClone(o);
+  }
+  if(native&&path.endsWith('/order')&&state.normal.some(o=>o.clientOrderId===p.origClientOrderId)){
+   const o=state.normal.find(o=>o.clientOrderId===p.origClientOrderId);if(method==='DELETE')o.status='CANCELED';return structuredClone(o);
+  }
+  if(path.endsWith('/order')&&method==='POST'){
+   assert.ok(pending);posts.push(p);
+   const qty=state.fill?p.quantity:String(Number(p.quantity)/2);
+   positions=[{symbol:p.symbol,quantity:p.side==='BUY'?qty:'-'+qty,entryPrice:'100',markPrice:'100',updateTime:1,positionSide:'BOTH'}];
+   state.available=String(Number(state.available)-Number(qty)*10.08);
+   const r={symbol:p.symbol,clientOrderId:p.newClientOrderId,side:p.side,type:p.type,price:p.price,orderId:1,origQty:p.quantity,executedQty:state.limitStatus==='NEW'?'0':qty,status:state.limitStatus||(state.fill?'FILLED':'EXPIRED')};
+   if(native&&p.reduceOnly==='true'){r.reduceOnly=true;positions=[];}lastOrder=r;if(state.limitStatus==='NEW')positions=[];if(state.timeout)throw Error('timeout');return r;
+  }
+  if(path.endsWith('/order')&&method==='GET')return lastOrder;
+  throw Error(path);
+ }};
+ const clone=x=>structuredClone(x);
+ const protection=createDemoProtection({client,store:{get:()=>clone(groups),set:g=>groups=clone(g)}});
+ const orders=createDemoOrders({onOrderPlan,gridExecutionMode:native?"EXCHANGE":"LOCAL",client,protection,gridStore:{get:()=>clone(grids),set:g=>grids=clone(g)},journal:{get:()=>pending,set:p=>pending=p,history:()=>history,record:r=>{const i=history.findIndex(h=>h.id===r.id);if(i<0)history.push(r);else history[i]=r;}}});
+ const config={entryType:'MARKET',firstPricePercent:0,maxOpenPositions:2,leverage:10,marginType:'CROSSED',budget:{unit:'USDT',amount:'100'},protection:{tpPercent:'1',slPercent:'10'},grid:{count:2,stepPercent:'2',factor:'1'}};
+ return {fillNative:index=>{const o=state.normal[index],q=Number(o.origQty),old=positions[0];Object.assign(o,{executedQty:o.origQty,avgPrice:o.price,cumQuote:String(q*Number(o.price)),status:'FILLED'});positions=[{...old,quantity:(Math.sign(Number(old.quantity))*(Math.abs(Number(old.quantity))+q)).toFixed(3),entryPrice:((Math.abs(Number(old.quantity))*Number(old.entryPrice)+q*Number(o.price))/(Math.abs(Number(old.quantity))+q)).toFixed(8),updateTime:old.updateTime+1}];},externalClose:()=>{positions=[];for(const g of groups)g.closed=true;for(const o of algos.values())o.algoStatus='FINISHED';},fillLimit:()=>{lastOrder={...lastOrder,status:'FILLED',executedQty:lastOrder.origQty};positions=[{symbol:lastOrder.symbol,quantity:lastOrder.side==='BUY'?lastOrder.origQty:'-'+lastOrder.origQty,entryPrice:'100',markPrice:'100',updateTime:1,positionSide:'BOTH'}];},client,orders,config,state,posts,protection,contract,grids:()=>grids,pending:()=>pending,history:()=>history,signal:{id:'alert1',symbol:symbol,side:'BUY'}};
+}
+test('automatic entry installs protective legs then reserves remaining budget in executable grid',async()=>{
+ const f=fixture();const r=await f.orders.executeAutomatic(f.config,f.signal,()=>{});
+ assert.equal(f.posts.length,1);assert.equal(f.posts[0].type,'MARKET');assert.ok(f.protection.active('BTCUSDT').legs.every(l=>l.status==='NEW'));assert.equal(f.grids()[0].status,'ACTIVE');assert.equal(f.grids()[0].levels.length,2);
+ assert.ok(Number(r.grid.remainingBudget)+Number(f.posts[0].quantity)*10.08<=100);assert.equal(f.pending(),null);assert.equal(f.history()[0].autoSignalId,'alert1');
+});
+test('no-grid automatic uses whole reviewed budget and preserves SHORT direction',async()=>{const f=fixture();f.config.grid=null;f.signal.side='SELL';const r=await f.orders.executeAutomatic(f.config,f.signal,()=>{});assert.equal(r.grid,null);assert.equal(f.posts[0].side,'SELL');assert.equal(f.protection.active('BTCUSDT').direction,'SHORT');});
+test('existing pair or max concurrent positions skips before POST',async()=>{for(const existing of [[{symbol:'BTCUSDT'}],[{symbol:'ETHUSDT'},{symbol:'SOLUSDT'}]]){const f=fixture();f.state.other=existing;await assert.rejects(f.orders.executeAutomatic(f.config,f.signal,()=>{}),e=>e.automaticSkip===true);assert.equal(f.posts.length,0);}});
+test('leverage mismatch or invalid complete grid never creates initial entry',async()=>{for(const mutate of [f=>f.state.leverage=20,f=>f.config.grid.stepPercent='6',f=>f.config.budget.amount='0.1']){const f=fixture();mutate(f);await assert.rejects(f.orders.executeAutomatic(f.config,f.signal,()=>{}));assert.equal(f.posts.length,0);}});
+test('partial or ambiguous initial execution never activates grid',async()=>{for(const mutate of [f=>f.state.fill=false,f=>f.state.timeout=true]){const f=fixture();mutate(f);await assert.rejects(f.orders.executeAutomatic(f.config,f.signal,()=>{}));assert.equal(f.posts.length,1);assert.equal(f.grids().length,0);}});
+test('revoked guard between planning and send prevents initial POST',async()=>{const f=fixture();let checks=0;await assert.rejects(f.orders.executeAutomatic(f.config,f.signal,()=>{if(++checks>1)throw Error('stopped');}),/stopped/);assert.equal(f.posts.length,0);});
+test('stop after entry leaves protected position but creates no grid',async()=>{const f=fixture();await assert.rejects(f.orders.executeAutomatic(f.config,f.signal,stage=>{if(stage==='GRID')throw Error('stopped');}),/stopped/);assert.equal(f.posts.length,1);assert.equal(f.grids().length,0);assert.ok(f.protection.active('BTCUSDT').legs.every(l=>l.status==='NEW'));});
+test('Unicode Binance contract names can use the same protected automatic workflow',async()=>{const f=fixture();f.contract.symbol='龙虾USDT';f.signal.symbol='龙虾USDT';f.config.grid=null;await f.orders.executeAutomatic(f.config,f.signal,()=>{});assert.equal(f.posts[0].symbol,'龙虾USDT');assert.ok(f.protection.active('龙虾USDT'));});
+
+const manualInput=f=>({symbol:f.signal.symbol,side:f.signal.side,budget:f.config.budget,protection:f.config.protection,grid:f.config.grid,maxOpenPositions:2});
+test('manual integrated grid review is read-only and confirmation uses single-use token',async()=>{
+ const f=fixture();const review=await f.orders.previewStrategy(manualInput(f));assert.equal(f.posts.length,0);assert.equal(f.grids().length,0);assert.equal(review.gridLevels.length,2);
+ const r=await f.orders.submitStrategy({token:review.token});assert.equal(f.posts.length,1);assert.equal(r.grid.status,'ACTIVE');assert.ok(f.history()[0].strategyId);assert.equal(f.history()[0].autoSignalId,undefined);
+ await assert.rejects(f.orders.submitStrategy({token:review.token}),/nuevamente/);assert.equal(f.posts.length,1);
+});
+test('manual strategy revalidates exchange leverage and consumes a failed review',async()=>{
+ const f=fixture();const r=await f.orders.previewStrategy(manualInput(f));f.state.leverage=20;await assert.rejects(f.orders.submitStrategy({token:r.token}),/apalancamiento/);assert.equal(f.posts.length,0);await assert.rejects(f.orders.submitStrategy({token:r.token}),/nuevamente/);
+});
+test('expired manual strategy cannot send and partial initial fill cannot activate grid',async()=>{
+ const f=fixture();const r=await f.orders.previewStrategy(manualInput(f));const realNow=Date.now;Date.now=()=>r.at+31000;
+ try{await assert.rejects(f.orders.submitStrategy({token:r.token}),/venció/);}finally{Date.now=realNow;}assert.equal(f.posts.length,0);
+ const g=fixture();const review=await g.orders.previewStrategy(manualInput(g));g.state.fill=false;await assert.rejects(g.orders.submitStrategy({token:review.token}),/ejecución completa/);assert.equal(g.posts.length,1);assert.equal(g.grids().length,0);
+});
+
+test('direct manual grid executes without a review token and keeps protective legs',async()=>{
+ const f=fixture();const result=await f.orders.executeManual(manualInput(f));
+ assert.equal(f.posts.length,1);assert.equal(result.grid.status,'ACTIVE');assert.equal(f.pending(),null);
+ assert.ok(f.protection.active('BTCUSDT').legs.every(l=>l.status==='NEW'));
+});
+test('direct manual timeout never resends on a second click',async()=>{
+ const f=fixture();f.state.timeout=true;
+ await assert.rejects(f.orders.executeManual({...manualInput(f),grid:null}),/sin confirmación/);
+ await assert.rejects(f.orders.executeManual({...manualInput(f),grid:null}),/pendiente/);
+ assert.equal(f.posts.length,1);
+});
+
+test('manual settings are applied and verified before opening; active pairs prevent changes',async()=>{
+ const f=fixture();await f.orders.executeManual({...manualInput(f),grid:null,settings:{leverage:5,marginType:'ISOLATED'}});
+ assert.deepEqual(f.state.settingsPosts,[{symbol:'BTCUSDT',marginType:'ISOLATED'},{symbol:'BTCUSDT',leverage:5}]);assert.equal(f.posts.length,1);
+ const g=fixture();g.state.other=[{symbol:'BTCUSDT',quantity:'1'}];
+ await assert.rejects(g.orders.executeManual({...manualInput(g),settings:{leverage:5,marginType:'ISOLATED'}}),/No se cambia/);
+ assert.equal(g.state.settingsPosts.length,0);assert.equal(g.posts.length,0);
+});
+test('direct manual validation taking longer than thirty seconds does not expire a review',async()=>{
+ const f=fixture(),original=f.client.snapshot,now=Date.now;let elapsed=0;
+ Date.now=()=>now()+elapsed;f.client.snapshot=async()=>{elapsed+=15000;return original();};
+ try{await f.orders.executeManual(manualInput(f));assert.equal(f.posts.length,1);}finally{Date.now=now;}
+});
+
+test('manual grid survives an uncertain entry and reconciliation never duplicates entry or grid',async()=>{
+ const f=fixture();f.state.timeout=true;
+ await assert.rejects(f.orders.executeManual(manualInput(f)),/sin confirmación/);
+ assert.ok(f.pending().gridIntent);assert.equal(f.grids().length,0);
+ await f.orders.reconcile();assert.equal(f.pending(),null);assert.equal(f.grids().length,1);
+ assert.equal(f.grids()[0].levels.length,2);assert.equal(f.grids()[0].sourceEntryId,f.history()[0].id);
+ await f.orders.monitor();await f.orders.reconcile();assert.equal(f.grids().length,1);assert.equal(f.posts.length,1);
+});
+
+test('manual grid activation retries after a read failure without losing its saved budget',async()=>{
+ const f=fixture(),original=f.client.signed;let fail=true;
+ f.client.signed=async(path,p,m)=>{if(fail&&path.endsWith('/userTrades'))throw Error('network');return original(path,p,m);};
+ await assert.rejects(f.orders.executeManual(manualInput(f)),/grid pendiente/);
+ assert.equal(f.pending(),null);assert.equal(f.history()[0].reconciliationPending,true);assert.equal(f.grids().length,0);
+ fail=false;await f.orders.monitor();assert.equal(f.grids().length,1);assert.equal(f.history()[0].reconciliationPending,false);assert.equal(f.posts.length,1);
+});
+
+test('LIMIT entry stays in Binance without blocking global journal and installs protection on fill',async()=>{
+ const f=fixture();f.state.limitStatus='NEW';
+ const r=await f.orders.executeManual({...manualInput(f),grid:null,entryType:'LIMIT',limitPrice:'100'});
+ assert.equal(r.workingLimit,true);assert.equal(f.posts[0].type,'LIMIT');assert.equal(f.posts[0].timeInForce,'GTC');assert.equal(f.posts[0].price,'100');assert.equal(f.pending(),null);assert.equal(f.protection.active('BTCUSDT'),undefined);
+ f.fillLimit();await f.orders.monitor();assert.equal(f.history()[0].workingLimit,false);assert.ok(f.protection.active('BTCUSDT').legs.every(l=>l.status==='NEW'));assert.equal(f.posts.length,1);
+});
+test('LIMIT grid waits for complete initial fill then activates once',async()=>{
+ const f=fixture();f.state.limitStatus='NEW';const r=await f.orders.executeManual({...manualInput(f),entryType:'LIMIT',limitPrice:'100'});
+ assert.equal(r.grid,null);assert.equal(f.grids().length,0);f.fillLimit();await f.orders.monitor();assert.equal(f.grids().length,1);await f.orders.monitor();assert.equal(f.grids().length,1);assert.equal(f.posts.length,1);
+});
+
+test('partial LIMIT fill is protected and grid activates only after the remainder fills',async()=>{
+ const f=fixture();f.state.limitStatus='PARTIALLY_FILLED';f.state.fill=false;
+ const r=await f.orders.executeManual({...manualInput(f),entryType:'LIMIT',limitPrice:'100'});
+ assert.equal(r.entry.workingLimit,true);assert.ok(f.protection.active('BTCUSDT'));assert.equal(f.grids().length,0);
+ f.fillLimit();await f.orders.monitor();assert.equal(f.history()[0].workingLimit,false);assert.equal(f.grids().length,1);assert.equal(f.posts.length,1);
+});
+
+test('LIMIT protection timeout retains its cycle id and completes without resending entry',async()=>{
+ const f=fixture(),original=f.client.signed;let fail=true;
+ f.client.signed=async(path,p,m)=>{const result=await original(path,p,m);if(fail&&m==='POST'&&path.endsWith('/algoOrder')){fail=false;throw Error('timeout');}return result;};
+ const r=await f.orders.executeManual({...manualInput(f),grid:null,entryType:'LIMIT',limitPrice:'100'});
+ assert.ok(r.protectionGroupId);assert.equal(r.reconciliationPending,true);await f.orders.monitor();assert.equal(f.history()[0].reconciliationPending,false);assert.ok(f.protection.active('BTCUSDT').legs.every(l=>l.status==='NEW'));assert.equal(f.posts.length,1);
+});
+
+test('manual SHORT builds all reentries even while mark changes during post-fill activation',async()=>{
+ const f=fixture();let mark=100;f.client.markPrice=async()=>({markPrice:String(mark+=0.013)});
+ const r=await f.orders.executeManual({symbol:'BTCUSDT',side:'SELL',budget:{unit:'USDT',amount:'120'},grid:{count:3,stepPercent:'2',factor:'1.8'},protection:{tpPercent:'2',slPercent:'10'}});
+ assert.equal(r.entry.status,'FILLED');assert.equal(r.grid.status,'ACTIVE');assert.equal(r.grid.levels.length,3);
+ assert.ok(r.grid.levels.every(l=>l.status==='WAITING'));assert.equal(f.posts.length,1);
+});
+
+
+test('manual grid can reopen a pair after its previous position closed externally',async()=>{
+ const f=fixture();const input={symbol:'BTCUSDT',side:'BUY',entryType:'MARKET',budget:f.config.budget,protection:f.config.protection,grid:f.config.grid,maxOpenPositions:2};
+ await f.orders.executeManual(input);const old=f.grids()[0];assert.ok(Number(old.remainingBudget)>0);
+ await f.orders.controlGrid({id:old.id,action:'PAUSE'});f.externalClose();
+ await f.orders.executeManual(input);
+ assert.equal(f.posts.length,2);assert.equal(f.grids().find(g=>g.id===old.id).status,'FINISHED');assert.equal(f.grids().find(g=>g.id===old.id).remainingBudget,'0');assert.equal(f.grids().filter(g=>g.status==='ACTIVE').length,1);
+});
+
+test('native integrated manual entry posts initial market G1 then every LIMIT reentry once',async()=>{
+ const f=fixture(true);const result=await f.orders.executeManual(manualInput(f));
+ assert.equal(f.posts.length,3);assert.equal(f.posts[0].type,'MARKET');assert(f.posts.slice(1).every(p=>p.type==='LIMIT'&&p.timeInForce==='GTC'));assert.equal(f.grids()[0].entryOrder.index,1);assert.equal(f.grids()[0].entryOrder.executedQty,f.posts[0].quantity);
+ await f.orders.runGrid();assert.equal(f.posts.length,3);assert.equal(f.grids()[0].status,'ACTIVE');
+});
+
+test('native fill updates the real protective engine to the new Binance average',async()=>{
+ const f=fixture(true);await f.orders.executeManual(manualInput(f));const old=f.protection.active('BTCUSDT').entryPrice;
+ f.fillNative(0);f.fillNative(1);f.state.markPrice='96';await f.orders.runGrid();const row=f.grids()[0];
+ assert.equal(row.status,'FINISHED',row.message);assert.notEqual(f.protection.active('BTCUSDT').entryPrice,old);assert.equal(f.protection.active('BTCUSDT').entryPrice,row.expected.entryPrice);assert.equal(f.protection.active('BTCUSDT').quantity,row.expected.quantity);assert.equal(f.posts.length,3);
+});
+
+test('native full close cancels every remaining LIMIT before sending reduce-only for verified concurrent fills',async()=>{
+ const f=fixture(true);await f.orders.executeManual(manualInput(f));const expected={...f.grids()[0].expected};f.fillNative(0);
+ const result=await f.orders.submit({symbol:'BTCUSDT',action:'CLOSE',expectedPosition:expected});
+ assert.equal(result.status,'FILLED');assert.equal(f.posts.length,4);assert.equal(f.posts[3].reduceOnly,'true');assert(Number(f.posts[3].quantity)>Number(f.posts[0].quantity));assert(f.state.normal.every(o=>['FILLED','CANCELED'].includes(o.status)));
+});
+
+ test('single-letter QUSDT supports manual single and exchange grid entries',async()=>{
+ for(const grid of [null,{count:2,stepPercent:'2',factor:'1'}]){
+ const f=fixture(true,'QUSDT');
+ const result=await f.orders.executeManual({...manualInput(f),symbol:'QUSDT',grid});
+ assert.equal(f.posts[0].symbol,'QUSDT');assert.equal(f.posts[0].type,'MARKET');
+ assert.equal(f.posts.length,grid?3:1);
+ if(grid){assert.equal(result.grid.status,'ACTIVE');assert.ok(f.posts.slice(1).every(p=>p.symbol==='QUSDT'&&p.type==='LIMIT'));}
+ }
+ });
+
+test('manual grid publishes planned levels before sending and clears projection after completion',async()=>{
+ const events=[];let f;f=fixture(true,'QUSDT',p=>events.push({p,posts:f.posts.length}));
+ await f.orders.executeManual({...manualInput(f),symbol:'QUSDT'});
+ assert.equal(events[0].posts,0);assert.deepEqual(events[0].p.levels.map(l=>l.label),['G1','G2','G3','SL','TP']);
+ assert.deepEqual(events.at(-1).p.levels,[]);
+});

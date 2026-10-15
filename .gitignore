@@ -1,0 +1,21 @@
+node_modules/
+**/node_modules/
+src/build/
+dist-build-*/
+releases/
+*.log
+.env
+.env.*
+!.env.example
+
+# Local browser profiles, verification output and private working notes
+.parity-visual-profile/
+.verify-*/
+parity-preview.*
+CONTINUAR_AQUI.md
+PROMPT-RECONSTRUCCION.md
+native-grid-verification.json
+*.pem
+*.key
+*.pfx
+*.p12

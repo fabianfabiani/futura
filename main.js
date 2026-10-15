@@ -1,0 +1,224 @@
+const { app, BrowserWindow, ipcMain, dialog, safeStorage } = require('electron');
+const { pathToFileURL } = require('url');
+const { createHash } = require('node:crypto');
+const { createFuturesClient } = require('./binance-demo');
+const { resolveEnvironment } = require('./futures-environment');
+const { createAutomaticTrading } = require('./automatic-trading');
+const { createDemoOrders } = require('./demo-orders');
+const { createDemoProtection } = require('./demo-protection');
+const { createDcaState } = require('./dca-state');
+const { createTrailing } = require('./futures-trailing');
+const { createUserStream } = require('./futures-user-stream');
+const { createPriceFeed } = require('./futures-price-feed');
+const WebSocket = require('ws');
+const Store = require('electron-store');
+const runtime = resolveEnvironment({ ...process.env, FUTURASIGNALS_ENVIRONMENT: process.env.FUTURASIGNALS_ENVIRONMENT || (app.isPackaged ? 'REAL' : 'DEMO') });
+const orderStore = new Store({ name: runtime.journalName });
+const path = require('path');
+const { createCredentialVault, createCredentialGate } = require('./credential-vault');
+const vault = createCredentialVault({ safeStorage, store: orderStore, environment: runtime.environment });
+const credentialGate = createCredentialGate();
+function credentials() {
+ const apiKey = process.env[runtime.keyVariable], secret = process.env[runtime.secretVariable];
+ return apiKey && secret ? { apiKey, secret } : app.isReady?.() ? vault.read() : {};
+}
+
+// REAL always loads bundled local assets, never an unauthenticated dev server.
+const isDev = !app.isPackaged && runtime.environment !== 'REAL' && process.env.FUTURASIGNALS_UI_MODE !== 'BUILT';
+const hasInstance = app.requestSingleInstanceLock();
+if (!hasInstance) app.quit();
+const demo = createFuturesClient({ environment: runtime.environment, credentials: () => {
+ const { apiKey, secret } = credentials();
+ if (apiKey && secret) {
+  const fingerprint = createHash('sha256').update(apiKey).digest('hex');
+  const previous = orderStore.get('keyFingerprint', null);
+  if (previous && previous !== fingerprint) {
+   throw Object.assign(Error(`La clave ${runtime.environment} cambió. Revisá la cuenta y los ciclos guardados antes de migrar el registro; no se enviarán órdenes con esta clave.`), { code: 'ACCOUNT_CHANGED' });
+  }
+ }
+ return { apiKey, secret };
+}, onAuthenticated: () => {
+ if (!orderStore.get('keyFingerprint', null)) {
+  orderStore.set('keyFingerprint', createHash('sha256').update(credentials().apiKey).digest('hex'));
+ }
+} });
+const allowedURL = isDev ? 'http://localhost:3000/' : pathToFileURL(path.join(__dirname,'src','build','index.html')).href;
+const protection = createDemoProtection({ client: demo, store: {
+ get: () => orderStore.get('protections', []), set: value => orderStore.set('protections', value)
+} });
+const trailing = createTrailing({ now: () => demo.serverNow(), store: {
+ get: () => orderStore.get('trailing', []), set: value => orderStore.set('trailing', value)
+} });
+const dca = createDcaState({ store: { get: () => orderStore.get('dcaPlans', []), set: value => orderStore.set('dcaPlans', value) } });
+let mainWindow;
+const orders = createDemoOrders({ onOrderPlan: data=>{const win=mainWindow;if(win&&!win.isDestroyed()&&win.webContents.getURL?.().split('#')[0]===allowedURL)win.webContents.send('binance-demo:orderPlan',data);}, client: demo, protection, trailing, dca, credentialRevision:()=>orderStore.get('credentialRevision',0), gridStore: { get: () => orderStore.get('gridExecutions', []), set: value => { orderStore.set('gridExecutions', value); const win=mainWindow; if(win&&!win.isDestroyed()&&win.webContents.getURL?.().split('#')[0]===allowedURL)win.webContents.send('binance-demo:gridChanged',value); } }, journal: {
+ get: () => orderStore.get('pending', null), set: value => orderStore.set('pending', value),
+ history: () => orderStore.get('history', []),
+ record: record => orderStore.set('history', [record, ...orderStore.get('history', []).filter(item => item.id !== record.id && (item.workingLimit||item.reconciliationPending)), ...orderStore.get('history', []).filter(item => item.id !== record.id&&!item.workingLimit&&!item.reconciliationPending).slice(0,200)])
+} });
+const historyCache=require('./real-history').createHistoryCache({read:input=>require('./real-history').readClosedHistory(demo,orderStore.get('history',[]),input,orders.gridState()),scope:()=>String(orderStore.get('credentialRevision',0))+':'+orderStore.get('keyFingerprint','unlinked'),store:{get:()=>orderStore.get('closedHistoryCache',{}),set:value=>orderStore.set('closedHistoryCache',value)}});
+const automatic = createAutomaticTrading({client:demo,orders,credentialRevision:()=>orderStore.get('credentialRevision',0),store:{get:()=>orderStore.get('automaticHistory',[]),set:value=>orderStore.set('automaticHistory',value)}});
+let accountSymbols=[];
+let historyTimer,historyRunning=false,lastIncomeCheck=0,lastHistoryPoll=0;
+async function refreshHistory(){
+ if(historyRunning)return;historyRunning=true;
+ try{
+  const symbols=new Set([...accountSymbols,...orderStore.get('history',[]).map(r=>r.symbol)]);
+  if(Date.now()-lastIncomeCheck>60000){
+   const endTime=Date.now(),startTime=lastIncomeCheck?lastIncomeCheck-60000:endTime-7*86400000;
+   try{const income=await credentialGate.run(()=>demo.signed('/fapi/v1/income',{incomeType:'REALIZED_PNL',startTime,endTime,limit:1000}));if(Array.isArray(income)){for(const row of income)if(row.symbol)symbols.add(row.symbol);lastIncomeCheck=endTime;}}catch{}
+  }
+  await credentialGate.run(()=>historyCache.refresh([...symbols]));
+ }finally{historyRunning=false;}
+}
+function scheduleHistory(){clearTimeout(historyTimer);historyTimer=setTimeout(()=>{void refreshHistory().catch(()=>{});},750);}
+
+let gridMonitorInFlight=null;
+function runGridMonitor() {
+ if(gridMonitorInFlight)return gridMonitorInFlight;
+ const before=JSON.stringify(orders.gridState());
+ gridMonitorInFlight=credentialGate.run(()=>orders.runGrid()).then(()=>{
+   if(before!==JSON.stringify(orders.gridState())) {
+     historyCache.invalidate(orders.gridState().map(g=>g.symbol));scheduleHistory();
+     const win=mainWindow;
+     if(win&&!win.isDestroyed()&&win.webContents.getURL?.().split('#')[0]===allowedURL)win.webContents.send('binance-demo:accountChanged',{environment:runtime.environment});
+   }
+ }).catch(()=>{}).finally(()=>{gridMonitorInFlight=null;});
+ return gridMonitorInFlight;
+}
+const priceFeed = createPriceFeed({ environment: runtime.environment, now:()=>demo.serverNow(), WebSocketImpl: WebSocket, onPrice: tick => { credentialGate.run(() => orders.priceTick(tick)).then(hit=>{if(hit)void runGridMonitor();}).catch(() => {}); const win=mainWindow; if(win&&!win.isDestroyed()&&win.webContents.getURL?.().split('#')[0]===allowedURL)win.webContents.send('binance-demo:markPrice',{...tick,environment:runtime.environment}); } });
+let eventMonitorTimer;
+const userStream=createUserStream({environment:runtime.environment,now:()=>demo.serverNow(),client:{userStream:method=>credentialGate.run(()=>demo.userStream(method))},WebSocketImpl:WebSocket,revision:()=>orderStore.get('credentialRevision',0),onChange:state=>{
+ historyCache.invalidate(state.symbols);scheduleHistory();
+ if(state.lastEventAt){clearTimeout(eventMonitorTimer);eventMonitorTimer=setTimeout(()=>{void monitorDemo().then(()=>runGridMonitor()).catch(()=>{});},500);}
+ const win=mainWindow;
+ if(win&&!win.isDestroyed()&&win.webContents.getURL?.().split('#')[0]===allowedURL)win.webContents.send('binance-demo:accountChanged',state);
+}});
+let chartContracts=null;
+let monitorInFlight = null;
+function monitorDemo() {
+ if (!monitorInFlight) monitorInFlight = credentialGate.run(() => orders.monitor()).then(result => {if(result?.account)accountSymbols=result.account.positions.map(p=>p.symbol);return { ...result, priceFeed: priceFeed.status() };}).finally(() => { monitorInFlight = null; });
+ return monitorInFlight;
+}
+for (const [channel, handler] of [['credentialStatus', () => vault.status()], ['saveCredentials', async input => {
+ if (runtime.environment !== 'REAL' || isDev) throw Error('Abrí la versión portable para configurar tu cuenta REAL.');
+ if (process.env[runtime.keyVariable] || process.env[runtime.secretVariable]) throw Error('Esta sesión usa claves de variables de entorno. Quitalas y reiniciá para usar las claves guardadas.');
+ return credentialGate.replace(() => vault.verifyAndSave(input, async pair => {
+  const verification = createFuturesClient({ environment: runtime.environment, credentials: () => pair });
+  const account = await verification.snapshot();
+  const pending = await verification.openOrders();
+  return { positions: account.positions, orders: pending.orders };
+ }));
+}], ['cancelChartOrder',input=>orders.cancelChartOrder(input)], ['closedHistory',input=>historyCache.get(input)], ['executeManual',input=>orders.executeManual(input)], ['symbolSettings',input=>orders.symbolSettings(input)], ['userStreamState',()=>userStream.status()], ['previewStrategy',input=>orders.previewStrategy(input)], ['submitStrategy',input=>orders.submitStrategy(input)], ['automaticArm',input=>automatic.arm(input)], ['automaticStop',()=>automatic.stop()], ['automaticState',()=>automatic.state()], ['automaticPulse',input=>automatic.pulse(input)], ['automaticSignal',input=>automatic.signal(input)], ['gridState', () => orders.gridState()], ['previewGrid', input => orders.previewGrid(input)], ['activateGrid', input => orders.activateGrid(input)], ['controlGrid', input => orders.controlGrid(input)], ['executions', input => demo.executions(input)], ['openOrders', async () => {
+ const result = await demo.openOrders();
+ if(!chartContracts||Date.now()-chartContracts.at>3600000)chartContracts={at:Date.now(),data:await demo.exchangeInfo()};
+ const contracts=chartContracts.data;
+ return { ...result, orders: result.orders.map(order => {
+  const group = protection.active(order.symbol);
+  const kind=order.type==='TAKE_PROFIT_MARKET'?'TP':order.type==='STOP_MARKET'?'SL':null;
+  const gridOwned=orders.gridState().some(g=>!['CANCELED','FINISHED'].includes(g.status)&&g.levels.some(l=>l.clientOrderId===order.clientOrderId));
+  const editableProtection = !gridOwned&&order.type==='LIMIT'&&order.positionSide==='BOTH'&&['NEW','PARTIALLY_FILLED'].includes(order.status)?'LIMIT':group && order.status === 'NEW' && order.closePosition && order.positionSide==='BOTH' && kind && (!group.change || ['CONFIRMED','FAILED'].includes(group.change.phase)) ? kind : null;
+  return { ...order, editableProtection, priceTick: editableProtection ? (group?.tickSize || contracts.symbols.find(c=>c.symbol===order.symbol)?.filters.find(f=>f.filterType==='PRICE_FILTER')?.tickSize) : null };
+ }) };
+}], ['saveDca', input => orders.saveDca(input)], ['cancelDca', input => orders.cancelDca(input)], ['previewDca', input => orders.previewDca(input)], ['moveProtection', input => orders.moveProtection(input)], ['stopTrailing', input => orders.stopTrailing(input)], ['config', () => ({ environment: runtime.environment })], ['diagnose', input => orders.diagnose(input)], ['preview', async input => ({ ...await orders.preview(input), credentialRevision: orderStore.get('credentialRevision', 0) })], ['submit', input => {
+ if (input?.expectedCredentialRevision !== undefined && input.expectedCredentialRevision !== orderStore.get('credentialRevision', 0)) throw Error('Las claves cambiaron; revisá nuevamente la operación.');
+ return orders.submit(input);
+}], ['reconcile', () => orders.reconcile()], ['monitor', monitorDemo], ['protect', input => orders.protect(input)]]) {
+ ipcMain.handle('binance-demo:' + channel, async (event, input) => {
+  if (!event.senderFrame || event.senderFrame !== event.sender.mainFrame || event.senderFrame.url.split('#')[0] !== allowedURL) {
+   return { ok: false, error: 'Origen no autorizado.' };
+  }
+  try { const data=await (['saveCredentials','monitor'].includes(channel) ? handler(input) : credentialGate.run(() => handler(input)));if(['submit','executeManual','cancelChartOrder','reconcile'].includes(channel)){historyCache.invalidate(input?.symbol?[input.symbol]:undefined);scheduleHistory();}return {ok:true,data}; }
+  catch (error) { return { ok: false, error: error.message, code: error.code, httpStatus: error.httpStatus }; }
+ });
+}
+ipcMain.handle('binance-demo:snapshot', async event => {
+ const frame = event.senderFrame;
+ if (!frame || frame !== event.sender.mainFrame || frame.url.split('#')[0] !== allowedURL) {
+  return { ok: false, error: 'Origen no autorizado.' };
+ }
+ try { const data=await credentialGate.run(() => demo.snapshot());const owner=String(orderStore.get('credentialRevision',0))+':'+orderStore.get('keyFingerprint','unlinked');data.positions=data.positions.map(p=>({...p,...require('./real-history').openCosts(p,orderStore.get('history',[]),orderStore.get('closedHistoryCache',{})[owner+':'+p.symbol]?.data)}));data.trailing=trailing.list();data.entryRecords=orderStore.get('history',[]).filter(r=>['OPEN','ADD'].includes(r.action)).map(r=>({id:r.id,symbol:r.symbol,action:r.action,entryType:r.entryType,createdAt:r.createdAt,side:r.side,quantity:r.quantity,executedQty:r.executedQty,avgPrice:r.avgPrice,status:r.status}));accountSymbols=data.positions.map(p=>p.symbol);userStream.ensure();void userStream.tick();return { ok: true, data }; }
+ catch (error) { return { ok: false, error: error.message, code: error.code, httpStatus: error.httpStatus }; }
+});
+
+function createWindow(){
+ const win=new BrowserWindow({width:1280,height:820,minWidth:1000,minHeight:650,webPreferences:{preload:path.join(__dirname,'preload.js'),nodeIntegration:false,contextIsolation:true,sandbox:true,backgroundThrottling:false}});
+ mainWindow = win;
+ let recovered = false;
+ let recovering = false;
+ const logFailure = (event, details) => {
+  try {
+   require('node:fs').appendFileSync(path.join(app.getPath('userData'), 'interface-errors.log'), JSON.stringify({ time: new Date().toISOString(), event, ...details }) + '\n');
+  } catch { /* Logging must not prevent recovery. */ }
+ };
+ const loadInterface = () => (isDev ? win.loadURL('http://localhost:3000') : win.loadFile(path.join(__dirname,'src','build','index.html'))).catch(() => {});
+ const recover = async () => {
+  if (quitting || win.isDestroyed() || recovering) return;
+  recovering = true;
+  try {
+   if (!recovered) {
+    recovered = true;
+    await loadInterface();
+   } else {
+    const result = await dialog.showMessageBox(win, { type: 'error', title: 'FuturaSignals', message: 'La interfaz dejó de responder.', detail: 'Podés volver a cargarla. El diagnóstico se guardó en interface-errors.log. Revisá el estado de tus posiciones al volver.', buttons: ['Volver a cargar', 'Cerrar aplicación'], defaultId: 0, cancelId: 1 });
+    if (win.isDestroyed() || quitting) return;
+    if (result.response === 0) await loadInterface();
+    else app.quit();
+   }
+  } finally { recovering = false; }
+ };
+ win.on('closed', () => { automatic.stop(); if (mainWindow === win) mainWindow = null; });
+ win.webContents.on('render-process-gone', (_event, details) => {
+  automatic.stop();
+  logFailure('render-process-gone', { reason: details.reason, exitCode: details.exitCode });
+  void recover();
+ });
+ win.webContents.on('did-fail-load', (_event, errorCode, _description, _url, isMainFrame) => {
+  if (isMainFrame && errorCode !== -3) {
+   logFailure('did-fail-load', { errorCode });
+   void dialog.showMessageBox(win, { type: 'error', title: 'FuturaSignals', message: 'No se pudo cargar la aplicación.', detail: 'Cerrá y abrí FuturaSignals con Abrir-PRUEBAS.cmd. El diagnóstico quedó guardado en interface-errors.log.' });
+  }
+ });
+ win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+ win.webContents.on('will-navigate', (event, url) => { if(url.split('#')[0] !== allowedURL) event.preventDefault(); });
+ void loadInterface();
+}
+let monitorTimer;
+let priceTimer;
+let lastGridPoll=0;
+let quitting = false;
+app.whenReady().then(() => {
+ if (!hasInstance) return;
+ createWindow();
+ async function tick() {
+  try { if (credentials().apiKey && credentials().secret) {
+   // Account polling reconciles existing orders. The price loop can execute explicitly activated grids.
+   // Reconciliation may finish the TP/SL
+   // already requested with a filled entry and clean up owned conditional orders.
+   try { await monitorDemo(); } catch { /* UI reports the next explicit refresh result. */ }
+  }
+  } catch { /* Report protected-storage failures through the connection UI. */ }
+  if (!quitting) monitorTimer = setTimeout(tick, 10000);
+ }
+ tick();
+ async function prices() {
+  void userStream.tick();
+  try {
+   if (credentials().apiKey && credentials().secret) {
+    if(Date.now()-lastHistoryPoll>60000){lastHistoryPoll=Date.now();void refreshHistory().catch(()=>{});}
+    priceFeed.setSymbols([...accountSymbols,...orders.trailingSymbols()]);
+    await credentialGate.run(() => orders.runTrailing());
+    if(Date.now()-lastGridPoll>=5000){lastGridPoll=Date.now();await runGridMonitor();}
+   }
+  } catch { /* Persistent order/trailing state is available in the UI. */ }
+  if (!quitting) priceTimer = setTimeout(prices, 1000);
+ }
+ prices();
+});
+app.on('before-quit', () => { userStream.stop(); automatic.stop(); quitting = true; clearTimeout(monitorTimer); clearTimeout(priceTimer);clearTimeout(historyTimer); priceFeed.stop(); });
+app.on('second-instance', () => {
+ const win = BrowserWindow.getAllWindows()[0];
+ if (win) { if (win.isMinimized()) win.restore(); win.focus(); }
+});
+app.on('window-all-closed',()=>{if(process.platform!=='darwin')app.quit();});
+app.on('activate',()=>{if(hasInstance && BrowserWindow.getAllWindows().length===0)createWindow();});

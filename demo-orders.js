@@ -1,0 +1,564 @@
+const { validateAutomaticConfig } = require('./automatic-trading');
+const { createGridExecution } = require('./grid-execution');
+const { randomUUID } = require('node:crypto');
+const { validateProtection, buildProtection } = require('./demo-protection');
+const { assessEntry, sizeBudget, checkBudget } = require('./demo-risk');
+const { diagnoseDemo } = require('./demo-diagnostics');
+const { samePosition } = require('./futures-trailing');
+const { matches: matchesDcaPosition } = require('./dca-state');
+const { buildDcaPlan, addDcaCosts } = require('./dca-plan');
+const terminal = new Set(['FILLED', 'CANCELED', 'EXPIRED', 'EXPIRED_IN_MATCH', 'REJECTED']);
+function validateQuantity(quantity, filters) {
+  const text = String(quantity);
+  if (!/^\d+(\.\d{1,18})?$/.test(text) || !(Number(text) > 0)) throw Error('Cantidad inválida. Usá unidades del activo.');
+  const scaled = value => {
+    const [whole, fraction = ''] = String(value).split('.');
+    return BigInt(whole) * 10n ** 18n + BigInt(fraction.padEnd(18, '0'));
+  };
+  const qty = scaled(text);
+  for (const f of filters.filter(f => ['LOT_SIZE', 'MARKET_LOT_SIZE'].includes(f.filterType))) {
+    if (qty < scaled(f.minQty) || qty > scaled(f.maxQty) ||
+        (scaled(f.stepSize) > 0n && qty % scaled(f.stepSize) !== 0n)) throw Error('Cantidad fuera de los límites o paso permitido por Binance.');
+  }
+  if (!filters.some(f => f.filterType === 'LOT_SIZE')) throw Error('Faltan reglas de cantidad.');
+  return text;
+}
+const SCALE = 10n ** 18n;
+function decimal(value) {
+  if (!/^\d+(\.\d{1,18})?$/.test(String(value))) throw Error('Cantidad o porcentaje inválido.');
+  const [a,b='']=String(value).split('.'); return BigInt(a)*SCALE+BigInt(b.padEnd(18,'0'));
+}
+function format(value) { return `${value/SCALE}.${String(value%SCALE).padStart(18,'0')}`.replace(/\.?0+$/,'') || '0'; }
+function reductionQuantity(position, percent, filters) {
+  const pct=decimal(percent), original=decimal(String(position.quantity).replace(/^-/,''));
+  if(!pct || pct>=100n*SCALE)throw Error('Reducir requiere más de 0% y menos de 100%. Para todo, usá Cerrar posición.');
+  const gcd=(a,b)=>b?gcd(b,a%b):a;let step=1n;
+  for(const f of filters.filter(f=>['LOT_SIZE','MARKET_LOT_SIZE'].includes(f.filterType))){const v=decimal(f.stepSize);if(v)step=step/gcd(step,v)*v;}
+  const quantity=original*pct/(100n*SCALE)/step*step;
+  validateQuantity(format(quantity),filters);validateQuantity(format(original-quantity),filters);
+  return format(quantity);
+}
+function createDemoOrders({ client, journal, protection, trailing, dca, gridStore, credentialRevision, gridExecutionMode="EXCHANGE", onOrderPlan=()=>{} }) {
+  let busy = false;
+  let background = null, manualWaiting = false;
+  // A read/maintenance cycle is not an open position. Wait for it once, without
+  // retrying a submitted order or releasing its durable journal.
+  async function foreground(fn) {
+    if (manualWaiting) throw Error('Ya hay una solicitud de envío o consulta en curso.');
+    manualWaiting = true;
+    try { if (background) await background.catch(() => {}); return await fn(); }
+    finally { manualWaiting = false; }
+  }
+  function maintenance(fn) {
+    if (manualWaiting || busy || background) return Promise.resolve(null);
+    const task = fn(); background = task;
+    return task.finally(() => { if (background === task) background = null; });
+  }
+
+  const strategyReviews=new Map();
+  const grid = gridStore ? createGridExecution({client,store:gridStore,protection,trailing,validateQuantity,credentialRevision,executionMode:gridExecutionMode}) : null;
+  async function remember(entry, order, localRejection = false) {
+    if (entry.trailingId && !localRejection && (order.symbol !== entry.symbol || order.clientOrderId !== entry.id ||
+        !['NEW', 'PARTIALLY_FILLED', ...terminal].includes(order.status) || !/^\d+(\.\d+)?$/.test(String(order.executedQty)))) {
+      throw Error('La confirmación del cierre trailing no coincide con la orden registrada.');
+    }
+    if(['CLOSE','REDUCE','ADD'].includes(entry.action)&&!localRejection&&(order.symbol!==entry.symbol||order.clientOrderId!==entry.id||order.side!==entry.side||order.type!==(entry.entryType||'MARKET')||order.reduceOnly!==(['CLOSE','REDUCE'].includes(entry.action))||decimal(order.origQty)!==decimal(entry.quantity)||decimal(order.executedQty)>decimal(entry.quantity)||!['NEW','PARTIALLY_FILLED',...terminal].includes(order.status)))throw Error('La respuesta no coincide con la reducción registrada.');
+    if((entry.autoSignalId||entry.strategyId)&&!localRejection&&(order.symbol!==entry.symbol||order.clientOrderId!==entry.id||order.side!==entry.side||order.type!==(entry.entryType||'MARKET')||decimal(order.origQty)!==decimal(entry.quantity)||decimal(order.executedQty)>decimal(entry.quantity)||!['NEW','PARTIALLY_FILLED',...terminal].includes(order.status)))throw Error('La respuesta no coincide con la entrada automática.');
+    const record = { ...entry, ...(Number.isSafeInteger(order.orderId)?{orderId:order.orderId}:{}), protectionError: undefined, reconciliationPending: false, status: order.status || 'UNKNOWN',
+      executedQty: order.executedQty || '0', workingLimit:entry.entryType==='LIMIT'&&!terminal.has(order.status), updatedAt: Date.now() };
+    // Preserve a repair marker across crashes until the retry has completed.
+    if(!entry.reconciliationPending)journal.record?.(record);
+    if ((terminal.has(record.status)||entry.entryType==='LIMIT') && !entry.closedDuringLimit && entry.action === 'OPEN' && entry.protection && Number(record.executedQty) > 0) {
+      try {
+        let group=protection.active(entry.symbol);
+        if(entry.entryType==='LIMIT'){
+          const position=(await client.snapshot()).positions.find(p=>p.symbol===entry.symbol);
+          if(!position||Math.sign(Number(position.quantity))!==(entry.side==='BUY'?1:-1)||decimal(String(position.quantity).replace(/^-/,''))!==decimal(record.executedQty))throw Error('Ejecución límite pendiente de conciliar con la posición.');
+          if(group&&record.protectionGroupId!==group.id)throw Error('El ciclo de protección cambió durante la entrada límite.');
+          if(group&&group.legs.some(l=>l.status!=='NEW'))group=await protection.resume(entry.symbol);
+          if(group&&!samePosition({...group,positionVersion:Number(group.positionVersion)},position)){
+            await protection.rebaseGrid({symbol:entry.symbol,groupId:group.id,previous:{...group,updateTime:group.positionVersion},position,fillId:entry.id+':'+record.executedQty,settings:entry.protection});
+            const row=trailing?.list().find(r=>r.id===group.id);if(row&&!['STOPPED','FINISHED'].includes(row.status))trailing.update(row.id,{quantity:position.quantity,entryPrice:position.entryPrice,positionVersion:Number(position.updateTime),status:'WAITING',bestPrice:null,stopPrice:null,lastEvent:0});
+          }
+        }
+        if(!group){try{group=await protection.install(entry.symbol,entry.protection);}finally{if(entry.entryType==='LIMIT')record.protectionGroupId=protection.active(entry.symbol)?.id;}}
+        record.protectionGroupId=group.id;
+        if (trailing && entry.protection.trailing && (!record.workingLimit)) trailing.sync(protection.list(), (await client.snapshot()).positions);
+      } catch (error) {
+        record.protectionError = 'Entrada ejecutada; TP/SL incompletos: ' + error.message;
+        if(entry.entryType==='LIMIT'){record.reconciliationPending=true;record.confirmedOrder=order;}
+        journal.record?.(record);
+      }
+    }
+    if(terminal.has(record.status)&&entry.action==='REDUCE'&&decimal(record.executedQty)>0n){
+      try {
+        const position=(await client.snapshot()).positions.find(p=>p.symbol===entry.symbol);
+        const remaining=decimal(String(entry.previousPosition.quantity).replace(/^-/,''))-decimal(record.executedQty);
+        if(!position||(Number(position.quantity)>0)!==(Number(entry.previousPosition.quantity)>0)||decimal(String(position.quantity).replace(/^-/,''))!==remaining||decimal(position.entryPrice)!==decimal(entry.previousPosition.entryPrice))throw Object.assign(Error('La posición cambió fuera de la reducción; revisá TP/SL y trailing.'),{reviewRequired:true});
+        if(entry.protectionGroupId){
+          await protection.adoptReduction({symbol:entry.symbol,groupId:entry.protectionGroupId,previous:entry.previousPosition,position,orderId:entry.id});
+          const row=trailing?.list().find(r=>r.id===entry.protectionGroupId);
+          if(row&&!['STOPPED','FINISHED'].includes(row.status))trailing.update(row.id,{quantity:position.quantity,entryPrice:position.entryPrice,positionVersion:Number(position.updateTime),...(row.status==='REVIEW'?{status:row.bestPrice?'ACTIVE':'WAITING'}:{}),message:'Cantidad actualizada por reducción confirmada.'});
+        }
+      }catch(error){record.protectionError=error.message;journal.record?.(record);if(!error.reviewRequired)throw error;}
+    }
+    if((terminal.has(record.status)||entry.entryType==='LIMIT')&&!entry.closedDuringLimit&&entry.action==='ADD'&&decimal(record.executedQty)>0n&&String(entry.reconciledExecutedQty)!==String(record.executedQty)){
+      try{
+        if(!Number.isSafeInteger(order.orderId))throw Error('Falta identificador de la ejecución del aporte.');
+        // Query this order, not the account's last trade: Binance can return
+        // older/unrelated fills when using the latter as a cursor.
+        const trades=await client.signed('/fapi/v1/userTrades',{symbol:entry.symbol,orderId:order.orderId,limit:1000});
+        if(!Array.isArray(trades)||trades.length>=1000||new Set(trades.map(t=>String(t.id))).size!==trades.length||trades.some(t=>!/^\d+$/.test(String(t.id))||String(t.orderId)!==String(order.orderId))||trades.reduce((n,t)=>n+decimal(t.qty),0n)!==decimal(record.executedQty))throw Error('Ejecuciones del aporte pendientes de conciliar.');
+        const position=(await client.snapshot()).positions.find(p=>p.symbol===entry.symbol);
+        const expected=decimal(String(entry.previousPosition.quantity).replace(/^-/,''))+decimal(record.executedQty);
+        if(!position||(Number(position.quantity)>0)!==(Number(entry.previousPosition.quantity)>0)||decimal(String(position.quantity).replace(/^-/,''))!==expected)throw Object.assign(Error('La posición no coincide con el aporte; revisá sus protecciones.'),{reviewRequired:true});
+        await protection.adoptAddition({symbol:entry.symbol,groupId:entry.protectionGroupId,previous:entry.reconciledPosition||entry.previousPosition,position,orderId:entry.entryType==='LIMIT'?entry.id+':'+record.executedQty:entry.id});
+        record.reconciledPosition={...position};record.reconciledExecutedQty=record.executedQty;
+        const row=trailing?.list().find(r=>r.id===entry.protectionGroupId);
+        if(row&&!['STOPPED','FINISHED'].includes(row.status))trailing.update(row.id,{quantity:position.quantity,entryPrice:position.entryPrice,positionVersion:Number(position.updateTime),status:'WAITING',bestPrice:null,stopPrice:null,lastEvent:0,message:'Promedio actualizado por aporte; trailing reiniciado.'});
+      }catch(error){
+        // The exchange has already confirmed the terminal order. Keep repair
+        // work durable, but do not mislabel it as an uncertain send globally.
+        record.protectionError=error.message;
+        record.reconciliationPending=!error.reviewRequired;
+        record.confirmedOrder=order;
+        journal.record?.(record);
+      }
+    }
+    if(entry.action==='CLOSE'&&record.status==='FILLED'&&decimal(record.executedQty)===decimal(entry.quantity)) {
+      for(const old of journal.history?.().filter(r=>r.symbol===entry.symbol&&r.gridIntent&&!r.gridId&&r.createdAt<=entry.createdAt)||[]) {
+        journal.record?.({...old,gridIntentCanceled:true,reconciliationPending:false,protectionError:undefined});
+      }
+    }
+    if (terminal.has(record.status)||entry.entryType==='LIMIT') {
+      if(record.status==='FILLED'&&!entry.closedDuringLimit&&!entry.gridIntentCanceled&&entry.gridIntent&&!entry.gridId&&!record.protectionError){
+        try {
+          if(entry.gridIntent.revision!== (credentialRevision?.()??0))throw Object.assign(Error('Cambió la cuenta del grid pendiente.'),{reviewRequired:true});
+          const existing=grid?.list().find(g=>g.sourceEntryId===entry.id);
+          if(existing)record.gridId=existing.id;
+          else {
+            const position=(await client.snapshot()).positions.find(p=>p.symbol===entry.symbol);
+            if(!position||Math.sign(Number(position.quantity))!==(entry.side==='BUY'?1:-1)||decimal(String(position.quantity).replace(/^-/,''))!==decimal(record.executedQty))throw Object.assign(Error('La posición cambió antes de recuperar el grid.'),{reviewRequired:true});
+            const review=await grid.preview({symbol:entry.symbol,...entry.gridIntent.input});
+            const plan=await grid.activate(review.token,()=>{if(entry.gridIntent.revision!==(credentialRevision?.()??0))throw Error('Cambió la cuenta del grid.');},entry.id);
+            record.gridId=plan.id;
+          }
+        }catch(error){record.protectionError='Entrada confirmada; grid pendiente: '+error.message;record.reconciliationPending=!error.reviewRequired;record.confirmedOrder=order;}
+      }
+      journal.record?.(record);
+      if (entry.trailingId) trailing.finishOrder(entry, record);
+      if(journal.get()?.id===entry.id)journal.set(null);
+    }
+    return record;
+  }
+  async function reconcile() {
+    if (busy) throw Error('Hay una operación en curso.');
+    busy = true;
+    try {
+      const entry = journal.get();
+      if (!entry) return null;
+      const order = await client.signed('/fapi/v1/order', { symbol: entry.symbol, origClientOrderId: entry.id });
+      return await remember(entry, order);
+    } finally { busy = false; }
+  }
+  async function submit(input = {}, previewOnly = false, trailingRow = null, held = false, beforeDispatch = null) {
+    if (!trailingRow && !held && busy) throw Error('Hay una operación en curso.');
+    if (!trailingRow && !held) busy = true;
+    try {
+      if (journal.get()) throw Error('Hay una orden pendiente de verificar. Consultá su estado antes de enviar otra.');
+      const { symbol, action, side } = input;
+      let canceledNative=[];
+      const entryType=input.entryType||'MARKET';
+      if(!['MARKET','LIMIT'].includes(entryType)||entryType==='LIMIT'&&!['OPEN','ADD'].includes(action))throw Error('Tipo de entrada inválido.');
+      if(journal.history?.().some(r=>r.symbol===symbol&&r.workingLimit))throw Error('Ya hay una entrada límite pendiente en este par.');
+      if(action!=='CLOSE'&&journal.history?.().some(r=>r.symbol===symbol&&r.reconciliationPending))throw Error('Este par está conciliando su ejecución confirmada.');
+      if(action==='OPEN'&&grid?.hasActive(symbol))await grid.reconcileClosed();
+      if(grid?.hasActive(symbol)){
+        if(action==='CLOSE'){for(const row of grid.list().filter(r=>r.symbol===symbol&&!['FINISHED','CANCELED'].includes(r.status))){const canceled=await grid.control({id:row.id,action:'CANCEL'});if(canceled.executionMode==='EXCHANGE')canceledNative.push(canceled);}}
+        else throw Error('El par tiene un grid activo.');
+      }
+      if (typeof symbol !== 'string' || !/^[\p{L}\p{N}]{1,40}USDT$/u.test(symbol) ||
+          !['OPEN', 'CLOSE', 'REDUCE', 'ADD'].includes(action)) throw Error('Operación inválida.');
+      if (action === 'OPEN' && !['BUY', 'SELL'].includes(side)) throw Error('Lado inválido.');
+      const requestedProtection = action === 'OPEN' && input.protection ? validateProtection(input.protection) : null;
+      if (requestedProtection && !protection) throw Error('Motor de protección no disponible.');
+      if (requestedProtection?.trailing && !trailing) throw Error('Motor de trailing no disponible.');
+      if (action === 'OPEN' && protection?.active(symbol)) throw Error('Quedan protecciones del ciclo anterior por verificar.');
+      const [mode,normal,algo,rawAccount,info]=await Promise.all([
+        client.signed('/fapi/v1/positionSide/dual'),client.signed('/fapi/v1/openOrders',{symbol}),
+        client.signed('/fapi/v1/openAlgoOrders',{symbol}),client.snapshot(),client.exchangeInfo()
+      ]);
+      if (mode.dualSidePosition !== false) throw Error('Esta etapa requiere modo One-way; no se cambia automáticamente.');
+      if (!Array.isArray(normal) || !Array.isArray(algo) || normal.length ||
+          algo.some(order => !['CLOSE','REDUCE','ADD'].includes(action) || !protection?.owns(order))) {
+        throw Error('El par tiene órdenes pendientes o no pudo verificarse. Resolvelas en la cuenta Binance conectada antes de continuar.');
+      }
+      const account = grid ? grid.reserveAccount(rawAccount) : rawAccount;
+      const position = account.positions.find(p => p.symbol === symbol);
+      if (action === 'OPEN' && position) throw Error('El par ya tiene posición. No se duplica ni se revierte.');
+      if (['CLOSE','REDUCE','ADD'].includes(action) && !position) throw Error('No hay posición abierta.');
+      const ownFillsDuringCancel=action==='CLOSE'&&input.expectedPosition&&canceledNative.some(g=>{
+        if(!g.basePosition||['quantity','entryPrice','updateTime'].some(k=>String(g.expected[k])!==String(input.expectedPosition[k]))||Math.sign(Number(g.basePosition.quantity))!==Math.sign(Number(position.quantity)))return false;
+        const base=decimal(String(g.basePosition.quantity).replace(/^-/,'')),quantity=base+g.levels.reduce((a,l)=>a+decimal(l.executedQty||'0'),0n);
+        if(quantity!==decimal(String(position.quantity).replace(/^-/,'')))return false;
+        const quote=base*decimal(g.basePosition.entryPrice)/SCALE+g.levels.reduce((a,l)=>a+decimal(l.cumQuote||'0'),0n);
+        const delta=quote*SCALE/quantity-decimal(position.entryPrice);return (delta<0n?-delta:delta)<=10000000000n;
+      });
+      if (['CLOSE','REDUCE','ADD'].includes(action) && input.expectedPosition && !ownFillsDuringCancel && ['quantity','entryPrice','updateTime'].some(key => String(position[key]) !== String(input.expectedPosition[key]))) throw Error('La posición cambió; actualizá la cuenta antes de cerrarla.');
+      if (trailingRow && !samePosition(trailingRow, position)) throw Error('La posición cambió antes del cierre trailing. Revisala.');
+      const contract = info.symbols.find(s => s.symbol === symbol && s.status === 'TRADING' &&
+        s.contractType === 'PERPETUAL' && s.quoteAsset === 'USDT');
+      if (!contract) throw Error('Contrato no disponible.');
+      const reductionGroup=['REDUCE','ADD'].includes(action)?protection?.active(symbol):null;
+      if(['REDUCE','ADD'].includes(action)){
+        if(!input.expectedPosition)throw Error('Revisá la posición antes de reducirla.');
+        if(reductionGroup&&(!samePosition({...reductionGroup,positionVersion:Number(reductionGroup.positionVersion)},position)||reductionGroup.legs.some(l=>l.status!=='NEW'&&!(action==='REDUCE'&&l.userCanceled&&l.status==='CANCELED'))||reductionGroup.change&&!['CONFIRMED','FAILED'].includes(reductionGroup.change.phase)))throw Error('Verificá las protecciones antes de reducir.');
+      }
+      if(action==='ADD'&&(!reductionGroup||!input.budget))throw Error('Sumar requiere TP/SL propios activos y un presupuesto revisado.');
+      if(action==='ADD'&&(reductionGroup.legs.some(l=>!algo.some(o=>o.clientAlgoId===l.params.clientAlgoId))||['REVIEW','CLOSING'].includes(trailing?.list().find(r=>r.id===reductionGroup.id)?.status)))throw Error('Verificá TP/SL y trailing antes de sumar.');
+      if(entryType==='LIMIT'){
+        const f=contract.filters.find(f=>f.filterType==='PRICE_FILTER'),v=decimal(input.limitPrice);
+        if(!f||!v||!decimal(f.tickSize)||v%decimal(f.tickSize)||v<decimal(f.minPrice)||(decimal(f.maxPrice)>0n&&v>decimal(f.maxPrice)))throw Error('Precio límite fuera del paso o rango permitido.');
+      }
+      const riskClient=entryType==='LIMIT'?{...client,markPrice:async()=>({markPrice:String(input.limitPrice)})}:client;
+      const sizingContract=entryType==='LIMIT'?{...contract,filters:contract.filters.filter(f=>f.filterType!=='MARKET_LOT_SIZE')}:contract;
+      const sized = ['OPEN','ADD'].includes(action) && input.budget ? await sizeBudget(riskClient, account, sizingContract, input.budget, input.quantityCap) : null;
+      const quantity = validateQuantity(action==='REDUCE'?reductionQuantity(position,input.percent,contract.filters):action === 'CLOSE' ? String(position.quantity).replace(/^-/, '') : sized?.quantity ?? input.quantity, sizingContract.filters);
+      const estimate = ['OPEN','ADD'].includes(action) ? await assessEntry(riskClient, account, sizingContract, quantity, action==='ADD'?String(position.quantity).replace(/^-/,''):'0', sized?.context) : null;
+      if (sized) checkBudget(estimate, sized.budgetCap, input.expectedConfig);
+      const projected = requestedProtection ? buildProtection({ symbol, quantity: side === 'BUY' ? quantity : '-' + quantity,
+        entryPrice: estimate.markPrice }, requestedProtection, contract) : null;
+      if(previewOnly&&action==='REDUCE')return {environment:client.environment,symbol,action,quantity,percent:String(input.percent),remainingQuantity:format(decimal(String(position.quantity).replace(/^-/,''))-decimal(quantity)),expectedPosition:{quantity:position.quantity,entryPrice:position.entryPrice,updateTime:position.updateTime}};
+      if(action==='REDUCE'&&input.quantityCap!==undefined&&decimal(quantity)>decimal(input.quantityCap))throw Error('La cantidad cambió; revisá nuevamente.');
+      if(action==='ADD'&&previewOnly)return {...estimate,environment:client.environment,action,symbol,side:Number(position.quantity)>0?'BUY':'SELL',budgetCap:sized.budgetCap,levels:reductionGroup.legs.map(l=>({kind:l.kind,price:l.params.triggerPrice})),expectedPosition:{quantity:position.quantity,entryPrice:position.entryPrice,updateTime:position.updateTime}};
+      let lastTradeId;
+      if(action==='ADD'){
+        const trades=await client.signed('/fapi/v1/userTrades',{symbol,limit:1});
+        if(!Array.isArray(trades)||trades.length!==1||!/^\d+$/.test(String(trades[0].id)))throw Error('No se pudo verificar la última ejecución del par.');
+        lastTradeId=String(trades[0].id);
+        const fresh=(await client.snapshot()).positions.find(p=>p.symbol===symbol);
+        if(!fresh||['quantity','entryPrice','updateTime'].some(k=>String(fresh[k])!==String(position[k])))throw Error('La posición cambió antes del aporte.');
+      }
+      if (previewOnly) return { ...estimate, ...(sized ? { budgetCap: sized.budgetCap } : {}), environment: client.environment, side, levels: projected?.legs.map(leg => ({ kind: leg.kind, price: leg.params.triggerPrice })) || [] };
+      if(beforeDispatch)await beforeDispatch();
+      const id = 'fs-' + randomUUID().replace(/-/g, '');
+      const params = { symbol, side: ['CLOSE','REDUCE'].includes(action) ? (Number(position.quantity) > 0 ? 'SELL' : 'BUY') : action==='ADD'?(Number(position.quantity)>0?'BUY':'SELL'):side,
+        type: entryType, quantity, ...(entryType==='LIMIT'?{price:String(input.limitPrice),timeInForce:'GTC'}:{}),newClientOrderId: id, newOrderRespType: 'RESULT',
+        ...(['CLOSE','REDUCE'].includes(action) ? { reduceOnly: 'true' } : {}) };
+      // Persist BEFORE dispatch. Ambiguous responses never cause an automatic resend.
+      const entry = { id, symbol, action, entryType, takerCommissionRate:estimate?.takerCommissionRate, side: params.side, quantity, protection: requestedProtection, createdAt: Date.now(), ...(input.gridIntent?{gridIntent:input.gridIntent}:{}), ...(input.autoSignalId?{autoSignalId:input.autoSignalId}:{}),...(input.strategyId?{strategyId:input.strategyId}:{}),
+        ...(['CLOSE','REDUCE','ADD'].includes(action)?{previousPosition:{...position},protectionGroupId:reductionGroup?.id,...(action==='ADD'?{lastTradeId}: {})}:{}),
+        ...(trailingRow ? { trailingId: trailingRow.id } : {}) };
+      journal.set(entry);
+      if (trailingRow) trailing.update(trailingRow.id, { status: 'CLOSING', closeId: id, message: 'Cierre enviado; esperando confirmación.' });
+      journal.record?.({ ...entry, status: 'SENDING', executedQty: '0' });
+      try {
+        const result = await client.signed('/fapi/v1/order', params, 'POST');
+        return await remember(entry, result);
+      } catch (error) {
+        if (error.definitiveRejection) {
+          await remember(entry, { status: 'REJECTED', executedQty: '0' }, true);
+          throw error;
+        }
+        journal.record?.({ ...entry, status: 'UNKNOWN', executedQty: '0', updatedAt: Date.now() });
+        throw Error('Envío sin confirmación. No repitas la orden: usá Verificar última orden.');
+      }
+    } finally { if (!trailingRow && !held) busy = false; }
+  }
+  async function monitor() {
+    if (busy) throw Error('Hay una operación en curso.');
+    busy = true;
+    try {
+    let warning = '';
+    if (journal.get()) {
+      try {
+        const entry = journal.get();
+        const order = await client.signed('/fapi/v1/order', { symbol: entry.symbol, origClientOrderId: entry.id });
+        await remember(entry, order);
+      }
+      catch (error) { warning = error.message; }
+    }
+    for(const entry of journal.history?.().filter(r=>r.workingLimit)||[]){
+      try{
+        let order=await client.signed('/fapi/v1/order',{symbol:entry.symbol,origClientOrderId:entry.id});
+        if(entry.protectionGroupId&&['NEW','PARTIALLY_FILLED'].includes(order.status)&&!(await client.snapshot()).positions.some(p=>p.symbol===entry.symbol)){
+          order=await client.signed('/fapi/v1/order',{symbol:entry.symbol,origClientOrderId:entry.id},'DELETE');
+          if(order.status!=='CANCELED')throw Error('Cancelación del remanente límite pendiente.');
+          entry.closedDuringLimit=true;
+        }
+        await remember(entry,order);
+      }catch(error){warning=[warning,error.message].filter(Boolean).join(' ');}
+    }
+    if(grid&&!journal.get())await grid.syncNative();
+    if (protection) {
+      for(const entry of journal.history?.().filter(r=>r.reconciliationPending&&!r.workingLimit&&r.confirmedOrder)||[]){
+        try{await remember(entry,entry.confirmedOrder);}catch(error){warning=[warning,error.message].filter(Boolean).join(' ');}
+      }
+      warning = [warning, ...(await protection.monitor())].filter(Boolean).join(' ');
+    }
+    let account = null;
+    try {
+      account = await client.snapshot();
+      await grid?.reconcileClosed(account);
+      if (trailing && protection) trailing.sync(protection.list().filter(g=>!journal.history?.().some(r=>r.symbol===g.symbol&&r.workingLimit)), account.positions);
+      dca?.observe(account.positions);
+    }
+    catch (error) { warning = [warning, error.message].filter(Boolean).join(' '); }
+    return { account, warning, grids: grid?.list() || [], dcaPlans: dca?.list() || [], pending: journal.get(), history: journal.history?.() || [], protections: protection?.list() || [], trailing: trailing?.list() || [] };
+    } finally { busy = false; }
+  }
+  async function protect(input = {}) {
+    if (busy || journal.get()) throw Error('Primero verificá la operación en curso.');
+    if (!protection || typeof input.symbol !== 'string' || !/^[\p{L}\p{N}]{1,40}USDT$/u.test(input.symbol)) throw Error('Par o motor de protección inválido.');
+    busy = true;
+    try {
+      if(input.expectedPosition){const p=(await client.snapshot()).positions.find(p=>p.symbol===input.symbol);if(!p||['quantity','entryPrice','updateTime'].some(k=>String(p[k])!==String(input.expectedPosition[k])))throw Error('La posición cambió; actualizá antes de configurar TP/SL.');}
+      if (input.trailing && !trailing) throw Error('Motor de trailing no disponible.');
+      const result = input.resume === true ? await protection.resume(input.symbol) : await protection.install(input.symbol, input);
+      if (trailing) trailing.sync(protection.list(), (await client.snapshot()).positions);
+      return result;
+    } finally { busy = false; }
+  }
+  async function diagnose(input = {}) {
+    if (busy) throw Error('Hay una operación en curso.');
+    busy = true;
+    try { return await diagnoseDemo({ client, journal, protection, symbol: input.symbol }); }
+    finally { busy = false; }
+  }
+  async function moveProtection(input = {}) {
+    if(input.kind==='LIMIT')return editLimit(input,false);
+    if (busy || journal.get()) throw Error('Hay una operación pendiente. Verificá su estado antes de mover niveles.');
+    if (!protection || typeof input.symbol !== 'string' || !/^[\p{L}\p{N}]{1,40}USDT$/u.test(input.symbol)) throw Error('Par inválido.');
+    busy = true;
+    try {
+      if(input.expectedPosition){const p=(await client.snapshot()).positions.find(p=>p.symbol===input.symbol);if(!p||['quantity','entryPrice','updateTime'].some(k=>String(p[k])!==String(input.expectedPosition[k])))throw Error('La posición cambió; revisá el nivel nuevamente.');}
+      return await (grid?.hasActive(input.symbol)?grid.protectionMove(input,()=>protection.move(input)):protection.move(input));
+    }
+    finally { busy = false; }
+  }
+  async function editLimit(input,cancel){
+    if(busy)throw Error('Ya hay una modificación en curso.');
+    busy=true;
+    try{
+      const match=/^order:(\d+)$/.exec(String(input.orderId));
+      if(!match||typeof input.symbol!=='string'||!/^[\p{L}\p{N}]{1,40}USDT$/u.test(input.symbol))throw Error('Orden límite inválida.');
+      const order=await client.signed('/fapi/v1/order',{symbol:input.symbol,orderId:match[1]});
+      if(grid?.list().some(g=>!['CANCELED','FINISHED'].includes(g.status)&&g.levels.some(l=>l.clientOrderId===order.clientOrderId)))throw Error('Reentrada en ejecución: usá Cancelar reentradas para detener el grid.');
+      if(String(order.orderId)!==match[1]||order.symbol!==input.symbol||order.type!=='LIMIT'||order.positionSide!=='BOTH'||!['NEW','PARTIALLY_FILLED'].includes(order.status)||!['BUY','SELL'].includes(order.side))throw Error('La orden límite ya no está pendiente.');
+      if(input.expectedPrice!==undefined&&decimal(order.price)!==decimal(input.expectedPrice))throw Error('La orden cambió en Binance.');
+      let params={symbol:input.symbol,orderId:match[1]};
+      if(!cancel){
+        const contract=(await client.exchangeInfo()).symbols.find(c=>c.symbol===input.symbol);
+        const filter=contract?.filters.find(f=>f.filterType==='PRICE_FILTER');const price=decimal(input.price);
+        if(!filter||!price||price%decimal(filter.tickSize)||price<decimal(filter.minPrice)||(decimal(filter.maxPrice)>0n&&price>decimal(filter.maxPrice)))throw Error('Precio límite fuera del paso o rango del contrato.');
+        params={...params,side:order.side,quantity:order.origQty,price:String(input.price),...(order.reduceOnly===true?{reduceOnly:'true'}:{})};
+      }
+      // No automatic mutation retry: retain the exchange order identity.
+      const result=await client.signed('/fapi/v1/order',params,cancel?'DELETE':'PUT');
+      if(String(result.orderId)!==match[1]||result.symbol!==input.symbol||(!cancel&&decimal(result.price)!==decimal(input.price))||(cancel&&result.status!=='CANCELED'))throw Error('Binance no confirmó el cambio; se consultará la orden.');
+      return {...result,change:{phase:'CONFIRMED'}};
+    }finally{busy=false;}
+  }
+  async function previewDca(input = {}, persist = false) {
+    if (busy || journal.get()) throw Error('Verificá la operación pendiente antes de calcular DCA.');
+    if (typeof input.symbol !== 'string' || !/^[\p{L}\p{N}]{1,40}USDT$/u.test(input.symbol)) throw Error('Par inválido.');
+    busy = true;
+    try {
+      if ((await client.signed('/fapi/v1/positionSide/dual')).dualSidePosition !== false) throw Error('El plan requiere One-way.');
+      const rawAccount = await client.snapshot();
+      const account = grid ? grid.reserveAccount(rawAccount) : rawAccount;
+      const position = account.positions.find(p => p.symbol === input.symbol);
+      if (!position) throw Error('No hay posición abierta para planificar DCA.');
+      const contract = (await client.exchangeInfo()).symbols.find(s => s.symbol === input.symbol && s.status === 'TRADING' && s.contractType === 'PERPETUAL' && s.quoteAsset === 'USDT');
+      if (!contract) throw Error('Contrato no disponible.');
+      const group = protection?.active(input.symbol);
+      const sl = group?.legs.find(l => l.kind === 'SL' && l.status === 'NEW');
+      const plan = buildDcaPlan({ ...input, position, contract, slPrice: sl?.params.triggerPrice, validateQuantity });
+      const assessment = await assessEntry(client, account, contract, plan.addedQuantity, plan.initialQuantity);
+      const result = addDcaCosts(plan, assessment);
+      if (!persist) return result;
+      if (!dca) throw Error('Registro DCA no disponible.');
+      const latest = (await client.snapshot()).positions.find(p => p.symbol === input.symbol);
+      if (!matchesDcaPosition(result, latest)) throw Error('La posición cambió durante el cálculo. Volvé a calcular el plan.');
+      // Saving is always recalculated in the main process; renderer levels are ignored.
+      return { ...dca.register(result), message: 'Plan DCA guardado en observación; no enviará órdenes.' };
+    } finally { busy = false; }
+  }
+  async function runTrailing() {
+    if (!trailing || busy || journal.get()) return;
+    busy = true;
+    try {
+      for (const row of trailing.triggered()) {
+        try {
+          const position = (await client.snapshot()).positions.find(p => p.symbol === row.symbol);
+          if (!position) { trailing.update(row.id, { status: 'FINISHED', message: 'La posición ya está cerrada.' }); continue; }
+          if (!samePosition(row, position)) throw Error('La posición cambió; revisá el cierre trailing.');
+          await submit({ symbol: row.symbol, action: 'CLOSE' }, false, row);
+        } catch (error) {
+          if (!journal.get()) trailing.update(row.id, { status: 'REVIEW', message: error.message });
+        }
+        if (journal.get()) break;
+      }
+    } finally { busy = false; }
+  }
+  function stopTrailing(input = {}) {
+    if (busy || journal.get()) throw Error('Primero verificá la operación en curso.');
+    const row = trailing?.list().find(r => r.id === input.id);
+    if (!row || !['WAITING', 'ACTIVE', 'TRIGGERED', 'REVIEW'].includes(row.status)) throw Error('Trailing no disponible para detener.');
+    trailing.update(row.id, { status: 'STOPPED', message: 'Trailing detenido por el usuario. El SL permanece en Binance.' });
+    return { message: 'Trailing detenido. El SL permanece en Binance.' };
+  }
+  function checkAutomaticReady(account,held=false,symbol=null){
+    if((busy&&!held)||journal.get())throw Error('Verificá la operación pendiente antes de activar automático.');
+    for(const g of protection?.list()||[]){
+      if(symbol&&g.symbol!==symbol)continue;
+      if(g.closed)continue;
+      const position=account?.positions.find(p=>p.symbol===g.symbol);
+      if(g.legs.some(l=>l.status!=='NEW')||g.change&&!['CONFIRMED','FAILED'].includes(g.change.phase)||account&&!samePosition({...g,positionVersion:Number(g.positionVersion)},position))throw Error('Hay una protección o posición propia por verificar: '+g.symbol);
+    }
+    if(trailing?.list().some(r=>(!symbol||r.symbol===symbol)&&['REVIEW','CLOSING'].includes(r.status)))throw Error('Hay un trailing pendiente de revisión.');
+    if(grid?.list().some(g=>!['FINISHED','CANCELED'].includes(g.status)&&g.levels.some(l=>(g.executionMode==='EXCHANGE'?['SENDING','UNKNOWN','SETTLING']:['SENDING','UNKNOWN','PENDING','SETTLING']).includes(l.status))))throw Error('Hay una reentrada pendiente de conciliar.');
+  }
+  async function executeAutomatic(config, signal, check, previewOnly=false) {
+    if(busy||journal.get())throw Error('Hay una orden pendiente; automático detenido para revisión.');
+    busy=true;
+    try {
+      check();
+      const raw=await client.snapshot();
+      await grid?.reconcileClosed(raw);
+      trailing?.sync(protection?.list()||[],raw.positions);
+      checkAutomaticReady(raw,true,signal.manual?signal.symbol:null);
+      const pending=await client.openOrders();
+      const occupied=new Set([...raw.positions.map(p=>p.symbol),...pending.orders.map(o=>o.symbol),...(grid?.list()||[]).filter(g=>!['FINISHED','CANCELED'].includes(g.status)).map(g=>g.symbol)]);
+      if(occupied.has(signal.symbol)){const reason=raw.positions.some(p=>p.symbol===signal.symbol)?'Binance informa una posición abierta en este par.':pending.orders.some(o=>o.symbol===signal.symbol)?'Binance informa órdenes pendientes en este par.':'Queda un grid anterior pendiente de conciliación en este par.';throw Object.assign(Error(reason),{automaticSkip:true});}
+      if(occupied.size>=config.maxOpenPositions)throw Object.assign(Error('Máximo de posiciones/ciclos alcanzado; alerta omitida.'),{automaticSkip:true});
+      const account=grid?grid.reserveAccount(raw):raw;
+      const contract=(await client.exchangeInfo()).symbols.find(c=>c.symbol===signal.symbol&&c.status==='TRADING'&&c.contractType==='PERPETUAL'&&c.quoteAsset==='USDT');
+      if(!contract)throw Object.assign(Error('Contrato no disponible; alerta omitida.'),{automaticSkip:true});
+      const riskClient=config.entryType==='LIMIT'?{...client,markPrice:async()=>({markPrice:String(config.limitPrice)})}:client;
+      const total=await sizeBudget(riskClient,account,contract,config.budget);
+      let weight=SCALE,part=SCALE;
+      if(config.grid)for(let i=0;i<config.grid.count;i++){part=part*decimal(config.grid.factor)/SCALE;weight+=part;}
+      const entryCap=format(decimal(total.budgetCap)*SCALE/weight);
+      const sized=await sizeBudget(riskClient,account,contract,{unit:'USDT',amount:entryCap},config.entryQuantityCap);
+      const estimate=await assessEntry(riskClient,account,contract,sized.quantity,'0',sized.context);
+      if(estimate.leverage!==config.leverage||estimate.marginType!==config.marginType)throw Error('El apalancamiento/margen de Binance no coincide con Config. operaciones. No se cambia automáticamente.');
+      const draft={symbol:signal.symbol,quantity:signal.side==='BUY'?sized.quantity:'-'+sized.quantity,entryPrice:estimate.markPrice,updateTime:Date.now()};
+      const protectionPlan=buildProtection(draft,config.protection,contract);
+      let gridLevels=[];
+      if(config.grid){
+        if(!grid)throw Error('Motor grid no disponible.');
+        const plan=buildDcaPlan({position:draft,contract,...config.grid,firstNotional:format(decimal(sized.quantity)*decimal(estimate.markPrice)/SCALE*decimal(config.grid.factor)/SCALE),slPrice:protectionPlan.legs.find(l=>l.kind==='SL').params.triggerPrice,validateQuantity});
+        if(plan.levels.some(l=>!l.beforeSL))throw Error('El grid no cabe antes del SL según las reglas del contrato.');
+        gridLevels=plan.levels;
+        const assessment=await assessEntry(client,account,contract,plan.addedQuantity,sized.quantity);
+        const costs=addDcaCosts(plan,assessment);
+        if(decimal(costs.estimatedMargin)+2n*decimal(costs.estimatedFees)+decimal(estimate.margin)+2n*decimal(estimate.fee)>decimal(total.budgetCap))throw Error('El grid completo supera el presupuesto revisado.');
+      }
+      if(previewOnly)return {...estimate,environment:client.environment,side:signal.side,budgetCap:total.budgetCap,entryBudget:entryCap,gridLevels,levels:protectionPlan.legs.map(l=>({kind:l.kind,price:l.params.triggerPrice}))};
+      if(signal.manual&&config.grid)onOrderPlan({symbol:signal.symbol,side:signal.side,levels:[{label:'G1',price:estimate.markPrice,quantity:sized.quantity},...gridLevels.map((l,i)=>({label:'G'+(i+2),price:l.price,quantity:l.quantity})),...protectionPlan.legs.map(l=>({label:l.kind,price:l.params.triggerPrice}))]});
+      const beforeEntry=async()=>{
+        check();
+        const latest=await client.snapshot(),remote=await client.openOrders();
+        const slots=new Set([...latest.positions.map(p=>p.symbol),...remote.orders.map(o=>o.symbol),...(grid?.list()||[]).filter(g=>!['FINISHED','CANCELED'].includes(g.status)).map(g=>g.symbol)]);
+        if(slots.has(signal.symbol)||slots.size>=config.maxOpenPositions)throw Object.assign(Error('Cambió la ocupación de cuenta; alerta omitida.'),{automaticSkip:true});
+        check();
+      };
+      const gridIntent=signal.manual&&config.grid?{revision:credentialRevision?.()??0,input:{budget:{unit:'USDT',amount:format(decimal(total.budgetCap)-decimal(entryCap))},...config.grid}}:null;
+      const entry=await submit({symbol:signal.symbol,action:'OPEN',entryType:config.entryType||'MARKET',limitPrice:config.limitPrice,side:signal.side,budget:{unit:'USDT',amount:entryCap},quantityCap:sized.quantity,expectedConfig:{leverage:config.leverage,marginType:config.marginType},protection:config.protection,...(gridIntent?{gridIntent}:{}),...(signal.manual?{strategyId:signal.id}:{autoSignalId:signal.id})},false,null,true,beforeEntry);
+      if(config.entryType==='LIMIT'&&entry.workingLimit)return {entry,grid:null};
+      if(entry.status!=='FILLED'||entry.protectionError||journal.get())throw Error(entry.protectionError||'Entrada sin ejecución completa: verificá última orden y protecciones; no se activa el grid.');
+      let plan=entry.gridId?grid.list().find(g=>g.id===entry.gridId):null;
+      if(config.grid&&!plan){
+        const rest=format(decimal(total.budgetCap)-decimal(entryCap));
+        try {
+          check('GRID');
+          const review=await grid.preview({symbol:signal.symbol,budget:{unit:'USDT',amount:rest},...config.grid});
+          check('GRID');plan=await grid.activate(review.token,()=>check('GRID'),entry.id);
+        }catch(error){throw Error('Entrada ejecutada; grid no activado. Revisá la posición protegida: '+error.message);}
+      }
+      if(plan?.executionMode==='EXCHANGE'&&!['ACTIVE','FINISHED'].includes(plan.status))throw Error('Entrada confirmada; no se completó el grid en Binance: '+plan.message);
+      return {entry,grid:plan};
+    }finally{if(signal.manual&&!previewOnly)onOrderPlan({symbol:signal.symbol,levels:[]});busy=false;}
+  }
+  async function previewStrategy(input={}){
+    strategyReviews.clear();
+    if(client.environment!=='REAL'||!['BUY','SELL'].includes(input.side)||typeof input.symbol!=='string'||!/^[\p{L}\p{N}]{1,40}USDT$/u.test(input.symbol))throw Error('Estrategia REAL inválida.');
+    const revision=credentialRevision?.();
+    const configs=await client.signed('/fapi/v1/symbolConfig',{symbol:input.symbol});
+    const current=Array.isArray(configs)&&configs.find(c=>c.symbol===input.symbol);
+    const config=validateAutomaticConfig({entryType:'MARKET',firstPricePercent:0,maxOpenPositions:input.maxOpenPositions??5,leverage:current?.leverage,marginType:current?.marginType,budget:input.budget,protection:input.protection,grid:input.grid},false);
+    const signal={symbol:input.symbol,side:input.side,manual:true,id:'manual-'+randomUUID()};
+    const data=await executeAutomatic(config,signal,()=>{},true);
+    if(revision!==credentialRevision?.())throw Error('Las claves cambiaron durante la revisión.');
+    const token=randomUUID(),at=Date.now();
+    strategyReviews.set(token,{at,revision,signal,config:{...config,budget:{unit:'USDT',amount:data.budgetCap},entryQuantityCap:data.quantity}});
+    return {...data,token,at};
+  }
+  async function submitStrategy({token}={}){
+    const review=strategyReviews.get(token);strategyReviews.delete(token);
+    if(!review)throw Error('Revisá la estrategia nuevamente.');
+    const guard=stage=>{if(review.revision!==credentialRevision?.()||stage!=='GRID'&&(Date.now()-review.at>30000||Date.now()<review.at))throw Error('La revisión venció o cambiaron las claves.');};
+    guard();return executeAutomatic(review.config,review.signal,()=>{if(review.revision!==credentialRevision?.())throw Error('Las claves cambiaron durante el envío.');});
+  }
+  async function symbolSettings({symbol}={}) {
+    if(typeof symbol!=='string'||! /^[\p{L}\p{N}]{1,40}USDT$/u.test(symbol))throw Error('Par inválido.');
+    const rows=await client.signed('/fapi/v1/symbolConfig',{symbol});
+    const row=Array.isArray(rows)&&rows.find(r=>r.symbol===symbol);
+    if(!row||!Number.isInteger(row.leverage)||!['CROSSED','ISOLATED'].includes(row.marginType))throw Error('No se pudo consultar la configuración del par.');
+    return {symbol,leverage:row.leverage,marginType:row.marginType,maxNotionalValue:row.maxNotionalValue};
+  }
+  async function executeManual(input={}) {
+    if(busy||journal.get())throw Error('Hay un envío pendiente de verificar; no se repetirá la orden.');
+    if(client.environment!=='REAL'||!['BUY','SELL'].includes(input.side))throw Error('Entrada REAL inválida.');
+    if(input.entryType&&!['MARKET','LIMIT'].includes(input.entryType))throw Error('Tipo de entrada inválido.');
+    validateProtection(input.protection);
+    const revision=credentialRevision?.();
+    const guard=()=>{if(revision!==credentialRevision?.())throw Error('Las claves cambiaron durante el envío.');};
+    let current;
+    busy=true;
+    try {
+      current=await symbolSettings(input);
+      const desired=input.settings || current;
+      if(!Number.isInteger(desired.leverage)||desired.leverage<1||desired.leverage>125||!['CROSSED','ISOLATED'].includes(desired.marginType))throw Error('Apalancamiento o margen inválido.');
+      if(desired.leverage!==current.leverage||desired.marginType!==current.marginType){
+        const account=await client.snapshot(), orders=await client.openOrders();
+        await grid?.reconcileClosed(account);
+        if(account.positions.some(p=>p.symbol===input.symbol)||orders.orders.some(o=>o.symbol===input.symbol)||grid?.hasActive(input.symbol)||protection?.active(input.symbol))throw Error('No se cambia el apalancamiento/margen de un par con posición, órdenes o un ciclo activo.');
+        guard();
+        if(desired.marginType!==current.marginType)await client.signed('/fapi/v1/marginType',{symbol:input.symbol,marginType:desired.marginType},'POST');
+        guard();
+        if(desired.leverage!==current.leverage)await client.signed('/fapi/v1/leverage',{symbol:input.symbol,leverage:desired.leverage},'POST');
+        current=await symbolSettings(input);
+        if(current.leverage!==desired.leverage||current.marginType!==desired.marginType)throw Error('Binance no confirmó el apalancamiento/margen solicitado.');
+      }
+    }finally{busy=false;}
+    guard();
+    if(input.grid){
+      const config=validateAutomaticConfig({entryType:'MARKET',firstPricePercent:0,maxOpenPositions:input.maxOpenPositions??5,leverage:current.leverage,marginType:current.marginType,budget:input.budget,protection:input.protection,grid:input.grid},false);
+      return executeAutomatic({...config,entryType:input.entryType||'MARKET',limitPrice:input.limitPrice},{symbol:input.symbol,side:input.side,manual:true,id:'manual-'+randomUUID()},guard);
+    }
+    return submit({...input,action:'OPEN',strategyId:'manual-'+randomUUID(),expectedConfig:current},false,null,false,guard);
+  }
+  async function gridCommand(method,input){
+    if(busy||journal.get())throw Error('Hay una operación pendiente de verificar.');
+    if(!grid)throw Error('Motor grid no disponible.');busy=true;
+    try{return await grid[method](input);}finally{busy=false;}
+  }
+  return { symbolSettings, executeManual:input=>foreground(()=>executeManual(input)), previewStrategy:input=>foreground(()=>previewStrategy(input)), submitStrategy:input=>foreground(()=>submitStrategy(input)), executeAutomatic, checkAutomaticReady, gridState:()=>grid?.list() || [], previewGrid:input=>gridCommand('preview',input), activateGrid:input=>gridCommand('activate',input?.token), controlGrid:input=>foreground(()=>gridCommand('control',input)),
+    runGrid:()=>maintenance(async()=>{if(!grid||busy||journal.get()||!grid.list().some(g=>!['FINISHED','CANCELED'].includes(g.status)))return;busy=true;try{await grid.tick();}finally{busy=false;}}),
+    saveDca: input => previewDca(input, true), cancelDca: (input = {}) => {
+      if (busy || journal.get()) throw Error('Primero verificá la operación pendiente.');
+      if (!dca) throw Error('Registro DCA no disponible.');
+      return dca.cancel(input.id);
+    }, cancelChartOrder:input=>foreground(async()=>{
+      if(input.kind==='LIMIT')return editLimit(input,true);
+      if(journal.get())throw Error('Hay un envío pendiente de verificar.');
+      if(input.kind==='GRID')return grid.control({id:input.gridId,action:'CANCEL_LEVEL',clientOrderId:input.clientOrderId});
+      if(!['TP','SL'].includes(input.kind))throw Error('Orden no cancelable.');
+      if(grid?.hasActive(input.symbol))throw Error('Cancelá las reentradas antes de quitar TP/SL.');
+      return protection.cancelLeg(input);
+    }), diagnose, runTrailing:()=>maintenance(runTrailing), stopTrailing, moveProtection:input=>foreground(()=>moveProtection(input)), previewDca, priceTick: tick => {trailing?.accept(tick);return grid?.accept(tick);}, trailingSymbols: () => trailing?.symbols() || [],
+    submit: input => foreground(()=>submit(input)), preview: input => foreground(()=>submit({ ...input, action: ['REDUCE','ADD'].includes(input.action)?input.action:'OPEN' }, true)), reconcile:()=>foreground(reconcile), monitor:()=>maintenance(monitor), protect:input=>foreground(()=>protect(input)) };
+}
+module.exports = { createDemoOrders, validateQuantity, reductionQuantity };

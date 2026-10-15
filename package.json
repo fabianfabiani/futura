@@ -1,0 +1,66 @@
+{
+  "name": "futurasignals",
+  "version": "1.1.0",
+  "description": "FuturaSignals - alertas y terminal de trading para Binance USD-M Futures",
+  "main": "main.js",
+  "scripts": {
+    "test:audio": "electron scripts/smoke-audio.cjs",
+    "test:demo": "node --test binance-demo.test.js demo-orders.test.js demo-risk.test.js demo-diagnostics.test.js demo-protection.test.js demo-workflow.test.js electron-bridge.test.js",
+    "test": "node --test binance-demo.test.js futures-environment.test.js futures-trailing.test.js futures-price-feed.test.js demo-orders.test.js demo-risk.test.js demo-diagnostics.test.js demo-protection.test.js demo-workflow.test.js electron-bridge.test.js dca-plan.test.js dca-state.test.js scripts/release-windows.test.js credential-vault.test.js grid-execution.test.js automatic-trading.test.js automatic-workflow.test.js addition-workflow.test.js futures-user-stream.test.js real-history.test.js native-grid.test.js",
+    "start": "electron .",
+    "react-start": "cd src && npm start",
+    "electron-start": "wait-on -c waitOnConfig.json http://localhost:3000 && electron .",
+    "dev": "concurrently --kill-others \"npm run react-start\" \"npm run electron-start\"",
+    "build:react": "cd src && npm run build",
+    "build": "npm run build:react",
+    "package": "npm run build:react && electron-builder --win",
+    "release:check": "node scripts/release-windows.js --check",
+    "release:win": "node scripts/release-windows.js"
+  },
+  "author": "",
+  "license": "ISC",
+  "devDependencies": {
+    "concurrently": "^8.2.2",
+    "electron": "44.4.3",
+    "electron-builder": "^24.9.1",
+    "wait-on": "^7.2.0"
+  },
+  "dependencies": {
+    "electron-store": "^8.1.0",
+    "ws": "^8.21.3"
+  },
+  "build": {
+    "appId": "com.futurasignals.app",
+    "productName": "FuturaSignals",
+    "files": [
+      "main.js",
+      "preload.js",
+      "binance-demo.js",
+      "futures-environment.js",
+      "futures-trailing.js",
+      "futures-price-feed.js",
+      "futures-user-stream.js",
+      "demo-orders.js",
+      "demo-risk.js",
+      "demo-diagnostics.js",
+      "demo-protection.js",
+      "package.json",
+      "src/build/**/*",
+      "dca-plan.js",
+      "dca-state.js",
+      "credential-vault.js",
+      "grid-execution.js",
+      "automatic-trading.js",
+      "real-history.js",
+      "native-grid.js"
+    ],
+    "win": {
+      "target": "portable",
+      "signAndEditExecutable": false,
+      "artifactName": "FuturaSignals.exe"
+    },
+    "directories": {
+      "output": "dist"
+    }
+  }
+}

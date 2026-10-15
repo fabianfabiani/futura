@@ -1,0 +1,343 @@
+const { randomUUID } = require('node:crypto');
+const { validateTrailing } = require('./futures-trailing');
+const DONE = new Set(['CANCELED', 'EXPIRED', 'REJECTED', 'FINISHED', 'SKIPPED']);
+const SCALE = 10n ** 18n;
+function decimal(value) {
+  const text = String(value);
+  if (!/^\d+(\.\d{1,18})?$/.test(text)) throw Error('Valor decimal inválido.');
+  const [whole, fraction = ''] = text.split('.');
+  return BigInt(whole) * SCALE + BigInt(fraction.padEnd(18, '0'));
+}
+function format(value) {
+  const fraction = (value % SCALE).toString().padStart(18, '0').replace(/0+$/, '');
+  return String(value / SCALE) + (fraction ? '.' + fraction : '');
+}
+function validateProtection(input) {
+  if (!input || typeof input !== 'object') throw Error('Indicá TP y SL.');
+  for (const key of ['tpPercent', 'slPercent']) {
+    if (key === 'tpPercent' && input.tpMode === 'PRICE') {
+      if (input.trailing || decimal(input.tpPrice) <= 0n) throw Error('El TP por precio debe ser positivo y no usar trailing.');
+      continue;
+    }
+    const n = decimal(input[key]);
+    if (n <= 0n || n >= 100n * SCALE) throw Error('TP y SL deben ser mayores que 0 y menores que 100%.');
+  }
+  return { ...(input.tpMode === 'PRICE' ? { tpMode: 'PRICE', tpPrice: String(input.tpPrice) } : { tpPercent: String(input.tpPercent) }), slPercent: String(input.slPercent),
+    ...(input.trailing === true ? { trailing: true, ...validateTrailing(input) } : {}) };
+}
+function buildProtection(position, settings, contract) {
+  settings = validateProtection(settings);
+  const filter = contract.filters.find(f => f.filterType === 'PRICE_FILTER');
+  if (!filter) throw Error('Faltan reglas de precio del contrato.');
+  const tick = decimal(filter.tickSize);
+  const entry = decimal(position.entryPrice);
+  if (tick <= 0n || entry <= 0n || !Number.isFinite(Number(position.quantity)) || !Number(position.quantity)) throw Error('Posición o paso de precio inválido.');
+  const long = Number(position.quantity) > 0;
+  const group = { id: 'fs-' + randomUUID().replace(/-/g, ''), symbol: position.symbol,
+    direction: long ? 'LONG' : 'SHORT', entryPrice: position.entryPrice, quantity: position.quantity,
+    positionVersion: position.updateTime, tickSize: filter.tickSize, settings, createdAt: Date.now(), closed: false, message: '', legs: [] };
+  for (const kind of ['SL', 'TP']) {
+    const byPrice = kind === 'TP' && settings.tpMode === 'PRICE';
+    const pct = byPrice ? 0n : decimal(kind === 'SL' ? settings.slPercent : settings.tpPercent);
+    const upward = kind === 'TP' ? long : !long;
+    const raw = byPrice ? decimal(settings.tpPrice) : entry * (100n * SCALE + (upward ? pct : -pct)) / (100n * SCALE);
+    if (byPrice && raw % tick !== 0n) throw Error('El precio del TP debe respetar el paso de precio del contrato.');
+    // SL rounds toward entry; TP rounds away from entry. Both respect tickSize exactly.
+    const roundUp = long;
+    const price = (raw / tick + (roundUp && raw % tick ? 1n : 0n)) * tick;
+    if (price <= 0n || (upward ? price <= entry : price >= entry) ||
+      (decimal(filter.minPrice) > 0n && price < decimal(filter.minPrice)) ||
+      (decimal(filter.maxPrice) > 0n && price > decimal(filter.maxPrice))) throw Error('TP/SL demasiado cerca de la entrada o fuera del rango del contrato.');
+    group.legs.push({ kind, status: 'PLANNED', params: {
+      clientAlgoId: 'fs-' + randomUUID().replace(/-/g, ''), symbol: position.symbol,
+      algoType: 'CONDITIONAL', side: long ? 'SELL' : 'BUY', positionSide: 'BOTH',
+      type: kind === 'SL' ? 'STOP_MARKET' : 'TAKE_PROFIT_MARKET',
+      triggerPrice: format(price), workingType: 'MARK_PRICE', closePosition: 'true'
+    } });
+  }
+  return group;
+}
+
+// All calls are serialized by the parent order engine. Store contains no credentials.
+function createDemoProtection({ client, store }) {
+  const list = () => store.get();
+  function save(group) {
+    const all = list().filter(g => g.id !== group.id);
+    // Never discard unresolved groups, even when trimming history.
+    store.set([group, ...all.filter(g => !g.closed), ...all.filter(g => g.closed).slice(0, 100)]);
+  }
+  const active = symbol => list().find(g => g.symbol === symbol && !g.closed);
+  async function positionFor(symbol) {
+    return (await client.snapshot()).positions.find(p => p.symbol === symbol);
+  }
+  function samePosition(group, position) {
+    return position && (Number(position.quantity) > 0 ? 'LONG' : 'SHORT') === group.direction &&
+      Number(position.entryPrice) === Number(group.entryPrice) && Number(position.quantity) === Number(group.quantity);
+  }
+  async function query(group, leg) {
+    if (leg.status === 'PLANNED' || DONE.has(leg.status)) return;
+    const order = await client.signed('/fapi/v1/algoOrder', { clientAlgoId: leg.params.clientAlgoId });
+    if (order.clientAlgoId !== leg.params.clientAlgoId || order.symbol !== group.symbol || typeof order.algoStatus !== 'string') {
+      throw Error('Respuesta de protección no coincide con la orden registrada.');
+    }
+    if(order.triggerPrice!==undefined&&decimal(order.triggerPrice)!==decimal(leg.params.triggerPrice))throw Error('La protección fue modificada fuera de la aplicación. Revisá la orden en Binance.');
+    leg.status = order.algoStatus;
+    leg.actualOrderId = order.actualOrderId || null;
+    save(group);
+  }
+  async function cleanup(group) {
+    // Only called after a fresh account snapshot shows no position (or opposite side).
+    for (const leg of group.legs) {
+      if (leg.status === 'PLANNED') { leg.status = 'SKIPPED'; save(group); continue; }
+      await query(group, leg);
+      if (DONE.has(leg.status)) continue;
+      if (leg.status !== 'NEW') throw Error('Protección en transición: se verificará antes de cancelar.');
+      leg.status = 'CANCELING'; save(group);
+      const canceled = await client.signed('/fapi/v1/algoOrder', { clientAlgoId: leg.params.clientAlgoId }, 'DELETE');
+      if (String(canceled.code) !== '200' || canceled.clientAlgoId !== leg.params.clientAlgoId) throw Error('Cancelación pendiente de verificar.');
+      leg.status = 'CANCELED'; save(group);
+    }
+    group.closed = group.legs.every(l => DONE.has(l.status));
+    group.message = group.closed ? 'Protecciones finalizadas.' : 'Cancelación pendiente.';
+    save(group);
+  }
+  async function sendPlanned(group) {
+    for (const leg of group.legs) {
+      if (leg.status !== 'PLANNED') continue;
+      if (group.legs.some(l => !['PLANNED', 'NEW'].includes(l.status))) throw Error('Hay protecciones sin confirmar. No se enviarán duplicados.');
+      const position = await positionFor(group.symbol);
+      if (!samePosition(group, position)) throw Error('La posición cambió. No se enviará la protección pendiente.');
+      const price = await client.markPrice(group.symbol);
+      const mark = Number(price.markPrice), trigger = Number(leg.params.triggerPrice);
+      const firesAbove = (leg.kind === 'SL') === (group.direction === 'SHORT');
+      if (!Number.isFinite(mark) || mark <= 0 || (firesAbove ? mark >= trigger : mark <= trigger)) {
+        throw Error('El precio ya alcanzó el nivel previsto. Revisá o cerrá la posición en la cuenta conectada.');
+      }
+      leg.status = 'SENDING'; save(group);
+      try {
+        const result = await client.signed('/fapi/v1/algoOrder', leg.params, 'POST');
+        if (result.clientAlgoId !== leg.params.clientAlgoId || result.symbol !== group.symbol || result.algoStatus !== 'NEW') {
+          throw Error('Protección no confirmada como activa.');
+        }
+        leg.status = 'NEW'; save(group);
+      } catch (error) {
+        leg.status = error.definitiveRejection ? 'REJECTED' : 'UNKNOWN'; save(group);
+        throw Error('Protección sin confirmar. No se repite el envío; consultá el estado.');
+      }
+    }
+    if (!group.legs.every(l => l.status === 'NEW')) throw Error('Las protecciones no están ambas activas. Revisá el rechazo o la ejecución en la cuenta Binance conectada.');
+    group.message = `${group.settings.trailing ? 'SL confirmado; trailing gestionado por Electron' : 'TP y SL confirmados'} · Binance ${client.environment || 'DEMO'}.`; save(group);
+    return group;
+  }
+  async function validateMove(group, params) {
+    const [position,info,markData]=await Promise.all([positionFor(group.symbol),client.exchangeInfo(),client.markPrice(group.symbol)]);
+    if (!samePosition(group, position) || (group.positionVersion && position.updateTime !== group.positionVersion)) throw Error('La posición cambió; revisá los niveles.');
+    const contract = info.symbols.find(s => s.symbol === group.symbol && s.status === 'TRADING');
+    const filter = contract?.filters.find(f => f.filterType === 'PRICE_FILTER');
+    if (!filter) throw Error('Faltan reglas de precio.');
+    const price = decimal(params.triggerPrice), tick = decimal(filter.tickSize);
+    if (!price || !tick || price % tick || price < decimal(filter.minPrice) || (decimal(filter.maxPrice) && price > decimal(filter.maxPrice))) throw Error('Nivel fuera del rango o paso permitido por Binance.');
+    const mark = decimal(markData.markPrice);
+    const above = (params.type === 'STOP_MARKET') === (group.direction === 'SHORT');
+    if (!mark || (above ? price <= mark : price >= mark)) throw Error('El nuevo nivel ya está alcanzado por el precio de marca.');
+  }
+  async function advanceMove(group) {
+    const change = group.change;
+    if (!change || ['CONFIRMED', 'FAILED'].includes(change.phase)) return;
+    const old = group.legs.find(l => l.params.clientAlgoId === change.oldId);
+    if (!old) throw Error('No se encuentra la protección anterior.');
+    const current = await positionFor(group.symbol);
+    if (!current || (Number(current.quantity) > 0 ? 'LONG' : 'SHORT') !== group.direction) {
+      if (['SENDING', 'UNKNOWN', 'VERIFY'].includes(change.phase)) {
+        const result = await client.signed('/fapi/v1/algoOrder', { clientAlgoId: change.params.clientAlgoId });
+        if (result.clientAlgoId !== change.params.clientAlgoId || result.symbol !== group.symbol || typeof result.algoStatus !== 'string') throw Error('Protección nueva pendiente de verificar para limpiar.');
+        group.legs.push({ kind: change.kind, params: change.params, status: result.algoStatus });
+      }
+      change.phase = 'FAILED'; change.error = 'La posición finalizó; no se recrea la protección.'; save(group);
+      return;
+    }
+    if (change.phase === 'CANCELING') {
+      await query(group, old);
+      if (old.status !== 'CANCELED') {
+        if (DONE.has(old.status)) { change.phase = 'FAILED'; change.error = 'La orden anterior finalizó; no se crea otra.'; save(group); }
+        throw Error('Cancelación anterior sin confirmar. No se envía otra protección.');
+      }
+      change.phase = 'PLANNED'; save(group);
+    }
+    if (change.phase === 'PLANNED') {
+      // Revalidate after cancellation; never resurrect a closed or changed position.
+      try { await validateMove(group, change.params); }
+      catch (error) { change.error = 'Nivel anterior cancelado. ' + error.message; save(group); throw Error(change.error); }
+      change.phase = 'SENDING'; save(group);
+      try {
+        const result = await client.signed('/fapi/v1/algoOrder', change.params, 'POST');
+        if (result.clientAlgoId !== change.params.clientAlgoId || result.symbol !== group.symbol || result.algoStatus !== 'NEW') throw Error('Respuesta sin confirmar');
+        change.phase = 'VERIFY'; save(group);
+      } catch (error) {
+        change.phase = error.definitiveRejection ? 'FAILED' : 'UNKNOWN';
+        change.error = 'El nivel anterior está cancelado y el nuevo no está confirmado. Revisá la protección.'; save(group);
+        throw Error(change.error);
+      }
+    }
+    if (['VERIFY', 'UNKNOWN', 'SENDING'].includes(change.phase)) {
+      const result = await client.signed('/fapi/v1/algoOrder', { clientAlgoId: change.params.clientAlgoId });
+      if (result.clientAlgoId !== change.params.clientAlgoId || result.symbol !== group.symbol || decimal(result.triggerPrice) !== decimal(change.params.triggerPrice)) throw Error('El nuevo nivel aún no tiene confirmación verificable.');
+      if (result.algoStatus !== 'NEW') {
+        if (DONE.has(result.algoStatus)) { change.phase = 'FAILED'; change.error = 'La nueva protección finalizó; revisá la posición.'; save(group); }
+        throw Error('La nueva protección no está confirmada como activa.');
+      }
+      group.retired = [...(group.retired || []), { ...old }].slice(-100);
+      old.params = change.params; old.status = 'NEW';
+      change.phase = 'CONFIRMED'; change.error = ''; group.message = 'Cambio de nivel confirmado por Binance.'; save(group);
+    }
+  }
+  async function move(input) {
+    await adoptChartLeg(input);
+    const group = active(input.symbol);
+    if (!group || !['SL', 'TP'].includes(input.kind)) throw Error('Protección no disponible.');
+    if (group.change && !['CONFIRMED', 'FAILED'].includes(group.change.phase)) throw Error('Hay un cambio de nivel pendiente de verificar.');
+    const old = group.legs.find(l => l.kind === input.kind);
+    if (!old || old.params.clientAlgoId !== input.clientAlgoId) throw Error('El nivel cambió desde la última consulta. Actualizá el gráfico.');
+    if(input.expectedTriggerPrice!==undefined&&decimal(old.params.triggerPrice)!==decimal(input.expectedTriggerPrice))throw Error('El precio anterior cambió; revisá nuevamente.');
+    await query(group, old);
+    if (old.status !== 'NEW' && !(old.status === 'CANCELED' && group.change?.phase === 'FAILED')) throw Error('La protección no está activa para moverla.');
+    const params = { ...old.params, triggerPrice: format(decimal(input.price)), clientAlgoId: 'fs-' + randomUUID().replace(/-/g, '') };
+    await validateMove(group, params);
+    group.change = { oldId: old.params.clientAlgoId, oldPrice: old.params.triggerPrice, kind: old.kind, params,
+      phase: old.status === 'CANCELED' ? 'PLANNED' : 'CANCELING', error: '' }; save(group);
+    if (old.status === 'NEW') {
+      old.status = 'CANCELING'; save(group);
+      try {
+        const result = await client.signed('/fapi/v1/algoOrder', { clientAlgoId: old.params.clientAlgoId }, 'DELETE');
+        if (String(result.code) !== '200' || result.clientAlgoId !== old.params.clientAlgoId) throw Error('Cancelación no confirmada');
+      } catch (error) {
+        if (error.definitiveRejection) { old.status = 'NEW'; group.change.phase = 'FAILED'; group.change.error = 'Binance rechazó la cancelación. El nivel anterior sigue registrado.'; save(group); }
+        throw Error('Cambio pendiente: no se confirmó la cancelación anterior.');
+      }
+    }
+    await advanceMove(group);
+    return group;
+  }
+  async function install(symbol, settings) {
+    validateProtection(settings);
+    if (active(symbol)) throw Error('Este par ya tiene un ciclo de protección. Usá Completar protecciones pendientes.');
+    const mode = await client.signed('/fapi/v1/positionSide/dual');
+    if (mode.dualSidePosition !== false) throw Error('La protección requiere One-way.');
+    const existing = await client.signed('/fapi/v1/openAlgoOrders', { symbol });
+    if (!Array.isArray(existing) || existing.length) throw Error('Ya hay órdenes condicionales en el par; no se reemplazan automáticamente.');
+    const position = await positionFor(symbol);
+    if (!position) throw Error('No hay posición para proteger.');
+    const contract = (await client.exchangeInfo()).symbols.find(s => s.symbol === symbol && s.status === 'TRADING' && s.quoteAsset === 'USDT' && s.contractType === 'PERPETUAL');
+    if (!contract) throw Error('Contrato no disponible.');
+    const group = buildProtection(position, settings, contract);
+    save(group);
+    try { return await sendPlanned(group); }
+    catch (error) { group.message = error.message; save(group); throw error; }
+  }
+  async function cancelLeg(input) {
+    await adoptChartLeg(input);
+    const group=active(input.symbol);
+    if(!group || group.change&&!['CONFIRMED','FAILED'].includes(group.change.phase))throw Error('Hay un cambio de protección pendiente.');
+    const leg=group.legs.find(l=>l.params.clientAlgoId===input.clientAlgoId&&l.kind===input.kind);
+    if(!leg)throw Error('La protección no pertenece a este ciclo.');
+    const position=await positionFor(input.symbol);
+    if(!position || !input.expectedPosition || ['quantity','entryPrice','updateTime'].some(k=>String(position[k])!==String(input.expectedPosition[k])))throw Error('La posición cambió antes de cancelar.');
+    await query(group,leg);
+    if(leg.status!=='NEW')throw Error('La protección ya no está pendiente.');
+    leg.status='CANCELING';save(group);
+    try {
+      const result=await client.signed('/fapi/v1/algoOrder',{clientAlgoId:leg.params.clientAlgoId},'DELETE');
+      if(String(result.code)!=='200'||result.clientAlgoId!==leg.params.clientAlgoId)throw Error('Cancelación pendiente de verificar.');
+      leg.status='CANCELED';leg.userCanceled=true;save(group);return group;
+    } catch(error) { if(error.definitiveRejection){leg.status='NEW';save(group);}throw error; }
+  }
+  async function resume(symbol) {
+    const group = active(symbol);
+    if (!group) throw Error('No hay un ciclo pendiente.');
+    if (group.change && !['CONFIRMED', 'FAILED'].includes(group.change.phase)) { await advanceMove(group); return group; }
+    for (const leg of group.legs) await query(group, leg);
+    return sendPlanned(group);
+  }
+  // An explicit chart action may target a replacement made in Binance.
+  // Adopt only the exact full-position TP/SL the user selected, after checking
+  // its live identity and the position. Never restart trailing here.
+  async function adoptChartLeg(input) {
+    const group=active(input.symbol);
+    if(!group||group.legs.some(l=>l.params.clientAlgoId===input.clientAlgoId))return;
+    if(!input.expectedPosition)throw Error('El nivel cambió desde la última consulta. Actualizá el gráfico.');
+    if(group.change&&!['CONFIRMED','FAILED'].includes(group.change.phase))throw Error('Protección pendiente de verificar.');
+    const position=await positionFor(input.symbol);
+    if(!position||['quantity','entryPrice','updateTime'].some(k=>String(position[k])!==String(input.expectedPosition[k])))throw Error('La posición cambió antes de modificar la protección.');
+    const remote=await client.signed('/fapi/v1/openAlgoOrders',{symbol:input.symbol});
+    const order=Array.isArray(remote)&&remote.find(o=>o.clientAlgoId===input.clientAlgoId);
+    const type=input.kind==='TP'?'TAKE_PROFIT_MARKET':input.kind==='SL'?'STOP_MARKET':null;
+    if(!type||!order||order.symbol!==input.symbol||order.algoStatus!=='NEW'||(order.orderType||order.type)!==type||![true,'true'].includes(order.closePosition)||order.positionSide!=='BOTH'||order.side!==(Number(position.quantity)>0?'SELL':'BUY'))throw Error('La protección seleccionada ya no corresponde a la posición.');
+    if(input.expectedTriggerPrice!==undefined&&decimal(order.triggerPrice)!==decimal(input.expectedTriggerPrice))throw Error('El precio anterior cambió; revisá nuevamente.');
+    const previous=group.legs.find(l=>l.kind===input.kind);
+    if(previous){await query(group,previous);if(!DONE.has(previous.status))throw Error('La protección anterior sigue activa; no se sustituye su registro.');}
+    const leg={kind:input.kind,status:'NEW',params:{clientAlgoId:order.clientAlgoId,symbol:input.symbol,algoType:'CONDITIONAL',side:order.side,positionSide:'BOTH',type,triggerPrice:order.triggerPrice,workingType:order.workingType||'MARK_PRICE',closePosition:'true'}};
+    group.legs=group.legs.filter(l=>l.kind!==input.kind).concat(leg);
+    group.quantity=position.quantity;group.entryPrice=position.entryPrice;group.positionVersion=position.updateTime;
+    group.direction=Number(position.quantity)>0?'LONG':'SHORT';
+    save(group);
+  }
+  async function monitor() {
+    const warnings = [];
+    for (const group of list().filter(g => !g.closed)) {
+      try {
+        if (group.change && !['CONFIRMED', 'FAILED'].includes(group.change.phase)) await advanceMove(group);
+        for (const leg of group.legs) await query(group, leg);
+        const position = await positionFor(group.symbol);
+        if (!position || (Number(position.quantity) > 0 ? 'LONG' : 'SHORT') !== group.direction) {
+          await cleanup(group);
+        } else {
+          if (!group.tickSize) {
+            const contract = (await client.exchangeInfo()).symbols.find(s => s.symbol === group.symbol);
+            group.tickSize = contract?.filters.find(f => f.filterType === 'PRICE_FILTER')?.tickSize;
+          }
+          group.message = !samePosition(group, position) ? 'La posición cambió; revisá los niveles antes de continuar.' :
+            group.legs.every(l => l.status === 'NEW') ? (group.settings.trailing ? 'TP y SL activos; trailing gestionado por Electron.' : 'TP y SL activos.') : 'Protección incompleta o en ejecución: revisá el estado.';
+          save(group);
+          if (!group.legs.every(l => l.status === 'NEW') || !samePosition(group, position)) warnings.push(group.symbol + ': ' + group.message);
+        }
+      } catch (error) { group.message = error.message; save(group); warnings.push(group.symbol + ': ' + error.message); }
+    }
+    return warnings;
+  }
+  async function adoptResize({symbol,groupId,previous,position,orderId},addition=false) {
+    const group=active(symbol);
+    if(!group||group.id!==groupId)throw Object.assign(Error('Cambió la protección durante la reducción.'),{reviewRequired:true});
+    const fresh=await positionFor(symbol);
+    if(!fresh||['quantity','entryPrice','updateTime'].some(k=>String(fresh[k])!==String(position[k])))throw Object.assign(Error('La posición cambió después de reducir.'),{reviewRequired:true});
+    if(group[addition?'lastAdditionId':'lastReductionId']===orderId)return group;
+    if(!samePosition(group,previous)||String(group.positionVersion)!==String(previous.updateTime))throw Object.assign(Error('La protección no coincide con la posición anterior.'),{reviewRequired:true});
+    for(const leg of group.legs){await query(group,leg);if(leg.status!=='NEW'&&!(!addition&&leg.userCanceled&&leg.status==='CANCELED'))throw Object.assign(Error('Protección modificada o ejecutada durante reducción.'),{reviewRequired:true});}
+    group.quantity=position.quantity;group.entryPrice=position.entryPrice;group.positionVersion=position.updateTime;group[addition?'lastAdditionId':'lastReductionId']=orderId;
+    group.message=addition?'Aporte confirmado. TP/SL conservan sus precios y cubren la posición ampliada.':'Reducción confirmada. TP/SL conservan sus precios y cubren la posición restante.';save(group);return group;
+  }
+  async function rebaseGrid({symbol,groupId,previous,position,fillId,settings}) {
+    let group=active(symbol);
+    if(!group||group.id!==groupId)throw Error('Cambió el ciclo de protección del grid.');
+    const fresh=await positionFor(symbol);
+    if(!fresh||['quantity','entryPrice','updateTime'].some(k=>String(fresh[k])!==String(position[k])))throw Error('La posición cambió antes de ajustar TP/SL.');
+    if(group.gridRebase?.fillId!==fillId){
+      if(!samePosition(group,previous)||String(group.positionVersion)!==String(previous.updateTime))throw Error('Identidad de protección modificada fuera del grid.');
+      const contract=(await client.exchangeInfo()).symbols.find(c=>c.symbol===symbol);
+      const planned=buildProtection(position,settings||group.settings,contract);
+      group.settings=planned.settings;
+      group.gridRebase={fillId,targets:planned.legs.map(l=>({kind:l.kind,price:l.params.triggerPrice})),done:false};
+      group.quantity=position.quantity;group.entryPrice=position.entryPrice;group.positionVersion=position.updateTime;save(group);
+    }
+    if(group.change&&!['CONFIRMED','FAILED'].includes(group.change.phase))await advanceMove(group);
+    for(const target of group.gridRebase.targets){
+      group=active(symbol);
+      const leg=group.legs.find(l=>l.kind===target.kind);
+      if(leg.status==='NEW'&&decimal(leg.params.triggerPrice)===decimal(target.price))continue;
+      await move({symbol,kind:target.kind,clientAlgoId:leg.params.clientAlgoId,price:target.price});
+    }
+    group=active(symbol);group.gridRebase.done=true;save(group);return group;
+  }
+  return { list, active, install, resume, monitor, move, cancelLeg, rebaseGrid, adoptReduction:input=>adoptResize(input), adoptAddition:input=>adoptResize(input,true),
+    owns: order => list().some(g => g.legs.some(l => l.params.clientAlgoId === order.clientAlgoId) || g.change?.params.clientAlgoId === order.clientAlgoId) };
+}
+module.exports = { createDemoProtection, buildProtection, validateProtection };

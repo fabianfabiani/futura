@@ -1,0 +1,62 @@
+const {test}=require('node:test'),assert=require('node:assert/strict');
+const {buildClosedHistory,readClosedHistory}=require('./real-history');
+const fill=(id,side,quantity,price,realizedPnl='0',commission='0.1',commissionAsset='USDT')=>({id:String(id),orderId:String(id),symbol:'BATUSDT',time:id*100,side,quantity,price,realizedPnl,commission,commissionAsset});
+const anchors=[{id:'fs-entry',side:'BUY',orderId:'1'}];
+
+test('external short closed in Binance is reconstructed from stable flat account and retains BUY/SELL metadata',async()=>{
+ const data={symbol:'BATUSDT',environment:'REAL',startTime:0,endTime:1000,executions:[fill(1,'SELL','2','100'),fill(2,'SELL','1','110'),fill(3,'BUY','3','90','40')]};
+ const client={snapshot:async()=>({positions:[]}),executions:async()=>data,signed:async()=>data.executions.map(t=>({orderId:t.orderId,type:'LIMIT',origQty:t.quantity,status:'FILLED'}))};
+ const result=await readClosedHistory(client,[],{symbol:'BATUSDT'});assert.equal(result.cycles.length,1);assert.deepEqual(result.cycles[0].orders.map(o=>[o.label,o.side,o.type,o.percent]),[['Entrada','SELL','LIMIT',100],['Manual','SELL','LIMIT',100],['Cierre','BUY','LIMIT',100]]);
+});
+test('external history does not invent a cycle whose opening lies outside the observed window',()=>{
+ const {externalAnchors}=require('./real-history');const rows=[fill(2,'SELL','1','100')];assert.equal(externalAnchors(rows,null).length,0);
+});
+test('grid history includes initial G1, numbered reentries and manual contributions',async()=>{
+ const executions=[fill(1,'SELL','1','100'),fill(2,'SELL','1','110'),fill(3,'SELL','1','120'),fill(4,'BUY','3','90','60')];
+ const client={executions:async()=>({symbol:'BATUSDT',startTime:0,endTime:1000,executions}),signed:async()=>[]};
+ const records=[{id:'entry',orderId:1,action:'OPEN',symbol:'BATUSDT',side:'SELL',executedQty:'1',quantity:'1',entryType:'MARKET',createdAt:50},{id:'manual',orderId:3,action:'ADD',entryType:'LIMIT',quantity:'1'}];
+ const result=await readClosedHistory(client,records,{symbol:'BATUSDT'},[{sourceEntryId:'entry',levels:[{index:1,orderId:2,quantity:'1'}]}]);
+ assert.deepEqual(result.cycles[0].orders.map(o=>o.label),['G1','G2','Manual','Cierre']);assert.equal(result.cycles[0].orders[0].type,'MARKET');
+});
+test('known entry commissions are allocated to remaining open quantity for target estimate',()=>{
+ const {openCosts}=require('./real-history');const records=[{symbol:'BATUSDT',action:'OPEN',createdAt:50,orderId:1,executedQty:'2',takerCommissionRate:'0.0004'}];
+ const data={executions:[fill(1,'BUY','2','100'),fill(2,'SELL','1','100')]};
+ assert.equal(openCosts({symbol:'BATUSDT',quantity:'1'},records,data).openCommissionUsdt,.05);assert.deepEqual(openCosts({symbol:'BATUSDT',quantity:'3'},records,data),{});
+});
+test('closed history uses weighted executions and fees, including reentries and partial exits',()=>{
+ const rows=[fill(1,'BUY','1','100'),fill(2,'BUY','1','80'),fill(3,'SELL','0.5','100','5'),fill(4,'SELL','1.5','110','30')];
+ const [c]=buildClosedHistory(rows,anchors);assert.equal(c.entryPrice,90);assert.equal(c.exitPrice,107.5);assert.equal(c.gross,35);assert.equal(c.net,34.6);assert.equal(c.exitQuantity,2);assert.equal(c.fills.length,4);assert(Math.abs(c.distancePercent-19.444444)<0.00001);
+});
+test('short closing gain has positive price distance and non-USDT fees are not converted by guessing',()=>{
+ const [c]=buildClosedHistory([fill(1,'SELL','1','100'),fill(2,'BUY','1','90','10','0.01','BNB')],[{id:'s',orderId:'1',side:'SELL'}]);assert.equal(c.distancePercent,10);assert.equal(c.net,null);assert.equal(c.fees.BNB,0.01);
+});
+test('open, unknown and reversed cycles are never reported as a completed position',()=>{
+ assert.equal(buildClosedHistory([fill(1,'BUY','1','100')],anchors).length,0);
+ assert.equal(buildClosedHistory([fill(1,'BUY','1','100'),fill(2,'SELL','2','100')],anchors).length,0);
+ assert.equal(buildClosedHistory([fill(2,'SELL','1','100')],anchors).length,0);
+});
+test('history verifies persisted client ID with Binance and refuses incomplete fills',async()=>{
+ const data={environment:'REAL',symbol:'BATUSDT',startTime:0,endTime:1000,executions:[fill(1,'BUY','1','100'),fill(2,'SELL','1','101','1')]};
+ const client={executions:async()=>data,signed:async()=>({symbol:'BATUSDT',clientOrderId:'fs-entry',orderId:1,side:'BUY',executedQty:'1'})};
+ const records=[{id:'fs-entry',symbol:'BATUSDT',action:'OPEN',side:'BUY',executedQty:'1',createdAt:50}];
+ assert.equal((await readClosedHistory(client,records,{symbol:'BATUSDT'})).cycles.length,1);
+ client.signed=async()=>({symbol:'BATUSDT',clientOrderId:'fs-entry',orderId:1,side:'BUY',executedQty:'2'});
+ assert.equal((await readClosedHistory(client,records,{symbol:'BATUSDT'})).cycles.length,0);
+ data.limitReached=true;client.signed=()=>assert.fail();assert.equal((await readClosedHistory(client,records,{symbol:'BATUSDT'})).cycles.length,0);
+});
+
+test('history cache persists results, retains them offline and isolates account scopes',async()=>{
+ const {createHistoryCache}=require('./real-history');let values={},scope='a',now=20000,calls=0,fail=false;
+ const store={get:()=>values,set:v=>values=v};const read=async({symbol})=>{calls++;if(fail)throw Error('offline');return {symbol,environment:'REAL',cycles:[{id:scope,closedAt:now}]};};
+ let cache=createHistoryCache({store,scope:()=>scope,now:()=>now,read});await cache.get({symbol:'BTCUSDT'});assert.equal(calls,1);
+ cache=createHistoryCache({store,scope:()=>scope,now:()=>now,read});assert.equal((await cache.get({symbol:'BTCUSDT'})).cycles[0].id,'a');assert.equal(calls,1);
+ fail=true;now+=400000;const old=await cache.get({symbol:'BTCUSDT'});assert.equal(old.cycles[0].id,'a');await new Promise(r=>setImmediate(r));assert.equal(values['a:BTCUSDT'].data.cycles.length,1);
+ scope='b';fail=false;const fresh=await cache.get({symbol:'BTCUSDT'});assert.equal(fresh.cycles[0].id,'b');
+});
+
+test('history refresh runs without mounted UI after a symbol event and leaves unrelated caches alone',async()=>{
+ const {createHistoryCache}=require('./real-history');let stored={},calls=[];
+ const cache=createHistoryCache({scope:()=> 'account',store:{get:()=>stored,set:v=>stored=v},read:async({symbol})=>{calls.push(symbol);return {symbol,cycles:[]};}});
+ await cache.get({symbol:'BTCUSDT'});await cache.get({symbol:'ETHUSDT'});calls=[];
+ cache.invalidate(['BTCUSDT']);await cache.refresh();assert.deepEqual(calls,['BTCUSDT']);
+});

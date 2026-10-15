@@ -1,0 +1,10 @@
+import React,{act} from 'react';
+import {createRoot} from 'react-dom/client';
+import RealHistory from './RealHistory';
+test('REAL history shows verified close prices and expands executions, without executing commands',async()=>{
+ global.IS_REACT_ACT_ENVIRONMENT=true;const host=document.createElement('div'),root=createRoot(host);
+ const read=jest.fn().mockResolvedValue({symbol:'BATUSDT',cycles:[{id:'cycle',symbol:'BATUSDT',side:'LONG',openedAt:1,closedAt:2,entryPrice:.14,exitPrice:.142,exitQuantity:100,fees:{USDT:.02},distancePercent:1.43,net:.18,fills:[{id:'fill',side:'SELL',quantity:'100',price:'.142'}]}]});
+ try{await act(async()=>root.render(<RealHistory symbol="BATUSDT" readHistory={read}/>));expect(read).toHaveBeenCalledWith('BATUSDT');expect(host.textContent).toContain('0,18 USDT');expect(host.textContent).toContain('1,43%');expect(host.querySelectorAll('thead th')[7].textContent).toBe('Distancia %');
+ act(()=>host.querySelector('[aria-label="Ejecuciones de BATUSDT"]').click());expect(host.querySelector('[aria-label="Órdenes de BATUSDT"]')).not.toBeNull();expect(read).toHaveBeenCalledTimes(1);
+ }finally{act(()=>root.unmount());}
+});

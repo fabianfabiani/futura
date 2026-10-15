@@ -1,0 +1,91 @@
+import { chartLevels, distance } from './ChartOrders';
+test('position and reentry distances share current-price reference, without leverage', () => {
+ expect(distance(100, 102)).toBe(' · -1.96% actual');
+ expect(distance(102, 100)).toBe(' · +2.00% actual');
+ expect(distance(100, 0)).toBe('');
+});
+test('real conditional and limit orders retain separate levels and identifiers', () => {
+ const levels = chartLevels({ averagePrice: 100, quantity: 1, grid: [], orders: [{ id: 'order:1', type: 'LIMIT', price: '98', quantity: '2' }, { id: 'algo:1', type: 'STOP_MARKET', triggerPrice: '90', price: '0', quantity: '0' }] });
+ expect(levels.map(o => o.price)).toEqual([100, 98, 90]);
+ expect(levels.map(o => o.id)).toEqual(['POSITION','order:1','algo:1']);
+});
+
+import React,{act} from 'react';
+import {createRoot} from 'react-dom/client';
+import ChartOrders from './ChartOrders';
+test('external SL beyond visible scale stays labelled, and replacement removes old identifier',()=>{
+ global.IS_REACT_ACT_ENVIRONMENT=true;
+ const originalRAF=global.requestAnimationFrame,originalCancel=global.cancelAnimationFrame;let frame;
+ global.requestAnimationFrame=fn=>{frame=fn;return 1;};global.cancelAnimationFrame=()=>{};
+ const host=document.createElement('div'),root=createRoot(host);
+ const api={current:{chart:{panes:()=>[{getHeight:()=>200}],priceScale:()=>({width:()=>70})},candle:{priceToCoordinate:price=>price>.55?-100:100}}};
+ const position={id:'CT',side:'SHORT',averagePrice:.518,currentPrice:.517,liquidationPrice:6.77,orders:[{id:'old',type:'STOP_MARKET',triggerPrice:.54}],grid:[]};
+ act(()=>root.render(<ChartOrders api={api} position={position} readOnly live/>));act(()=>frame());
+ const next={...position,orders:[{id:'new',type:'STOP_MARKET',triggerPrice:.6}]};
+ act(()=>root.render(<ChartOrders api={api} position={next} readOnly live/>));act(()=>frame());
+ expect(host.textContent).toContain('Fuera de escala');expect(host.textContent).toContain('SL 0,600');expect(host.textContent).not.toContain('SL 0,540');expect(host.textContent).toContain('LIQ 6,77');
+ act(()=>root.unmount());global.requestAnimationFrame=originalRAF;global.cancelAnimationFrame=originalCancel;
+});
+
+test('REAL dragging only offers owned TP/SL, snaps tick and exposes cancellation only for owned orders',()=>{
+ global.IS_REACT_ACT_ENVIRONMENT=true;let frame;const raf=global.requestAnimationFrame,cancel=global.cancelAnimationFrame;global.requestAnimationFrame=f=>{frame=f;return 1;};global.cancelAnimationFrame=()=>{};
+ const host=document.createElement('div'),root=createRoot(host),edit=jest.fn(),visual=jest.fn(),scale={applyOptions:jest.fn(),options:()=>({autoScale:true})};
+ const api={current:{chart:{panes:()=>[{getHeight:()=>200}],priceScale:()=>({width:()=>70})},candle:{priceToCoordinate:p=>p,coordinateToPrice:y=>y,priceScale:()=>scale}}};
+ const position={id:'BTC',side:'LONG',averagePrice:100,currentPrice:100,orders:[{id:'own',type:'STOP_MARKET',triggerPrice:90,editableProtection:'SL',priceTick:'0.5'},{id:'external',type:'TAKE_PROFIT_MARKET',triggerPrice:110}],grid:[]};
+ act(()=>root.render(<ChartOrders api={api} position={position} real live onEdit={edit} onVisualPrice={visual}/>));act(()=>frame());const button=host.querySelector('[aria-label="Mover SL"]');expect(button.disabled).toBe(false);expect(host.querySelector('[aria-label="Mover TP"]').disabled).toBe(true);expect(host.querySelector('[aria-label="Cancelar SL"]')).not.toBeNull();expect(host.querySelector('[aria-label="Cancelar TP"]')).toBeNull();
+ button.setPointerCapture=()=>{};button.releasePointerCapture=()=>{};
+ const event=(name,y)=>{const e=new Event(name,{bubbles:true});Object.assign(e,{button:0,pointerId:1,clientY:y});act(()=>button.dispatchEvent(e));};
+ event('pointerdown',90);event('pointermove',94.2);expect(edit).not.toHaveBeenCalled();event('pointerup',94.2);expect(edit).toHaveBeenCalledWith('BTC','SL','own',94.5);expect(visual).toHaveBeenLastCalledWith(expect.arrayContaining([expect.objectContaining({price:94.5})]));expect(host.textContent).not.toContain('Actualizando');
+ act(()=>root.unmount());global.requestAnimationFrame=raf;global.cancelAnimationFrame=cancel;
+});
+
+
+test('REAL local grid drag remains enabled alongside its TP SL and uses contract tick',()=>{
+ global.IS_REACT_ACT_ENVIRONMENT=true;let frame;const raf=global.requestAnimationFrame,cancel=global.cancelAnimationFrame;global.requestAnimationFrame=f=>{frame=f;return 1;};global.cancelAnimationFrame=()=>{};
+ const host=document.createElement('div'),root=createRoot(host),edit=jest.fn(),scale={applyOptions:jest.fn(),options:()=>({autoScale:true})};
+ const api={current:{chart:{panes:()=>[{getHeight:()=>200}],priceScale:()=>({width:()=>70})},candle:{priceToCoordinate:p=>p,coordinateToPrice:y=>y,priceScale:()=>scale}}};
+ const position={id:'BTC',side:'SHORT',averagePrice:100,currentPrice:100,chartEditsBlocked:true,orders:[{id:'own',type:'STOP_MARKET',triggerPrice:120,editableProtection:'SL',priceTick:'0.5'}],grid:[{id:'g1',index:1,status:'PENDING',local:true,price:102,quantity:1,priceTick:'0.5'}]};
+ act(()=>root.render(<ChartOrders api={api} position={position} real live onEdit={edit}/>));act(()=>frame());
+ expect(host.querySelector('[aria-label="Mover SL"]').disabled).toBe(false);
+ const button=host.querySelector('[aria-label="Mover G1 local"]');expect(button.disabled).toBe(false);expect(host.querySelector('[aria-label="Cancelar G1 local"]')).not.toBeNull();button.setPointerCapture=()=>{};button.releasePointerCapture=()=>{};
+ const event=(name,y)=>{const e=new Event(name,{bubbles:true});Object.assign(e,{button:0,pointerId:1,clientY:y});act(()=>button.dispatchEvent(e));};
+ event('pointerdown',102);event('pointermove',108.2);event('pointerup',108.2);expect(edit).toHaveBeenCalledWith('BTC','GRID','g1',108.5);
+ act(()=>root.unmount());global.requestAnimationFrame=raf;global.cancelAnimationFrame=cancel;
+});
+
+
+test('drag submits final release coordinate and shows rejection beside chart',async()=>{
+ global.IS_REACT_ACT_ENVIRONMENT=true;let frame;const raf=global.requestAnimationFrame,cancel=global.cancelAnimationFrame;global.requestAnimationFrame=f=>{frame=f;return 1;};global.cancelAnimationFrame=()=>{};
+ const host=document.createElement('div'),root=createRoot(host),edit=jest.fn().mockResolvedValue({ok:false,error:'El SL debe quedar después de las reentradas.'}),scale={applyOptions:jest.fn(),options:()=>({autoScale:true})};
+ const api={current:{chart:{panes:()=>[{getHeight:()=>200}],priceScale:()=>({width:()=>70})},candle:{priceToCoordinate:p=>p,coordinateToPrice:y=>y,priceScale:()=>scale}}};
+ const position={id:'BTC',side:'SHORT',averagePrice:100,currentPrice:100,orders:[],grid:[{id:'g1',index:1,status:'PENDING',local:true,price:102,quantity:1,priceTick:'0.5'}]};
+ act(()=>root.render(<ChartOrders api={api} position={position} real live onEdit={edit}/>));act(()=>frame());
+ const b=host.querySelector('[aria-label="Mover G1 local"]');b.setPointerCapture=()=>{};b.releasePointerCapture=()=>{};
+ const send=(type,y)=>{const e=new Event(type,{bubbles:true});Object.assign(e,{button:0,pointerId:1,clientY:y});b.dispatchEvent(e);};
+ await act(async()=>{send('pointerdown',102);send('pointermove',106);send('pointerup',108.2);});
+ expect(edit).toHaveBeenCalledWith('BTC','GRID','g1',108.5);expect(host.querySelector('[role="alert"]').textContent).toContain('El SL debe quedar');
+ act(()=>frame());expect(host.querySelector('[aria-label="Mover G1 local"]').disabled).toBe(false);
+ act(()=>root.unmount());global.requestAnimationFrame=raf;global.cancelAnimationFrame=cancel;
+});
+
+test('pending real drag keeps hand and every cancel cross visible and queues a second price-only move',async()=>{
+ global.IS_REACT_ACT_ENVIRONMENT=true;let frame,resolveFirst;const raf=global.requestAnimationFrame,cancel=global.cancelAnimationFrame;global.requestAnimationFrame=f=>{frame=f;return 1;};global.cancelAnimationFrame=()=>{};
+ const host=document.createElement('div'),root=createRoot(host),edit=jest.fn().mockImplementationOnce(()=>new Promise(r=>resolveFirst=r)).mockResolvedValue(true),scale={applyOptions:jest.fn(),options:()=>({autoScale:false})};
+ const api={current:{chart:{panes:()=>[{getHeight:()=>200}],priceScale:()=>({width:()=>70})},candle:{priceToCoordinate:p=>p,coordinateToPrice:y=>y,priceScale:()=>scale}}};
+ const position={id:'BTC',side:'SHORT',averagePrice:100,currentPrice:100,orders:[],grid:[{id:'g2',index:2,status:'PENDING',price:102,quantity:1,priceTick:'0.5'},{id:'g3',index:3,status:'PENDING',price:110,quantity:2,priceTick:'0.5'}]};
+ act(()=>root.render(<ChartOrders api={api} position={position} real live onEdit={edit}/>));act(()=>frame());
+ const b=host.querySelector('[aria-label="Mover G2"]');b.setPointerCapture=()=>{};b.releasePointerCapture=()=>{};
+ const send=(type,y)=>{const e=new Event(type,{bubbles:true});Object.assign(e,{button:0,pointerId:1,clientY:y});b.dispatchEvent(e);};
+ await act(async()=>{send('pointerdown',102);send('pointermove',106);send('pointerup',106);});act(()=>frame());
+ expect(b.disabled).toBe(false);expect(b.style.cursor).toBe('grab');expect(host.querySelectorAll('[aria-label^="Cancelar G"]').length).toBe(2);expect(host.textContent).toContain('G2 106');
+ await act(async()=>{send('pointerdown',106);send('pointermove',109);send('pointerup',109);});
+ expect(edit).toHaveBeenCalledTimes(1);await act(async()=>resolveFirst(true));expect(edit).toHaveBeenLastCalledWith('BTC','GRID','g2',109);
+ act(()=>root.unmount());global.requestAnimationFrame=raf;global.cancelAnimationFrame=cancel;
+});
+
+test('planned grid levels are read-only and confirmed grid replaces its projection',()=>{
+ const levels=chartLevels({provisionalLevels:[{label:'G1',price:'100',quantity:'1'},{label:'G2',price:'98',quantity:'2'}],averagePrice:100,grid:[{id:'real',index:2,status:'PENDING',price:98,quantity:2,priceTick:.1}]});
+ expect(levels.some(l=>l.kind==='PREVIEW')).toBe(false);
+ const planned=chartLevels({provisionalLevels:[{label:'G2',price:'98',quantity:'2'}]});
+ expect(planned[0]).toMatchObject({kind:'PREVIEW',editable:false,label:'G2 · previsto',price:98});
+});

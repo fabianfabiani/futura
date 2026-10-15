@@ -1,0 +1,96 @@
+import React,{act} from 'react';
+import {Simulate} from 'react-dom/test-utils';
+import {createRoot} from 'react-dom/client';
+import RealManualTicket from './RealManualTicket';
+let root,host;
+beforeEach(()=>{global.IS_REACT_ACT_ENVIRONMENT=true;localStorage.clear();host=document.createElement('div');root=createRoot(host);});
+afterEach(()=>act(()=>root.unmount()));
+test('manual REAL sends once on LONG without a second confirmation',async()=>{
+ let finish; const engine={selectedSymbol:'BTCUSDT',positions:[],capabilities:{create:true},queries:{},actions:{executeManual:jest.fn(()=>new Promise(resolve=>{finish=resolve;}))}};
+ await act(async()=>root.render(<RealManualTicket engine={engine}/>));
+ expect(engine.actions.executeManual).not.toHaveBeenCalled();
+ const button=[...host.querySelectorAll('button')].find(b=>b.textContent==='LONG');
+ await act(async()=>{button.click();button.click();});
+ expect(engine.actions.executeManual).toHaveBeenCalledTimes(1);
+ expect(engine.actions.executeManual).toHaveBeenCalledWith(expect.objectContaining({symbol:'BTCUSDT',budget:{unit:'USDT',amount:'5'}}));
+ expect(host.textContent).not.toContain('Enviar orden REAL');
+ await act(async()=>finish({symbol:'BTCUSDT',status:'FILLED',executedQty:'0.01'}));
+ expect(host.textContent).not.toContain('Ejecutado:');
+});
+
+test('REAL draft survives leaving the mode and restoring it without sending',async()=>{
+ const engine={selectedSymbol:'BTCUSDT',positions:[],capabilities:{create:true},queries:{},actions:{executeManual:jest.fn()}};
+ await act(async()=>root.render(<RealManualTicket engine={engine}/>));
+ const amount=[...host.querySelectorAll('input')].find(i=>i.value==='5');
+ act(()=>Simulate.change(amount,{target:{value:'17.5'}}));
+ await act(async()=>root.render(null));
+ await act(async()=>root.render(<RealManualTicket engine={engine}/>));
+ expect([...host.querySelectorAll('input')].some(i=>i.value==='17.5')).toBe(true);
+ expect(engine.actions.executeManual).not.toHaveBeenCalled();
+});
+
+test('open position keeps LONG SHORT and compact close shortcuts without confirmation',async()=>{
+ const position={id:'BTCUSDT:BOTH',symbol:'BTCUSDT',side:'SHORT',quantity:1,orders:[],exchangeIdentity:{quantity:'-1',entryPrice:'100',updateTime:1}};
+ const engine={selectedSymbol:'BTCUSDT',positions:[position],grids:[],capabilities:{create:true},queries:{},actions:{adjustPosition:jest.fn().mockResolvedValue({status:'FILLED'}),reducePosition:jest.fn().mockResolvedValue({status:'FILLED'})}};
+ await act(async()=>root.render(<RealManualTicket engine={engine}/>));const button=t=>[...host.querySelectorAll('button')].find(b=>b.textContent===t);
+ await act(async()=>button('SHORT').click());expect(engine.actions.adjustPosition).toHaveBeenCalledWith(expect.objectContaining({side:'SHORT'}),'SELL',{unit:'USDT',amount:'5'},expect.objectContaining({entryType:'MARKET'}));
+ await act(async()=>button('LONG').click());expect(engine.actions.adjustPosition).toHaveBeenLastCalledWith(expect.objectContaining({side:'SHORT'}),'BUY',{unit:'USDT',amount:'5'},expect.objectContaining({entryType:'MARKET'}));
+ await act(async()=>button('75%').click());await act(async()=>button('Cerrar').click());expect(engine.actions.reducePosition).toHaveBeenCalledWith(position,'75');
+ expect(host.textContent).not.toContain('Revisar aporte');expect(host.textContent).not.toContain('Revisar reducción');
+});
+
+test('manual grid sends the complete strategy with one click',async()=>{
+ const engine={selectedSymbol:'BTCUSDT',positions:[],capabilities:{create:true},queries:{},actions:{executeManual:jest.fn().mockResolvedValue({entry:{symbol:'BTCUSDT',status:'FILLED',executedQty:'0.1'},grid:{levels:[{},{},{}]}})}};
+ await act(async()=>root.render(<RealManualTicket engine={engine}/>));
+ act(()=>Simulate.change(host.querySelectorAll('.MuiSelect-nativeInput')[1],{target:{value:'GRID'}}));
+ await act(async()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='LONG').click());
+ expect(engine.actions.executeManual).toHaveBeenCalledWith(expect.objectContaining({grid:{count:3,stepPercent:'0.5',factor:'1.8'},maxOpenPositions:5}));
+ expect(host.textContent).not.toContain('Entrada confirmada');
+});
+
+test('LIMIT price persists and is dispatched from the manual ticket',async()=>{
+ localStorage.setItem('fs-real-ticket-v1:entryType',JSON.stringify('LIMIT'));localStorage.setItem('fs-real-ticket-v1:BTCUSDT:limitPrice',JSON.stringify('99.5'));
+ const engine={selectedSymbol:'BTCUSDT',positions:[],capabilities:{create:true},queries:{},actions:{executeManual:jest.fn().mockResolvedValue({status:'NEW',executedQty:'0'})}};
+ await act(async()=>root.render(<RealManualTicket engine={engine}/>));expect([...host.querySelectorAll('input')].some(i=>i.value==='99.5')).toBe(true);
+ await act(async()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='LONG').click());expect(engine.actions.executeManual).toHaveBeenCalledWith(expect.objectContaining({entryType:'LIMIT',limitPrice:'99.5'}));
+});
+
+test('existing position enables strategy and limit entry and passes limit addition',async()=>{
+ const position={id:'BTC',symbol:'BTCUSDT',side:'LONG',orders:[]};
+ const engine={selectedSymbol:'BTCUSDT',positions:[position],capabilities:{create:true},queries:{},actions:{adjustPosition:jest.fn().mockResolvedValue({status:'NEW'})}};
+ await act(async()=>root.render(<RealManualTicket engine={engine}/>));
+ const selects=host.querySelectorAll('.MuiSelect-nativeInput');
+ expect(selects[1].disabled).toBe(false);expect(selects[2].disabled).toBe(false);
+ act(()=>Simulate.change(selects[2],{target:{value:'LIMIT'}}));
+ const price=host.querySelector('input[inputmode="decimal"]');act(()=>Simulate.change(price,{target:{value:'99'}}));
+ await act(async()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='LONG').click());
+ expect(engine.actions.adjustPosition).toHaveBeenCalledWith(expect.anything(),'BUY',expect.anything(),expect.objectContaining({entryType:'LIMIT',limitPrice:'99'}));
+});
+
+
+test('successful grid recovery clears only its stale activation error',async()=>{
+ const engine={selectedSymbol:'BTCUSDT',positions:[],grids:[],capabilities:{create:true},queries:{},actions:{executeManual:jest.fn().mockResolvedValue({symbol:'BTCUSDT',status:'FILLED',protectionError:'Entrada confirmada; grid pendiente: El plan supera el presupuesto con comisiones.'})}};
+ await act(async()=>root.render(<RealManualTicket engine={engine}/>));await act(async()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='LONG').click());expect(host.textContent).toContain('grid pendiente');
+ await act(async()=>root.render(<RealManualTicket engine={{...engine,grids:[{symbol:'BTCUSDT',status:'ACTIVE'}]}}/>));expect(host.textContent).not.toContain('grid pendiente');
+ engine.actions.executeManual.mockRejectedValue(Error('Saldo insuficiente'));
+ await act(async()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='LONG').click());expect(host.textContent).toContain('Saldo insuficiente');
+});
+
+test('limit entry requires a price before sending and grid identifies its initial price',async()=>{
+ localStorage.setItem('fs-real-ticket-v1:entryType',JSON.stringify('LIMIT'));
+ localStorage.setItem('fs-real-ticket-v1:withGrid',JSON.stringify(true));
+ const engine={selectedSymbol:'QUSDT',positions:[],capabilities:{create:true},queries:{},actions:{executeManual:jest.fn()}};
+ await act(async()=>root.render(<RealManualTicket engine={engine}/>));
+ expect(host.textContent).toContain('Entrada inicial');expect(host.textContent).toContain('Precio de G1');
+ await act(async()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='LONG').click());
+ expect(engine.actions.executeManual).not.toHaveBeenCalled();expect(host.textContent).toContain('Ingresá el precio');
+});
+
+test('slow send warns after fifteen seconds without retrying and clears warning on success',async()=>{
+ jest.useFakeTimers();let finish;const engine={selectedSymbol:'QUSDT',positions:[],capabilities:{create:true},queries:{},actions:{executeManual:jest.fn(()=>new Promise(resolve=>finish=resolve))}};
+ try{await act(async()=>root.render(<RealManualTicket engine={engine}/>));
+ await act(async()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='LONG').click());
+ act(()=>jest.advanceTimersByTime(15000));expect(host.textContent).toContain('todavía no confirmó');expect(engine.actions.executeManual).toHaveBeenCalledTimes(1);
+ await act(async()=>finish({status:'FILLED'}));expect(host.textContent).not.toContain('todavía no confirmó');
+ }finally{jest.useRealTimers();}
+});

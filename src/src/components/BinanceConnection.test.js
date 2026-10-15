@@ -1,0 +1,24 @@
+import React,{act} from 'react';
+import {createRoot} from 'react-dom/client';
+import BinanceConnection from './BinanceConnection';
+let root,host;
+beforeEach(()=>{global.IS_REACT_ACT_ENVIRONMENT=true;host=document.createElement('div');document.body.appendChild(host);root=createRoot(host);});
+afterEach(()=>{act(()=>root.unmount());host.remove();delete window.binanceDemo;});
+const fill=(label,value)=>{const input=[...host.querySelectorAll('input')].find(e=>e.labels?.[0]?.textContent===label);Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,value);input.dispatchEvent(new Event('input',{bubbles:true}));};
+test('replacement is explicit, verified through bridge, and clears secrets on success',async()=>{
+ const onConnected=jest.fn();
+ window.binanceDemo={credentialStatus:jest.fn().mockResolvedValue({ok:true,data:{saved:true,protectedStorage:true,environment:'REAL'}}),saveCredentials:jest.fn().mockResolvedValue({ok:true,data:{replaced:true}})};
+ await act(async()=>root.render(<BinanceConnection onConnected={onConnected}/>));
+ act(()=>{fill('API Key','new-test-key');fill('API Secret','new-test-secret');});
+ expect(window.binanceDemo.saveCredentials).not.toHaveBeenCalled();
+ act(()=>host.querySelector('input[type=checkbox]').click());
+ await act(async()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Verificar y guardar claves').click());
+ expect(window.binanceDemo.saveCredentials).toHaveBeenCalledWith({apiKey:'new-test-key',secret:'new-test-secret',replace:true});
+ expect(onConnected).toHaveBeenCalledTimes(1);expect(host.querySelector('input[type=password]').value).toBe('');expect(host.textContent).toContain('archivados');
+});
+test('diagnostic is read-only and shows the selected symbol results',async()=>{
+ window.binanceDemo={credentialStatus:jest.fn().mockResolvedValue({ok:true,data:{saved:true,protectedStorage:true,environment:'REAL'}}),saveCredentials:jest.fn(),diagnose:jest.fn().mockResolvedValue({ok:true,data:{checks:[{id:'account',label:'Cuenta',status:'error',detail:'Clave rechazada'}]}})};
+ await act(async()=>root.render(<BinanceConnection symbol="ETHUSDT"/>));
+ await act(async()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Diagnóstico de conexión').click());
+ expect(window.binanceDemo.diagnose).toHaveBeenCalledWith({symbol:'ETHUSDT'});expect(window.binanceDemo.saveCredentials).not.toHaveBeenCalled();expect(host.textContent).toContain('Clave rechazada');
+});

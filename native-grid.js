@@ -1,0 +1,117 @@
+// Exchange-hosted ladders. Every send/amend intent is persisted before I/O.
+// Recovery queries the original client id; it never retries an ambiguous POST.
+function createNativeGrid({client,save,protection,trailing,n,text,S,identity,same,now,credentialRevision,validateOrder}) {
+ const terminal=new Set(['FILLED','CANCELED','EXPIRED','REJECTED','EXPIRED_IN_MATCH']);
+ const sent=l=>!!l.sentAt;
+ const open=l=>sent(l)&&!terminal.has(l.exchangeStatus);
+ function remember(r,l,o){
+  validateOrder(r,l,o);
+  const avgPrice=o.avgPrice??(n(o.executedQty)===0n?'0':null);
+  if(avgPrice===null)throw Error('Falta el precio ejecutado de la reentrada.');
+  n(avgPrice);
+  Object.assign(l,{orderId:o.orderId,exchangeStatus:o.status,executedQty:o.executedQty,executionPrice:avgPrice,cumQuote:o.cumQuote??text(n(avgPrice)*n(o.executedQty)/S),status:o.status==='FILLED'?'FILLED':terminal.has(o.status)?(n(o.executedQty)?'PARTIAL':'UNFILLED'):'PENDING'});
+  save(r);return o;
+ }
+ async function query(r,l){
+  const o=await client.signed('/fapi/v1/order',{symbol:r.symbol,origClientOrderId:l.clientOrderId});
+  if(l.amendment){
+   // Both prices are admissible until the exchange resolves the amendment.
+   if(n(o.price)===n(l.amendment.price))l.price=l.amendment.price;
+   else if(n(o.price)!==n(l.price))throw Error('Precio de reentrada sin conciliar.');
+   delete l.amendment;
+  }
+  return remember(r,l,o);
+ }
+ async function cancelOne(r,l){
+  if(!sent(l)){l.status='SKIPPED';save(r);return;}
+  if(terminal.has(l.exchangeStatus))return;
+  let o=await query(r,l);
+  if(!terminal.has(o.status))o=remember(r,l,await client.signed('/fapi/v1/order',{symbol:r.symbol,origClientOrderId:l.clientOrderId},'DELETE'));
+  if(!terminal.has(o.status))throw Error('Cancelación de reentrada pendiente de confirmar.');
+ }
+ async function cancel(r){
+  r.stopRequested=true;save(r);
+  // Continue cancelling independent levels even if one request fails.
+  const errors=[];for(const l of r.levels){try{await cancelOne(r,l);}catch(e){errors.push(e);}}
+  if(errors.length){r.status='PAUSED';r.message=errors[0].message;save(r);throw errors[0];}
+  r.status='CANCELED';r.remainingBudget='0';r.message='Reentradas canceladas.';save(r);return r;
+ }
+ async function deploy(r){
+  const p=(await client.snapshot()).positions.find(p=>p.symbol===r.symbol);
+  if(!p||(Number(p.quantity)>0)!==(r.direction==='LONG')){await cancel(r);throw Error('La posición cerró antes de colocar las reentradas.');}
+  for(const l of r.levels.filter(l=>l.status==='WAITING')){
+   if(r.credentialRevision!==credentialRevision())throw Error('Cambió la cuenta del grid.');
+   l.status='SENDING';l.sentAt=now();save(r);
+   try{remember(r,l,await client.signed('/fapi/v1/order',{symbol:r.symbol,side:r.direction==='LONG'?'BUY':'SELL',positionSide:'BOTH',type:'LIMIT',timeInForce:'GTC',quantity:l.quantity,price:l.price,newClientOrderId:l.clientOrderId,newOrderRespType:'RESULT'},'POST'));}
+   catch(e){
+    l.status=e.definitiveRejection?'REJECTED':'UNKNOWN';if(e.definitiveRejection)l.exchangeStatus='REJECTED';
+    r.status='PAUSED';r.message=e.message;save(r);
+    // Accepted levels must not be left as an unnoticed incomplete ladder.
+    try{await cancel(r);}catch{/* Unknown sends remain journaled for recovery. */}
+    return save(r);
+   }
+  }
+  const after=(await client.snapshot()).positions.find(p=>p.symbol===r.symbol);
+  if(!after||(Number(after.quantity)>0)!==(r.direction==='LONG'))return cancel(r);
+  r.message='Grid en Binance.';return save(r);
+ }
+ async function sync(r){
+  if(r.credentialRevision!==credentialRevision())throw Error('Cambió la cuenta del grid.');
+  if(r.stopRequested||r.levels.some(l=>l.status==='WAITING'))return cancel(r);
+  const initial=(await client.snapshot()).positions.find(p=>p.symbol===r.symbol);
+  if(!initial||(Number(initial.quantity)>0)!==(r.direction==='LONG'))return cancel(r);
+  const prior=r.expected;
+  for(const l of r.levels.filter(sent))await query(r,l);
+  const changed=r.levels.some(l=>n(l.executedQty||'0')!==n(l.appliedQty||'0'));
+  const position=(await client.snapshot()).positions.find(p=>p.symbol===r.symbol);
+  if(!position||(Number(position.quantity)>0)!==(r.direction==='LONG'))return cancel(r);
+  const expected=n(String(r.basePosition.quantity).replace(/^-/,''))+r.levels.reduce((a,l)=>a+n(l.executedQty||'0'),0n);
+  if(n(String(position.quantity).replace(/^-/,''))!==expected){
+   // A newer fill may have arrived between order queries and the snapshot.
+   // Re-read once before treating this as an external resize.
+   for(const l of r.levels.filter(sent))await query(r,l);
+   const check=n(String(r.basePosition.quantity).replace(/^-/,''))+r.levels.reduce((a,l)=>a+n(l.executedQty||'0'),0n);
+   if(n(String(position.quantity).replace(/^-/,''))!==check){await cancel(r);return r;}
+  }
+  if(changed||r.rebasePending||r.levels.some(l=>n(l.executedQty||'0')!==n(l.appliedQty||'0'))){
+   // Aggregate simultaneous/partial fills into one position rebase.
+   if(!r.rebasePending){r.rebasePending={previous:prior,position:identity(position),fillId:r.id+':'+r.levels.map(l=>l.executedQty||'0').join(':')};save(r);}
+   const task=r.rebasePending;
+   if(!same(task.position,position)){
+    // Finish the previous identity adoption before rebasing a later fill.
+    const group=protection.active(r.symbol);
+    if(group&&same({symbol:r.symbol,quantity:group.quantity,entryPrice:group.entryPrice,updateTime:group.positionVersion},task.position))task.previous=task.position;
+    task.position=identity(position);task.fillId=r.id+':'+r.levels.map(l=>l.executedQty||'0').join(':');save(r);
+   }
+   await protection.rebaseGrid({symbol:r.symbol,groupId:r.groupId,...task,settings:r.protectionSettings});
+   const t=trailing?.list().find(t=>t.id===r.groupId);
+   if(t&&!['STOPPED','FINISHED'].includes(t.status))trailing.update(t.id,{quantity:position.quantity,entryPrice:position.entryPrice,positionVersion:Number(position.updateTime),status:'WAITING',bestPrice:null,stopPrice:null,lastEvent:0});
+   r.expected=identity(position);for(const l of r.levels)l.appliedQty=l.executedQty||'0';delete r.rebasePending;save(r);
+  }
+  if(r.levels.every(l=>terminal.has(l.exchangeStatus)||l.status==='SKIPPED')){r.status='FINISHED';r.remainingBudget='0';}
+  save(r);return r;
+ }
+ async function control(r,input){
+  if(r.credentialRevision!==credentialRevision())throw Error('Cambió la cuenta del grid.');
+  if(['CANCEL','PAUSE'].includes(input.action))return cancel(r);
+  if(input.action==='RESUME')throw Error('Las reentradas ya están alojadas en Binance.');
+  const l=r.levels.find(l=>l.clientOrderId===input.clientOrderId);
+  if(!l)throw Error('Reentrada no disponible.');
+  if(input.action==='CANCEL_LEVEL'){await cancelOne(r,l);await sync(r);return save(r);}
+  if(input.action!=='MOVE_LEVEL')throw Error('Acción de grid inválida.');
+  await query(r,l);
+  if(!open(l))throw Error('La reentrada ya no está pendiente.');
+  const contract=(await client.exchangeInfo()).symbols.find(c=>c.symbol===r.symbol),pf=contract?.filters.find(f=>f.filterType==='PRICE_FILTER'),price=n(input.price);
+  if(!pf||!price||price%n(pf.tickSize)||price<n(pf.minPrice)||(n(pf.maxPrice)&&price>n(pf.maxPrice)))throw Error('Precio fuera del paso o rango del contrato.');
+  const group=protection.active(r.symbol),sl=group?.legs.find(x=>x.kind==='SL');
+  if(sl&&(r.direction==='LONG'?price<=n(sl.params.triggerPrice):price>=n(sl.params.triggerPrice)))throw Error('La reentrada debe quedar antes del SL.');
+  const previous=l.price;l.amendment={price:text(price)};save(r);
+  try{
+   const o=await client.signed('/fapi/v1/order',{symbol:r.symbol,orderId:l.orderId,side:r.direction==='LONG'?'BUY':'SELL',quantity:l.quantity,price:text(price)},'PUT');
+   l.price=text(price);remember(r,l,o);delete l.amendment;save(r);
+  }catch(e){l.price=previous;if(e.definitiveRejection){delete l.amendment;save(r);throw e;}save(r);await query(r,l);if(n(l.price)!==price)throw Error('Binance no confirmó el nuevo precio.');}
+  return {change:{phase:'CONFIRMED'}};
+ }
+ return {deploy,sync,cancel,control};
+}
+module.exports={createNativeGrid};

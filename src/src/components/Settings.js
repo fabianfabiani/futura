@@ -1,0 +1,91 @@
+import TextField from './EditableField';
+import React, { useEffect, useRef, useState } from 'react';
+import { Alert, Box, Button, FormControlLabel, Slider, Switch, Typography, Paper } from '@mui/material';
+import { useMarket } from '../context/MarketContext';
+import { SOUND_OPTIONS } from '../services/alertSound';
+import { alpha } from '@mui/material/styles';
+
+export default function Settings() {
+  const { settings, profiles, saveProfile, toggleProfile, deleteProfile, audioStatus, audioError, testSound } = useMarket();
+  const [editing, setEditing] = useState(profiles?.[0]?.id || null);
+  const [draft, setDraft] = useState({ ...settings, ...profiles?.[0], direction: profiles?.[0]?.direction || 'BOTH' });
+  const [error, setError] = useState('');
+  const signal = key => event => setDraft(old => ({ ...old, [key]: event.target.value }));
+  const save = () => {
+    try { const id = saveProfile(draft, editing); if (id) setEditing(id); setError(''); setSaved(true); clearTimeout(saveTimer.current); saveTimer.current = setTimeout(() => setSaved(false), 3000); }
+    catch (e) { setError(e.message); }
+  };
+
+  const [saved, setSaved] = useState(false);
+  const saveTimer = useRef();
+  useEffect(() => () => clearTimeout(saveTimer.current), []);
+  const update = (key, value) => setDraft(old => ({ ...old, [key]: value }));
+  const set = key => event => update(key, event.target.value);
+  const test = type => testSound(type, draft);
+  return <Paper sx={{ p: 2, maxWidth: 1040 }}>
+    <Box sx={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 2, mb: 1 }}>
+      
+      <Typography role="status" aria-live="polite" variant="caption" color="text.secondary"
+        sx={{ minHeight: '1.5em' }}>{saved ? 'Guardado' : ''}</Typography>
+    </Box>
+    <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: 'minmax(250px, 310px) minmax(300px, 1fr)' }, gap: 3, alignItems: 'start' }}>
+    <Box sx={{ display: 'grid', gap: 1.5, '& .MuiTextField-root': { width: '100%' } }}>
+      <Box sx={{ display: 'flex', justifyContent: 'space-between' }}><Typography variant="subtitle1">{profiles?.find(p => p.id === editing)?.name || 'Nueva alerta'}</Typography><Button onClick={() => setEditing(null)}>Nueva alerta</Button></Box>
+      <TextField size="small" label="Movimiento para alerta (%)" type="number" inputProps={{ min: .000001 }} value={draft.threshold} onChange={signal('threshold')} />
+      <TextField size="small" label="Ventana de tiempo (minutos)" type="number" inputProps={{ min: .000001 }} value={draft.windowMinutes} onChange={signal('windowMinutes')} />
+      <TextField size="small" select label="Movimiento que detecta" SelectProps={{ native: true }} value={draft.direction} onChange={signal('direction')}>
+        <option value="UP">Alcista</option><option value="DOWN">Bajista</option><option value="BOTH">Ambas</option>
+      </TextField>
+      <TextField size="small" label="Precio mínimo (USDT)" type="number" inputProps={{ min: 0 }} value={draft.minPrice} onChange={signal('minPrice')} />
+      <TextField size="small" label="Volumen mínimo 24 h (millones USDT)" type="number" inputProps={{ min: 0 }} value={Number(draft.minVolume || 0) / 1000000} onChange={e => setDraft(old => ({ ...old, minVolume: Number(e.target.value) * 1000000 }))} />
+      <TextField size="small" label="Lista blanca" value={draft.whitelist} onChange={signal('whitelist')}
+        placeholder="BTCUSDT, ETHUSDT, SOLUSDT" helperText="Vacía = todos los contratos perpetuos USDT Futures" multiline minRows={2} />
+    </Box>
+    <Box sx={{ display: 'grid', gap: 1.5, minWidth: 0 }}>
+      <Typography variant="subtitle1">Sonidos de alerta</Typography>
+      <FormControlLabel label="Activar sonidos de alertas" control={<Switch
+        checked={draft.soundEnabled !== false}
+        onChange={(_, checked) => update('soundEnabled', checked)} />} />
+      <Box sx={{ px: 1 }}>
+        <Typography id="sound-volume-label" variant="body2" color="text.secondary">
+          Volumen · {draft.soundVolume ?? 70}%
+        </Typography>
+        <Slider aria-labelledby="sound-volume-label" getAriaValueText={value => value + '%'}
+          value={Number(draft.soundVolume ?? 70)} min={0} max={100} step={1}
+          valueLabelDisplay="auto" valueLabelFormat={value => value + '%'}
+          onChange={(_, value) => update('soundVolume', value)} />
+      </Box>
+      {['LONG', 'SHORT'].map(type => <Box key={type} sx={theme => ({
+        display: 'flex', gap: 1, alignItems: 'center', p: 1.5, borderRadius: 1,
+        borderLeft: '3px solid', borderLeftColor: type === 'LONG' ? 'success.main' : 'error.main',
+        backgroundColor: alpha(theme.palette[type === 'LONG' ? 'success' : 'error'].main, 0.06)
+      })}>
+        <TextField size="small" select fullWidth label={'Sonido para ' + type} SelectProps={{ native: true }}
+          color={type === 'LONG' ? 'success' : 'error'}
+          value={type === 'LONG' ? draft.longSound || 'ascenso' : draft.shortSound || 'descenso'}
+          onChange={set(type === 'LONG' ? 'longSound' : 'shortSound')}>
+          {SOUND_OPTIONS.map(sound => <option key={sound.id} value={sound.id}>{sound.name}</option>)}
+        </TextField>
+        <Button variant="outlined" color={type === 'LONG' ? 'success' : 'error'} sx={{ minWidth: 100 }} onClick={() => test(type)}
+          disabled={audioStatus === 'testing' || draft.soundEnabled === false || Number(draft.soundVolume ?? 70) === 0}>
+          Probar {type}
+        </Button>
+      </Box>)}
+      {audioStatus === 'error' && <Alert severity="warning">{audioError}</Alert>}
+    </Box>
+    </Box>
+    <Box sx={{ display: 'grid', gap: 1, mt: 2 }}>
+      <Button variant="contained" onClick={save}>{editing ? 'Guardar cambios' : 'Guardar alerta'}</Button>
+      {error && <Alert severity="error">{error}</Alert>}
+      {(profiles || []).map(profile => <Box key={profile.id} sx={{ display: 'flex', gap: 1, alignItems: 'center', flexWrap: 'wrap', borderBottom: '1px solid', borderColor: 'divider', pb: .5 }}>
+        <Button onClick={() => { setEditing(profile.id); setDraft({ ...settings, ...profile }); setError(''); }}>{profile.name}</Button>
+        <Typography variant="caption">{profile.threshold}% · {profile.windowMinutes} min · {{ UP: 'Alcista', DOWN: 'Bajista', BOTH: 'Ambas' }[profile.direction]}</Typography>
+        <FormControlLabel sx={{ ml: 'auto' }} label={profile.enabled ? 'ON' : 'OFF'} control={<Switch inputProps={{ 'aria-label': 'Activar ' + profile.name }} checked={profile.enabled} onChange={() => toggleProfile(profile.id)} />} />
+        <Button color="error" size="small" onClick={() => { deleteProfile(profile.id); if (editing === profile.id) setEditing(null); }}>Eliminar</Button>
+      </Box>)}
+    </Box>
+  </Paper>;
+}
+
+
+

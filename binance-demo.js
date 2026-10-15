@@ -1,0 +1,136 @@
+const { performance } = require('node:perf_hooks');
+const { createHmac } = require('node:crypto');
+
+const { resolveEnvironment } = require('./futures-environment');
+function createFuturesClient({ environment = 'DEMO', fetchImpl = globalThis.fetch, credentials, now = Date.now, monotonic = () => performance.now(), onAuthenticated = () => {} }) {
+  const runtime = resolveEnvironment({ FUTURASIGNALS_ENVIRONMENT: environment });
+  let blockedUntil = 0;
+  let pending = null, clock = null, clockRequest = null;
+  async function syncClock(force=false) {
+    if(!force && clock && monotonic()-clock.at<60000)return;
+    if(!clockRequest)clockRequest=request('/fapi/v1/time').then(time=>{
+      if(!Number.isSafeInteger(time.serverTime))throw Error('Hora de Binance inválida.');
+      clock={serverTime:time.serverTime,at:monotonic()};
+    }).finally(()=>{clockRequest=null;});
+    await clockRequest;
+  }
+  const serverNow=()=>clock?Math.floor(clock.serverTime+monotonic()-clock.at):now();
+  async function request(path, headers = {}, method = 'GET') {
+    try { return await requestOnce(path, headers, method); }
+    catch (error) {
+      // Retry reads once after a transient transport/server failure. Never
+      // replay a trade, listen-key mutation or a rate-limited request here.
+      if (method !== 'GET' || !(error.code === 'NETWORK' || error.httpStatus >= 500)) throw error;
+      return requestOnce(path, headers, method);
+    }
+  }
+  async function requestOnce(path, headers = {}, method = 'GET') {
+    if (now() < blockedUntil) throw Object.assign(new Error('Pausa por límite de Binance. Intentá más tarde.'), { code: 'RATE_LIMIT' });
+    let response;
+    try {
+      response = await fetchImpl(runtime.restURL + path, { method, headers,
+        redirect: 'error', signal: AbortSignal.timeout(10000) });
+    } catch { throw Object.assign(new Error(`No se pudo conectar con Binance ${environment} (red o tiempo agotado).`), { code: 'NETWORK' }); }
+    if (response.status === 429 || response.status === 418) {
+      const seconds = Number(response.headers.get('retry-after'));
+      blockedUntil = now() + (Number.isFinite(seconds) && seconds > 0 ? seconds : 120) * 1000;
+    }
+    if (!response.ok) {
+      let body;
+      try { body = await response.json(); } catch { body = {}; }
+      const code = Number.isInteger(body.code) ? body.code : null;
+      const detail = code === -2015 ? 'Binance rechazó la clave, la IP autorizada o los permisos de Futures. El saldo anterior no confirma la conexión actual.' : code === -1021 ? 'La hora de la solicitud quedó fuera de la ventana de Binance; se requiere resincronización.' : code === -1022 ? 'La firma no coincide: revisá que API Key y Secret pertenezcan al mismo par HMAC.' : 'Revisá conexión, permisos y parámetros.';
+      const error = new Error(`Binance ${environment} HTTP ${response.status}${code === null ? '' : ' · código ' + code}. ${detail}`);
+      error.code = code;
+      error.httpStatus = response.status;
+      // Only explicit validation/authentication rejections are definitive. Timeouts,
+      // generic 5xx, duplicate IDs and "order not found" remain ambiguous.
+      error.definitiveRejection = response.status >= 400 && response.status < 500 &&
+        [-1021, -1022, -1100, -1102, -1111, -1121, -2014, -2015, -2019, -2021].includes(code);
+      throw error;
+    }
+    try { return await response.json(); }
+    catch { throw new Error(`Respuesta inválida de Binance ${environment}.`); }
+  }
+  function getCredentials() {
+    const pair = credentials();
+    if (!pair.apiKey || !pair.secret) throw Object.assign(new Error(`Faltan ${runtime.keyVariable} y ${runtime.secretVariable}. Reiniciá Electron después de configurarlas.`), { code: 'MISSING_CREDENTIALS' });
+    return pair;
+  }
+  async function signed(path, values = {}, method = 'GET') {
+    const { apiKey, secret } = getCredentials();
+    await syncClock();
+    const send=()=>{
+      const params = new URLSearchParams({ ...values, timestamp: String(serverNow()), recvWindow: '10000' });
+      const signature = createHmac('sha256', secret).update(params.toString()).digest('hex');
+      return request(`${path}?${params}&signature=${signature}`, { 'X-MBX-APIKEY': apiKey }, method);
+    };
+    try { return await send(); }
+    catch(error) {
+      // -1021 is an explicit rejection before execution. Never retry network,
+      // timeout, duplicate-ID or ambiguous order responses.
+      if(error.code!==-1021||!error.definitiveRejection)throw error;
+      await syncClock(true);return send();
+    }
+  }
+  async function load() {
+    const [account,positions] = await Promise.all([signed('/fapi/v3/account'),signed('/fapi/v3/positionRisk')]);
+    if (!Array.isArray(positions) || !Array.isArray(account.assets) || positions.some(p =>
+      typeof p.symbol !== 'string' || !['BOTH', 'LONG', 'SHORT'].includes(p.positionSide) ||
+      typeof p.positionAmt !== 'string' || !Number.isFinite(Number(p.positionAmt)) ||
+      (Number(p.positionAmt) !== 0 && !(Number(p.entryPrice) > 0)))) throw new Error('Cuenta o posiciones inválidas.');
+    const configs = positions.some(p => Number(p.positionAmt) !== 0) ? await signed('/fapi/v1/symbolConfig') : [];
+    if (!Array.isArray(configs)) throw Error('Configuración de posiciones inválida.');
+    onAuthenticated();
+    return { environment, receivedAt: now(),
+      totalMaintMargin: account.totalMaintMargin, totalMarginBalance: account.totalMarginBalance,
+      assets: account.assets.map(a => ({ asset: a.asset, walletBalance: a.walletBalance,
+        availableBalance: a.availableBalance, unrealizedProfit: a.unrealizedProfit })),
+      positions: positions.filter(p => Number(p.positionAmt) !== 0).map(p => ({
+        symbol: p.symbol, positionSide: p.positionSide, quantity: p.positionAmt,
+        entryPrice: p.entryPrice, markPrice: p.markPrice,
+        breakEvenPrice: p.breakEvenPrice, liquidationPrice: p.liquidationPrice, notional: p.notional,
+        positionInitialMargin: p.positionInitialMargin, maintMargin: p.maintMargin, isolatedWallet: p.isolatedWallet,
+        leverage: configs.find(c => c.symbol === p.symbol)?.leverage,
+        marginType: configs.find(c => c.symbol === p.symbol)?.marginType,
+        updateTime: p.updateTime, unrealizedProfit: p.unRealizedProfit })) };
+  }
+  async function openOrders() {
+    const [normal,conditional] = await Promise.all([signed('/fapi/v1/openOrders'),signed('/fapi/v1/openAlgoOrders')]);
+    if (!Array.isArray(normal) || !Array.isArray(conditional)) throw Error('Respuesta de órdenes pendientes inválida.');
+    const project = (o, algo) => {
+      const id = algo ? o.algoId : o.orderId;
+      if (id === undefined || typeof o.symbol !== 'string' || !['BUY', 'SELL'].includes(o.side)) throw Error('Orden pendiente inválida.');
+      return { id: `${algo ? 'algo' : 'order'}:${id}`, symbol: o.symbol, side: o.side, positionSide: o.positionSide || 'BOTH',
+        type: algo ? (o.orderType || o.type) : o.type, status: algo ? o.algoStatus : o.status,
+        price: o.price, triggerPrice: o.triggerPrice || o.stopPrice, quantity: algo ? o.quantity : o.origQty,
+        ...(algo?{}:{clientOrderId:o.clientOrderId}), clientAlgoId: algo ? o.clientAlgoId : undefined, filled: algo ? null : o.executedQty, closePosition: o.closePosition === true || o.closePosition === 'true', reduceOnly: o.reduceOnly === true || o.reduceOnly === 'true', workingType: o.workingType };
+    };
+    return { receivedAt: now(), orders: [...normal.map(o => project(o, false)), ...conditional.map(o => project(o, true))] };
+  }
+  async function executions(input) {
+    const symbol = input?.symbol;
+    if (typeof symbol !== 'string' || !/^[\p{L}\p{N}]{1,40}USDT$/u.test(symbol)) throw Error('Par USDT inválido.');
+    const endTime = now(), startTime = endTime - 7 * 24 * 60 * 60 * 1000;
+    const rows = await signed('/fapi/v1/userTrades', { symbol, startTime, endTime, limit: 1000 });
+    const numeric = x => (typeof x === 'string' && x.trim() !== '' || typeof x === 'number') && Number.isFinite(Number(x));
+    const identifier = x => typeof x === 'string' ? /^\d+$/.test(x) : Number.isSafeInteger(x) && x >= 0;
+    if (!Array.isArray(rows) || rows.some(r => r.symbol !== symbol || !identifier(r.id) || !identifier(r.orderId) ||
+      !['BUY', 'SELL'].includes(r.side) || !numeric(r.price) || !(Number(r.price) > 0) ||
+      !numeric(r.qty) || !(Number(r.qty) > 0) || !numeric(r.commission) || !numeric(r.realizedPnl) ||
+      typeof r.commissionAsset !== 'string' || !r.commissionAsset || !Number.isSafeInteger(r.time) || r.time < startTime || r.time > endTime)) {
+      throw Error('Respuesta de ejecuciones inválida.');
+    }
+    return { environment, symbol, receivedAt: now(), startTime, endTime, limitReached: rows.length >= 1000,
+      executions: rows.map(r => ({ id: String(r.id), orderId: String(r.orderId), symbol, side: r.side,
+        price: r.price, quantity: r.qty, commission: r.commission, commissionAsset: r.commissionAsset,
+        realizedPnl: r.realizedPnl, time: r.time })).sort((a,b) => b.time - a.time) };
+  }
+  return { environment, serverNow, signed, openOrders, executions, userStream: method => { if(!['POST','PUT'].includes(method))throw Error('Operación de flujo inválida.'); const {apiKey}=getCredentials(); return request('/fapi/v1/listenKey',{'X-MBX-APIKEY':apiKey},method); }, validateCredentials: () => { getCredentials(); return true; }, exchangeInfo: () => request('/fapi/v1/exchangeInfo'),
+    markPrice: symbol => request('/fapi/v1/premiumIndex?' + new URLSearchParams({ symbol })), snapshot() {
+    if (!pending) pending = load().finally(() => { pending = null; });
+    return pending;
+  } };
+}
+const createDemoClient = options => createFuturesClient({ ...options, environment: 'DEMO' });
+module.exports = { createDemoClient, createFuturesClient };
