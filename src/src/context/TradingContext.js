@@ -442,6 +442,37 @@ export function TradingProvider({ children }) {
     return true;
   };
 
+  const configureSimulation = (expected, changes) => {
+    if (settingsRef.current.mode !== 'SIMULATION') throw Error('La simulación ya no está activa.');
+    const original = positionsRef.current.find(p => p.id === expected.id);
+    if (!original || original.quantity !== expected.quantity || original.averagePrice !== expected.averagePrice ||
+        original.tpPrice !== expected.tpPrice || original.slPrice !== expected.slPrice) throw Error('La posición cambió; abrí nuevamente Configurar.');
+    const current = Number(market[original.symbol]?.price);
+    if (!(current > 0) || status !== 'connected') throw Error('Esperá los precios actualizados.');
+    const contract = original.contractRules ? freshContract(original.symbol) : null;
+    if (original.contractRules && !contract) throw Error('Esperá las reglas actualizadas del contrato.');
+    let position = {...original, strategy: {...original.strategy}};
+    for (const change of changes) {
+      if (change.kind === 'TRAILING') {
+        const activation = Number(change.activationPercent), callback = Number(change.callbackPercent);
+        if (change.enabled && (!(activation > 0) || activation >= 100 || !(callback > 0) || callback >= activation)) throw Error('Configuración de trailing inválida.');
+        position.strategy = {...position.strategy, trailingEnabled: change.enabled,
+          ...(change.enabled ? {trailingActivationPercent: activation, trailingCallbackPercent: callback} : {})};
+        if (!change.enabled) position = {...position, trailingActive: false, bestPrice: null, trailingStopPrice: null, trailingActivatedAt: null};
+      } else if (['TP', 'SL'].includes(change.kind)) {
+        let price = change.enabled ? Number(change.price) : 0;
+        if (change.enabled && (!(price > 0) || !Number.isFinite(price))) throw Error('Precio inválido.');
+        if (change.enabled && contract) price = contractPrice(contract, price, original.side === 'LONG' ? 'SHORT' : 'LONG');
+        const above = (change.kind === 'TP') === (original.side === 'LONG');
+        if (change.enabled && (above ? price <= current : price >= current)) throw Error('El nivel ya está alcanzado por el precio actual.');
+        position[change.kind === 'TP' ? 'manualTpPrice' : 'manualSlPrice'] = price;
+      } else throw Error('Configuración inválida.');
+    }
+    position = {...position, ...targetPrices(position, position.strategy), ...valueSimulation(position, current)};
+    publishPositions(positionsRef.current.map(p => p.id === original.id ? position : p));
+    return true;
+  };
+
   useEffect(() => {
     localStorage.setItem(HISTORY_KEY, JSON.stringify(closedPositions.slice(0, 200)));
   }, [closedPositions]);
@@ -601,7 +632,7 @@ export function TradingProvider({ children }) {
 
   const value = {
     getMode: () => settingsRef.current.mode, settings, setSettings, selectedSymbol, setSelectedSymbol, positions, closedPositions, lastMessage, persistentMessage,
-    openSimulation, closeSimulation, adjustSimulation, cancelGridOrder, editChartOrder, testEntrySound, playCloseSound, entryAudioStatus, resetSimulation,
+    openSimulation, closeSimulation, adjustSimulation, cancelGridOrder, editChartOrder, configureSimulation, testEntrySound, playEntrySound, playCloseSound, entryAudioStatus, resetSimulation,
     usedInitialMargin, unrealizedPnl, availableSimulationMargin,
     markPrices, realizedPnl, simulationBalance, simulationEquity, reservedSimulationMargin, dismissMessage: () => setLastMessage('')
   };

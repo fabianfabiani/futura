@@ -6,7 +6,23 @@ export const SOUND_OPTIONS = [
 ];
 
 export class AlertSound {
-  constructor() { this.context = null; this.buffers = new Map(); this.nextStart = 0; }
+  constructor() { this.context = null; this.buffers = new Map(); this.nextStart = 0; this.pending = new Set(); }
+
+  play(id, volume = 70) {
+    const task=this.playBuffer(id,volume);
+    this.pending.add(task);
+    const release=()=>this.pending.delete(task);
+    task.then(release,release);
+    return task;
+  }
+
+  async whenQuiet() {
+    if(!this.pending.size)return;
+    let timeout;
+    try {
+      await Promise.race([Promise.allSettled([...this.pending]),new Promise(resolve=>{timeout=setTimeout(resolve,5000);})]);
+    } finally {clearTimeout(timeout);}
+  }
 
   async unlock() {
     const AudioContext = window.AudioContext || window.webkitAudioContext;
@@ -24,7 +40,7 @@ export class AlertSound {
     if (this.context.state !== 'running') throw new Error('Presioná Probar sonido para habilitar el audio.');
   }
 
-  async play(id, volume = 70) {
+  async playBuffer(id, volume = 70) {
     // Called from the scan/test button first, so browser autoplay is unlocked.
     await this.unlock();
     const selected = SOUND_OPTIONS.some(sound => sound.id === id) ? id : 'ascenso';

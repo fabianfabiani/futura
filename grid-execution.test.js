@@ -37,6 +37,15 @@ test('review and activation never send, budget is reserved; LONG and SHORT fill 
  for(const short of [false,true]){const f=fixture(short);await f.activate();assert.equal(f.state.posts.length,0);assert.equal(f.grid.reserveAccount(await f.client.snapshot()).assets[0].availableBalance,'480');await f.grid.tick();assert.equal(f.state.posts.length,0);f.touch();await f.grid.tick();assert.equal(f.state.posts.length,1);assert.equal(f.grid.list()[0].levels[0].status,'FILLED');assert.equal(f.state.rebases.length,1);assert.ok(Number(f.grid.list()[0].remainingBudget)<20);await f.grid.tick();assert.equal(f.state.posts.length,1);}
 });
 test('second fill completes grid and frees unused reservation',async()=>{const f=fixture();await f.activate();f.touch();await f.grid.tick();f.state.position.markPrice='96';await f.grid.tick();assert.equal(f.state.posts.length,2);assert.equal(f.grid.list()[0].status,'FINISHED');assert.equal(f.grid.list()[0].remainingBudget,'0');});
+
+test('disabling a protection keeps grid quantities and does not restore it on reentry',async()=>{
+ const f=fixture();await f.activate();const before=f.grid.list()[0].levels;
+ await f.grid.protectionMove({symbol:'BTCUSDT',kind:'SL',enabled:false,price:null},async()=>{f.group.legs=f.group.legs.filter(l=>l.kind!=='SL');f.group.settings.slEnabled=false;return {change:{phase:'CONFIRMED'}};});
+ assert.deepEqual(f.grid.list()[0].levels,before);assert.equal(f.grid.list()[0].protectionSettings.slEnabled,false);
+ f.grid.updateTrailingSettings('BTCUSDT',{trailing:true,activationPercent:'0.65',callbackPercent:'0.02'});
+ f.touch();await f.grid.tick();
+ assert.equal(f.state.rebases[0].settings.slEnabled,false);assert.equal(f.state.rebases[0].settings.trailing,true);
+});
 test('partial and unfilled IOC pause without retry; explicit resume moves to next level',async()=>{for(const fill of [0,0.5]){const f=fixture();await f.activate();f.state.fill=fill;f.touch();await f.grid.tick();const r=f.grid.list()[0];assert.equal(r.status,'PAUSED');assert.equal(r.levels[0].status,fill?'PARTIAL':'UNFILLED');await f.grid.tick();assert.equal(f.state.posts.length,1);await f.grid.control({id:r.id,action:'RESUME'});await f.grid.tick();assert.equal(f.state.posts.length,1);}});
 test('ambiguous accepted POST is reconciled by the same id after restart, never resent',async()=>{const f=fixture();await f.activate();f.state.timeout=true;f.touch();await f.grid.tick();assert.equal(f.grid.list()[0].levels[0].status,'UNKNOWN');f.restart();await f.grid.tick();assert.equal(f.state.posts.length,1);assert.equal(f.grid.list()[0].levels[0].status,'FILLED');assert.equal(f.grid.list()[0].status,'PAUSED');});
 test('restart pauses unexecuted levels until explicit resume',async()=>{const f=fixture();await f.activate();f.restart();f.touch();await f.grid.tick();assert.equal(f.state.posts.length,0);await f.grid.control({id:f.grid.list()[0].id,action:'RESUME'});await f.grid.tick();assert.equal(f.state.posts.length,1);});

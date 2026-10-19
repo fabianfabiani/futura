@@ -8,6 +8,7 @@ function fixture(native=false,symbol='BTCUSDT',onOrderPlan=()=>{}){
   if(path.endsWith('/leverage')&&method==='POST'){state.settingsPosts.push(p);state.leverage=p.leverage;return {leverage:p.leverage};}
   if(path.endsWith('/marginType')&&method==='POST'){state.settingsPosts.push(p);state.marginType=p.marginType;return {code:200};}
   if(path.endsWith('/dual'))return {dualSidePosition:false};if(path.endsWith('/multiAssetsMargin'))return {multiAssetsMargin:false};
+  if(path.endsWith('/leverageBracket'))return [{symbol:p.symbol,brackets:state.brackets||[{initialLeverage:125,notionalFloor:'0',notionalCap:'1000000'}]}];
   if(path.endsWith('/symbolConfig'))return [{symbol:p.symbol,leverage:state.leverage,marginType:state.marginType,maxNotionalValue:'1000000'}];
   if(path.endsWith('/commissionRate'))return {symbol:p.symbol,takerCommissionRate:'0.0004'};
   if(path.endsWith('/openOrders'))return native?state.normal.filter(o=>o.status==='NEW'||o.status==='PARTIALLY_FILLED'):[];
@@ -39,7 +40,7 @@ function fixture(native=false,symbol='BTCUSDT',onOrderPlan=()=>{}){
  const protection=createDemoProtection({client,store:{get:()=>clone(groups),set:g=>groups=clone(g)}});
  const orders=createDemoOrders({onOrderPlan,gridExecutionMode:native?"EXCHANGE":"LOCAL",client,protection,gridStore:{get:()=>clone(grids),set:g=>grids=clone(g)},journal:{get:()=>pending,set:p=>pending=p,history:()=>history,record:r=>{const i=history.findIndex(h=>h.id===r.id);if(i<0)history.push(r);else history[i]=r;}}});
  const config={entryType:'MARKET',firstPricePercent:0,maxOpenPositions:2,leverage:10,marginType:'CROSSED',budget:{unit:'USDT',amount:'100'},protection:{tpPercent:'1',slPercent:'10'},grid:{count:2,stepPercent:'2',factor:'1'}};
- return {fillNative:index=>{const o=state.normal[index],q=Number(o.origQty),old=positions[0];Object.assign(o,{executedQty:o.origQty,avgPrice:o.price,cumQuote:String(q*Number(o.price)),status:'FILLED'});positions=[{...old,quantity:(Math.sign(Number(old.quantity))*(Math.abs(Number(old.quantity))+q)).toFixed(3),entryPrice:((Math.abs(Number(old.quantity))*Number(old.entryPrice)+q*Number(o.price))/(Math.abs(Number(old.quantity))+q)).toFixed(8),updateTime:old.updateTime+1}];},externalClose:()=>{positions=[];for(const g of groups)g.closed=true;for(const o of algos.values())o.algoStatus='FINISHED';},fillLimit:()=>{lastOrder={...lastOrder,status:'FILLED',executedQty:lastOrder.origQty};positions=[{symbol:lastOrder.symbol,quantity:lastOrder.side==='BUY'?lastOrder.origQty:'-'+lastOrder.origQty,entryPrice:'100',markPrice:'100',updateTime:1,positionSide:'BOTH'}];},client,orders,config,state,posts,protection,contract,grids:()=>grids,pending:()=>pending,history:()=>history,signal:{id:'alert1',symbol:symbol,side:'BUY'}};
+ return {flatten:()=>{positions=[];},algos,fillNative:index=>{const o=state.normal[index],q=Number(o.origQty),old=positions[0];Object.assign(o,{executedQty:o.origQty,avgPrice:o.price,cumQuote:String(q*Number(o.price)),status:'FILLED'});positions=[{...old,quantity:(Math.sign(Number(old.quantity))*(Math.abs(Number(old.quantity))+q)).toFixed(3),entryPrice:((Math.abs(Number(old.quantity))*Number(old.entryPrice)+q*Number(o.price))/(Math.abs(Number(old.quantity))+q)).toFixed(8),updateTime:old.updateTime+1}];},externalClose:()=>{positions=[];for(const g of groups)g.closed=true;for(const o of algos.values())o.algoStatus='FINISHED';},fillLimit:()=>{lastOrder={...lastOrder,status:'FILLED',executedQty:lastOrder.origQty};positions=[{symbol:lastOrder.symbol,quantity:lastOrder.side==='BUY'?lastOrder.origQty:'-'+lastOrder.origQty,entryPrice:'100',markPrice:'100',updateTime:1,positionSide:'BOTH'}];},client,orders,config,state,posts,protection,contract,grids:()=>grids,pending:()=>pending,history:()=>history,signal:{id:'alert1',symbol:symbol,side:'BUY'}};
 }
 test('automatic entry installs protective legs then reserves remaining budget in executable grid',async()=>{
  const f=fixture();const r=await f.orders.executeAutomatic(f.config,f.signal,()=>{});
@@ -48,8 +49,8 @@ test('automatic entry installs protective legs then reserves remaining budget in
 });
 test('no-grid automatic uses whole reviewed budget and preserves SHORT direction',async()=>{const f=fixture();f.config.grid=null;f.signal.side='SELL';const r=await f.orders.executeAutomatic(f.config,f.signal,()=>{});assert.equal(r.grid,null);assert.equal(f.posts[0].side,'SELL');assert.equal(f.protection.active('BTCUSDT').direction,'SHORT');});
 test('existing pair or max concurrent positions skips before POST',async()=>{for(const existing of [[{symbol:'BTCUSDT'}],[{symbol:'ETHUSDT'},{symbol:'SOLUSDT'}]]){const f=fixture();f.state.other=existing;await assert.rejects(f.orders.executeAutomatic(f.config,f.signal,()=>{}),e=>e.automaticSkip===true);assert.equal(f.posts.length,0);}});
-test('leverage mismatch or invalid complete grid never creates initial entry',async()=>{for(const mutate of [f=>f.state.leverage=20,f=>f.config.grid.stepPercent='6',f=>f.config.budget.amount='0.1']){const f=fixture();mutate(f);await assert.rejects(f.orders.executeAutomatic(f.config,f.signal,()=>{}));assert.equal(f.posts.length,0);}});
-test('partial or ambiguous initial execution never activates grid',async()=>{for(const mutate of [f=>f.state.fill=false,f=>f.state.timeout=true]){const f=fixture();mutate(f);await assert.rejects(f.orders.executeAutomatic(f.config,f.signal,()=>{}));assert.equal(f.posts.length,1);assert.equal(f.grids().length,0);}});
+test('invalid complete grid never creates initial entry',async()=>{for(const mutate of [f=>f.config.grid.stepPercent='6',f=>f.config.budget.amount='0.1']){const f=fixture();mutate(f);await assert.rejects(f.orders.executeAutomatic(f.config,f.signal,()=>{}));assert.equal(f.posts.length,0);}});
+test('partial or ambiguous initial execution never activates grid',async()=>{for(const mutate of [f=>f.state.fill=false,f=>f.state.timeout=true]){const f=fixture();mutate(f);await assert.rejects(f.orders.executeAutomatic(f.config,f.signal,()=>{}),e=>!e.automaticSkip);assert.equal(f.posts.length,1);assert.equal(f.grids().length,0);}});
 test('revoked guard between planning and send prevents initial POST',async()=>{const f=fixture();let checks=0;await assert.rejects(f.orders.executeAutomatic(f.config,f.signal,()=>{if(++checks>1)throw Error('stopped');}),/stopped/);assert.equal(f.posts.length,0);});
 test('stop after entry leaves protected position but creates no grid',async()=>{const f=fixture();await assert.rejects(f.orders.executeAutomatic(f.config,f.signal,stage=>{if(stage==='GRID')throw Error('stopped');}),/stopped/);assert.equal(f.posts.length,1);assert.equal(f.grids().length,0);assert.ok(f.protection.active('BTCUSDT').legs.every(l=>l.status==='NEW'));});
 test('Unicode Binance contract names can use the same protected automatic workflow',async()=>{const f=fixture();f.contract.symbol='龙虾USDT';f.signal.symbol='龙虾USDT';f.config.grid=null;await f.orders.executeAutomatic(f.config,f.signal,()=>{});assert.equal(f.posts[0].symbol,'龙虾USDT');assert.ok(f.protection.active('龙虾USDT'));});
@@ -185,4 +186,126 @@ test('manual grid publishes planned levels before sending and clears projection 
  await f.orders.executeManual({...manualInput(f),symbol:'QUSDT'});
  assert.equal(events[0].posts,0);assert.deepEqual(events[0].p.levels.map(l=>l.label),['G1','G2','G3','SL','TP']);
  assert.deepEqual(events.at(-1).p.levels,[]);
+});
+
+test('automatic remains armed after a preflight leverage rejection and accepts the next alert',async()=>{
+ const f=fixture();let records=[];const {createAutomaticTrading}=require('./automatic-trading');
+ const engine=createAutomaticTrading({client:f.client,orders:f.orders,store:{get:()=>records,set:r=>records=r},now:()=>100000});
+ const config={...f.config,grid:null,profiles:[{id:'p',enabled:true,direction:'BOTH',threshold:3,windowMinutes:30,minPrice:0,minVolume:0,whitelist:''}]};
+ const session=await engine.arm(config),alert={id:'first',profileId:'p',symbol:'BTCUSDT',timestamp:100000,type:'SHORT',change:4,price:100,volume24h:1000};
+ f.state.available='0.01';const skipped=await engine.signal({token:session.token,alert});assert.equal(skipped.status,'SKIPPED');assert.equal(engine.state().enabled,true);assert.equal(f.posts.length,0);
+ f.state.available='1000';const done=await engine.signal({token:session.token,alert:{...alert,id:'next'}});assert.equal(done.status,'DONE');assert.equal(engine.state().enabled,true);assert.equal(f.posts.length,1);
+});
+
+test('busy engine waits then rechecks the now occupied pair without duplicate entry',async()=>{
+ const f=fixture();let release;const snapshot=f.client.snapshot;let first=true;
+ f.client.snapshot=async()=>{if(first){first=false;await new Promise(r=>release=r);}return snapshot();};
+ const running=f.orders.executeAutomatic({...f.config,grid:null},f.signal,()=>{});
+ const second=f.orders.executeAutomatic(f.config,{...f.signal,id:'second'},()=>{});
+ const rejected=assert.rejects(second,e=>e.automaticSkip===true&&/abierta/.test(e.message));
+ release();await running;await rejected;assert.equal(f.posts.length,1);
+});
+test('occupied pair is skipped before protection checks even when its settings differ',async()=>{
+ const f=fixture();await f.orders.executeAutomatic({...f.config,grid:null},f.signal,()=>{});
+ f.state.leverage=20;const posts=f.posts.length;
+ await assert.rejects(f.orders.executeAutomatic(f.config,{...f.signal,id:'again'},()=>{}),e=>e.automaticSkip===true&&/abierta/.test(e.message));
+ assert.equal(f.posts.length,posts);
+});
+
+
+test('automatic entry waits for maintenance and takes the next available slot',async()=>{
+ const f=fixture();let release;const snapshot=f.client.snapshot;let first=true;
+ f.client.snapshot=async()=>{if(first){first=false;await new Promise(r=>release=r);}return snapshot();};
+ const maintenance=f.orders.monitor();
+ // monitor has asynchronous protection/grid reads before snapshot.
+ while(!release)await new Promise(r=>setImmediate(r));
+ const entry=f.orders.executeAutomatic({...f.config,grid:null},f.signal,()=>{});
+ assert.equal(await f.orders.monitor(),null);assert.equal(f.posts.length,0);
+ release();await maintenance;await entry;
+ assert.equal(f.posts.length,1);assert.ok(f.protection.active('BTCUSDT'));
+});
+
+test('expired alert waiting for maintenance is abandoned before any POST',async()=>{
+ const f=fixture();let release,expired=false;const snapshot=f.client.snapshot;let first=true;
+ f.client.snapshot=async()=>{if(first){first=false;await new Promise(r=>release=r);}return snapshot();};
+ const maintenance=f.orders.monitor();while(!release)await new Promise(r=>setImmediate(r));
+ const entry=f.orders.executeAutomatic(f.config,f.signal,()=>{if(expired)throw Error('expired');});
+ const rejected=assert.rejects(entry,e=>e.automaticSkip&&/expired/.test(e.message));
+ expired=true;await rejected;assert.equal(f.posts.length,0);release();await maintenance;
+});
+
+
+test('automatic lowers leverage to configured ceiling and synchronizes margin only while flat',async()=>{
+ const f=fixture();f.state.leverage=20;f.state.marginType='ISOLATED';
+ await f.orders.executeAutomatic({...f.config,grid:null},f.signal,()=>{});
+ assert.equal(f.state.leverage,10);assert.equal(f.state.marginType,'CROSSED');assert.equal(f.posts.length,1);assert.equal(f.state.settingsPosts.length,2);
+});
+test('lower leverage already saved in Binance persists and sizes entry without raising risk',async()=>{
+ const f=fixture();f.state.leverage=5;
+ await f.orders.executeAutomatic({...f.config,grid:null},f.signal,()=>{});
+ assert.equal(f.state.leverage,5);assert.equal(f.state.settingsPosts.length,0);assert.ok(Number(f.posts[0].quantity)*100<=500);
+});
+test('account brackets lower leverage further before any entry',async()=>{
+ const f=fixture();f.state.brackets=[{initialLeverage:5,notionalFloor:'0',notionalCap:'1000000'}];
+ await f.orders.executeAutomatic({...f.config,grid:null},f.signal,()=>{});
+ assert.equal(f.state.leverage,5);assert.equal(f.posts.length,1);
+});
+test('occupied symbol never changes leverage or margin',async()=>{
+ const f=fixture();f.state.leverage=20;f.state.normal=[{symbol:'BTCUSDT'}];
+ await assert.rejects(f.orders.executeAutomatic(f.config,f.signal,()=>{}));assert.equal(f.state.settingsPosts.length,0);assert.equal(f.posts.length,0);
+});
+test('unconfirmed setting change cannot send an entry or retry setting blindly',async()=>{
+ const f=fixture();f.state.leverage=20;const signed=f.client.signed;let count=0;
+ f.client.signed=async(path,p,method)=>{if(path.endsWith('/leverage')&&method==='POST'){count++;throw Error('timeout');}return signed(path,p,method);};
+ await assert.rejects(f.orders.executeAutomatic(f.config,f.signal,()=>{}),/no confirmó/);assert.equal(count,1);assert.equal(f.posts.length,0);
+});
+
+
+test('native grids accept independently optional TP and SL and reconcile fills',async()=>{
+ for(const tpEnabled of [false,true])for(const slEnabled of [false,true]){
+ const f=fixture(true);f.config.protection={tpEnabled,slEnabled,tpPercent:'1',slPercent:'10'};
+ const result=await f.orders.executeAutomatic(f.config,f.signal,()=>{});
+ assert.equal(result.grid.status,'ACTIVE');assert.equal(f.posts.length,3);
+ assert.equal(f.protection.active('BTCUSDT').legs.length,Number(tpEnabled)+Number(slEnabled));
+ f.fillNative(0);await f.orders.monitor();
+ assert.ok(f.grids()[0].levels[0].executedQty!=='0');
+ assert.equal(f.protection.active('BTCUSDT').legs.length,Number(tpEnabled)+Number(slEnabled));
+ }
+});
+
+
+test('flat stale AGT protection is reconciled before a new manual entry without restarting',async()=>{
+ const f=fixture(true,'AGTUSDT');await f.orders.executeManual({...manualInput(f),symbol:'AGTUSDT',grid:null});
+ const old=f.protection.active('AGTUSDT');assert.ok(old);f.flatten();
+ await f.orders.executeManual({...manualInput(f),symbol:'AGTUSDT',grid:null});
+ assert.notEqual(f.protection.active('AGTUSDT').id,old.id);
+ for(const l of old.legs)assert.equal(f.algos.get(l.params.clientAlgoId).algoStatus,'CANCELED');
+ assert.equal(f.posts.length,2);
+});
+test('unconfirmed cleanup keeps stale protection blocked instead of repeating entry',async()=>{
+ const f=fixture(true);await f.orders.executeManual({...manualInput(f),grid:null});f.flatten();
+ const original=f.client.signed;f.client.signed=async(path,p,m)=>{if(path.endsWith('/algoOrder')&&m==='DELETE')throw Error('offline');return original(path,p,m);};
+ await assert.rejects(f.orders.executeManual({...manualInput(f),grid:null}));assert.equal(f.posts.length,1);assert.ok(f.protection.active('BTCUSDT'));
+});
+test('reconciling flat groups never deletes protections for a live position',async()=>{
+ const f=fixture(true);await f.orders.executeManual({...manualInput(f),grid:null});const before=f.protection.active('BTCUSDT');
+ await f.orders.reconcileFlat(await f.client.snapshot(),'BTCUSDT');
+ assert.equal(f.protection.active('BTCUSDT').id,before.id);for(const l of before.legs)assert.equal(f.algos.get(l.params.clientAlgoId).algoStatus,'NEW');
+});
+
+
+test('automatic grid publishes its projection before dispatch and clears it on completion',async()=>{
+ const plans=[];const f=fixture(true,'BTCUSDT',p=>plans.push({p,posts:f.posts.length}));
+ await f.orders.executeAutomatic(f.config,f.signal,()=>{});
+ assert.ok(plans[0].p.levels.length>0);assert.equal(plans[0].posts,0);assert.equal(plans.at(-1).p.levels.length,0);
+});
+test('pre-dispatch network failure is skipped without classifying it as an uncertain order',async()=>{
+ const f=fixture();f.client.snapshot=async()=>{throw Error('read timeout');};
+ await assert.rejects(f.orders.executeAutomatic(f.config,f.signal,()=>{}),e=>e.automaticSkip===true);assert.equal(f.posts.length,0);assert.equal(f.pending(),null);
+});
+
+test('entry timings distinguish preparation, POST dispatch and exchange response',async()=>{
+ const f=fixture();const stages=[],check=()=>{};check.timing=stage=>stages.push(stage);
+ await f.orders.executeAutomatic({...f.config,grid:null},f.signal,check);
+ assert.deepEqual(stages,['preparedAt','sentAt','acknowledgedAt']);assert.equal(f.posts.length,1);
 });

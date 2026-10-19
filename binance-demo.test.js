@@ -166,3 +166,9 @@ test('transient reads retry once while rate limits and mutations do not replay',
  let count=0;const client=createDemoClient({credentials,fetchImpl:async url=>{if(new URL(url).pathname.endsWith('/time'))return response({serverTime:100000});count++;return {ok:false,status:429,headers:{get:()=>120},json:async()=>({code:-1003})};}});
  await assert.rejects(client.signed('/read'));assert.equal(count,1);
 });
+
+test('exchange rules share one short-lived read and refresh after expiry',async()=>{
+ let calls=0,time=100;const client=createDemoClient({credentials,now:()=>time,fetchImpl:async()=>{calls++;return response({symbols:[{symbol:'BTCUSDT'}]});}});
+ const [a,b]=await Promise.all([client.exchangeInfo(),client.exchangeInfo()]);assert.equal(calls,1);a.symbols[0].symbol='BAD';assert.equal(b.symbols[0].symbol,'BTCUSDT');
+ await client.exchangeInfo();assert.equal(calls,1);time+=60001;await client.exchangeInfo();assert.equal(calls,2);
+});

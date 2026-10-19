@@ -6,6 +6,13 @@ function createFuturesClient({ environment = 'DEMO', fetchImpl = globalThis.fetc
   const runtime = resolveEnvironment({ FUTURASIGNALS_ENVIRONMENT: environment });
   let blockedUntil = 0;
   let pending = null, clock = null, clockRequest = null;
+  const observations=require('./futures-account-events').createOrderObservations({now});
+  let contracts=null,contractsTask=null;
+  async function exchangeInfo(){
+    if(contracts&&now()-contracts.at<60000&&now()>=contracts.at)return structuredClone(contracts.data);
+    if(!contractsTask)contractsTask=request('/fapi/v1/exchangeInfo').then(data=>{if(!Array.isArray(data.symbols))throw Error('Contratos inválidos.');contracts={data,at:now()};return data;}).finally(()=>{contractsTask=null;});
+    return structuredClone(await contractsTask);
+  }
   async function syncClock(force=false) {
     if(!force && clock && monotonic()-clock.at<60000)return;
     if(!clockRequest)clockRequest=request('/fapi/v1/time').then(time=>{
@@ -74,12 +81,11 @@ function createFuturesClient({ environment = 'DEMO', fetchImpl = globalThis.fetc
     }
   }
   async function load() {
-    const [account,positions] = await Promise.all([signed('/fapi/v3/account'),signed('/fapi/v3/positionRisk')]);
+    const [account,positions,configs] = await Promise.all([signed('/fapi/v3/account'),signed('/fapi/v3/positionRisk'),signed('/fapi/v1/symbolConfig')]);
     if (!Array.isArray(positions) || !Array.isArray(account.assets) || positions.some(p =>
       typeof p.symbol !== 'string' || !['BOTH', 'LONG', 'SHORT'].includes(p.positionSide) ||
       typeof p.positionAmt !== 'string' || !Number.isFinite(Number(p.positionAmt)) ||
       (Number(p.positionAmt) !== 0 && !(Number(p.entryPrice) > 0)))) throw new Error('Cuenta o posiciones inválidas.');
-    const configs = positions.some(p => Number(p.positionAmt) !== 0) ? await signed('/fapi/v1/symbolConfig') : [];
     if (!Array.isArray(configs)) throw Error('Configuración de posiciones inválida.');
     onAuthenticated();
     return { environment, receivedAt: now(),
@@ -126,7 +132,7 @@ function createFuturesClient({ environment = 'DEMO', fetchImpl = globalThis.fetc
         price: r.price, quantity: r.qty, commission: r.commission, commissionAsset: r.commissionAsset,
         realizedPnl: r.realizedPnl, time: r.time })).sort((a,b) => b.time - a.time) };
   }
-  return { environment, serverNow, signed, openOrders, executions, userStream: method => { if(!['POST','PUT'].includes(method))throw Error('Operación de flujo inválida.'); const {apiKey}=getCredentials(); return request('/fapi/v1/listenKey',{'X-MBX-APIKEY':apiKey},method); }, validateCredentials: () => { getCredentials(); return true; }, exchangeInfo: () => request('/fapi/v1/exchangeInfo'),
+  return { environment, serverNow, signed, openOrders, executions, acceptUserEvent:observations.accept, observedOrder:observations.get, userStream: method => { if(!['POST','PUT'].includes(method))throw Error('Operación de flujo inválida.'); const {apiKey}=getCredentials(); return request('/fapi/v1/listenKey',{'X-MBX-APIKEY':apiKey},method); }, validateCredentials: () => { getCredentials(); return true; }, exchangeInfo,
     markPrice: symbol => request('/fapi/v1/premiumIndex?' + new URLSearchParams({ symbol })), snapshot() {
     if (!pending) pending = load().finally(() => { pending = null; });
     return pending;

@@ -57,6 +57,17 @@ async function open(side) {
   await act(async () => { trading.openSimulation(side, 'BTCUSDT'); });
 }
 
+test('simulation configures only protection levels and preserves quantity and grid',async()=>{
+ await renderAt(100);await open('SHORT');
+ const p=trading.positions[0],quantity=p.quantity,grid=JSON.stringify(p.grid);
+ await act(async()=>trading.configureSimulation(p,[{kind:'SL',enabled:true,price:'110'},{kind:'TP',enabled:true,price:'98'},{kind:'TRAILING',enabled:true,activationPercent:'0.65',callbackPercent:'0.02'}]));
+ expect(trading.positions[0]).toMatchObject({quantity,slPrice:110,tpPrice:98,strategy:{trailingEnabled:true}});
+ expect(JSON.stringify(trading.positions[0].grid)).toBe(grid);
+ expect(()=>trading.configureSimulation(p,[{kind:'SL',enabled:false}])).toThrow('cambió');
+ await act(async()=>trading.configureSimulation(trading.positions[0],[{kind:'SL',enabled:false},{kind:'TP',enabled:false}]));
+ expect(trading.positions[0]).toMatchObject({quantity,slPrice:0,tpPrice:0});
+});
+
 beforeEach(async () => {
   mockContracts = { at: Date.now(), contracts: { BTCUSDT: mockLooseContract, ETHUSDT: { ...mockLooseContract, symbol: 'ETHUSDT' } } };
   global.IS_REACT_ACT_ENVIRONMENT = true;

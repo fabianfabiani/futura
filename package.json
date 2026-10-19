@@ -6,7 +6,7 @@
   "scripts": {
     "test:audio": "electron scripts/smoke-audio.cjs",
     "test:demo": "node --test binance-demo.test.js demo-orders.test.js demo-risk.test.js demo-diagnostics.test.js demo-protection.test.js demo-workflow.test.js electron-bridge.test.js",
-    "test": "node --test binance-demo.test.js futures-environment.test.js futures-trailing.test.js futures-price-feed.test.js demo-orders.test.js demo-risk.test.js demo-diagnostics.test.js demo-protection.test.js demo-workflow.test.js electron-bridge.test.js dca-plan.test.js dca-state.test.js scripts/release-windows.test.js credential-vault.test.js grid-execution.test.js automatic-trading.test.js automatic-workflow.test.js addition-workflow.test.js futures-user-stream.test.js real-history.test.js native-grid.test.js",
+    "test": "node --test binance-demo.test.js futures-environment.test.js futures-trailing.test.js futures-price-feed.test.js demo-orders.test.js demo-risk.test.js demo-diagnostics.test.js demo-protection.test.js demo-workflow.test.js electron-bridge.test.js dca-plan.test.js dca-state.test.js scripts/release-windows.test.js credential-vault.test.js grid-execution.test.js automatic-trading.test.js automatic-workflow.test.js addition-workflow.test.js futures-user-stream.test.js real-history.test.js native-grid.test.js external-order-edits.test.js operational-store.test.js futures-account-events.test.js",
     "start": "electron .",
     "react-start": "cd src && npm start",
     "electron-start": "wait-on -c waitOnConfig.json http://localhost:3000 && electron .",
@@ -52,7 +52,10 @@
       "grid-execution.js",
       "automatic-trading.js",
       "real-history.js",
-      "native-grid.js"
+      "native-grid.js",
+      "external-order-edits.js",
+      "operational-store.js",
+      "futures-account-events.js"
     ],
     "win": {
       "target": "portable",

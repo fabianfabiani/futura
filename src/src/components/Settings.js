@@ -22,7 +22,7 @@ export default function Settings() {
   const update = (key, value) => setDraft(old => ({ ...old, [key]: value }));
   const set = key => event => update(key, event.target.value);
   const test = type => testSound(type, draft);
-  return <Paper sx={{ p: 2, maxWidth: 1040 }}>
+  return <Paper sx={{ p: 2, maxWidth: 1040, mx: 'auto' }}>
     <Box sx={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 2, mb: 1 }}>
       
       <Typography role="status" aria-live="polite" variant="caption" color="text.secondary"

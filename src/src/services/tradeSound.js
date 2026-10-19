@@ -1,3 +1,5 @@
+import alertSound from './alertSound';
+
 class TradeSound {
   constructor() {
     this.ctx = null;
@@ -14,6 +16,22 @@ class TradeSound {
     const ctx = this.context();
     if (ctx.state === 'suspended') await ctx.resume();
     return true;
+  }
+
+  async playGrid(volume=55) {
+    if(!(Number(volume)>0))return;
+    await alertSound.whenQuiet();
+    const ctx=this.context();
+    if(ctx.state==='suspended')await ctx.resume();
+    const start=Math.max(ctx.currentTime,this.gridNext||0);this.gridNext=start+.12;
+    const gain=ctx.createGain(),osc=ctx.createOscillator();
+    osc.type='sine';osc.frequency.setValueAtTime(640,start);
+    gain.gain.setValueAtTime(.0001,start);
+    gain.gain.exponentialRampToValueAtTime(Math.max(.001,Math.min(100,Number(volume))/100*.1),start+.008);
+    gain.gain.exponentialRampToValueAtTime(.0001,start+.075);
+    osc.connect(gain);gain.connect(ctx.destination);
+    osc.onended=()=>{osc.disconnect();gain.disconnect();};
+    osc.start(start);osc.stop(start+.085);
   }
 
   async playClose(volume = 35, choice = 1) {
@@ -37,6 +55,8 @@ class TradeSound {
 
   async play(volume = 55) {
     if (!(Number(volume) > 0)) return;
+    // Only the audio waits; trading and confirmed account rendering do not.
+    await alertSound.whenQuiet();
     const ctx = this.context();
     if (ctx.state === 'suspended') await ctx.resume();
     const gain = ctx.createGain();
@@ -50,6 +70,7 @@ class TradeSound {
     osc.frequency.exponentialRampToValueAtTime(1320, now + 0.08);
     osc.connect(gain);
     gain.connect(ctx.destination);
+    osc.onended=()=>{osc.disconnect();gain.disconnect();};
     osc.start(now);
     osc.stop(now + 0.13);
   }

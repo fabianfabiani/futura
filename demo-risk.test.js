@@ -71,3 +71,14 @@ test('zero cap never becomes unlimited on missing, foreign or malformed brackets
  await assert.rejects(assessEntry(...args,'1'));
  }
 });
+test('grid preflight reuses one read batch while next sizing obtains fresh account settings',async()=>{
+ const [client,account,c]=fixture({max:'1000000'}),calls=[];const signed=client.signed;client.signed=async(p,...args)=>{calls.push(p);return signed(p,...args);};
+ const contract={...c,filters:[...c.filters,{filterType:'LOT_SIZE',stepSize:'0.001',maxQty:'1000'}]};
+ const total=await sizeBudget(client,account,contract,{unit:'USDT',amount:'100'}),after=calls.length;
+ const first=await sizeBudget(client,account,contract,{unit:'USDT',amount:'20'},undefined,total.context);
+ await assessEntry(client,account,contract,first.quantity,'0',first.context);
+ await assessEntry(client,account,contract,first.quantity,first.quantity,first.context);
+ assert.equal(calls.length,after);assert.equal(calls.filter(p=>p.endsWith('/symbolConfig')).length,1);
+ await sizeBudget(client,account,contract,{unit:'USDT',amount:'20'});
+ assert.equal(calls.filter(p=>p.endsWith('/symbolConfig')).length,2);
+});

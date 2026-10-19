@@ -4,6 +4,20 @@ const { createTrailing, evaluateTrailing, validateTrailing } = require('./future
 const base = { id: 'cycle', symbol: 'BTCUSDT', direction: 'LONG', entryPrice: '100', quantity: '1', positionVersion: 1000,
   tpPercent: '0.65', callbackPercent: '0.02', status: 'WAITING', bestPrice: null, lastEvent: 0 };
 
+test('changing trailing settings preserves the active best price for LONG and SHORT',()=>{
+ for(const short of [false,true]){
+  const position={symbol:'BTCUSDT',quantity:short?'-1':'1',entryPrice:'100',updateTime:1000};
+  const row={...base,quantity:position.quantity,direction:short?'SHORT':'LONG',status:'ACTIVE',bestPrice:short?'99':'101',stopPrice:short?'99.0198':'100.9798',lastEvent:10};
+  let rows=[row];const engine=createTrailing({store:{get:()=>structuredClone(rows),set:value=>{rows=value;}}});
+  engine.configure({id:'cycle'},position,true,{activationPercent:'0.8',callbackPercent:'0.03'});
+  assert.equal(rows[0].bestPrice,row.bestPrice);assert.equal(rows[0].status,'ACTIVE');assert.equal(rows[0].lastEvent,10);
+  assert.equal(evaluateTrailing(rows[0],short?'99.01':'100.99').stopPrice,short?'99.0297':'100.9697');
+  engine.configure({id:'cycle'},position,false,{});assert.equal(rows[0].status,'STOPPED');
+  engine.configure({id:'cycle'},position,true,{activationPercent:'0.65',callbackPercent:'0.02'});
+  assert.equal(rows[0].status,'WAITING');assert.equal(rows[0].bestPrice,null);
+ }
+});
+
 test('activation can differ from fixed TP without rewriting it', () => {
   const settings = validateTrailing({ ...base, tpPercent: '2', activationPercent: '1', callbackPercent: '0.3' });
   assert.equal(settings.tpPercent, '2'); assert.equal(settings.activationPercent, '1');
@@ -58,4 +72,16 @@ test('same price and size with a new position version is stopped for review', ()
 test('orphan REVIEW trailing finishes after account confirms no position',()=>{
  let rows=[{...base,status:'REVIEW'}];const engine=createTrailing({store:{get:()=>structuredClone(rows),set:v=>rows=v}});
  engine.sync([],[]);assert.equal(rows[0].status,'FINISHED');
+});
+
+
+test('unchanged ticks do not write; activation, ratchet and trigger stay durable',()=>{
+ let rows=[{...base,stopPrice:null}],writes=0,time=10000;
+ const engine=createTrailing({now:()=>time,store:{get:()=>structuredClone(rows),set:v=>{rows=v;writes++;}}});
+ for(let i=0;i<100;i++){time++;engine.accept({symbol:'BTCUSDT',price:'100',eventTime:time});}
+ assert.equal(writes,0);assert.equal(engine.list()[0].lastEvent,time);
+ engine.accept({symbol:'BTCUSDT',price:'101',eventTime:time-1});assert.equal(writes,0);
+ engine.accept({symbol:'BTCUSDT',price:'101',eventTime:++time});assert.equal(writes,1);assert.equal(rows[0].status,'ACTIVE');
+ engine.accept({symbol:'BTCUSDT',price:'101',eventTime:++time});assert.equal(writes,1);
+ engine.accept({symbol:'BTCUSDT',price:'100',eventTime:++time});assert.equal(writes,2);assert.equal(rows[0].status,'TRIGGERED');
 });

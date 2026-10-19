@@ -3,6 +3,7 @@ import TextField from './EditableField';
 
 import React, { useMemo, useState, useEffect } from 'react';
 import CandleChart from './CandleChart';
+import {AutomaticNotice} from './MissedAlerts';
 import ManualTicket from './ManualTicket';
 import ActivityPanel from './ActivityPanel';
 import PositionControls from './PositionControls';
@@ -37,7 +38,7 @@ export default function Trading({ engine: suppliedEngine, orderPanel }) {
   const [layout, setLayout] = useState(() => { try { return normalizeLayout(JSON.parse(localStorage.getItem('fs-workspace-layout') || '{}')); } catch { return DEFAULT_LAYOUT; } });
   useEffect(() => { try { localStorage.setItem('fs-workspace-layout', JSON.stringify(layout)); } catch {} }, [layout]);
   const resize = key => value => setLayout(old => normalizeLayout({ ...old, [key]: value }));
-  const panelHeight = key => Math.min(layout.top, layout[key]);
+  const panelHeight = key => key==='chart'?layout.top:Math.min(layout.top, layout[key]);
   const panelGrip = (key, label, min) => <ResizeGrip label={label} value={panelHeight(key)} min={min} max={layout.top} onChange={resize(key)} />;
 
 
@@ -67,19 +68,16 @@ export default function Trading({ engine: suppliedEngine, orderPanel }) {
     <Paper sx={{ px: 1, py: .35, display: 'flex', flexWrap: 'nowrap', gap: 1.25, alignItems: 'center', overflowX: 'auto', whiteSpace: 'nowrap', '& .MuiTypography-root': { fontSize: 12 }, '& button': { fontSize: 10, flexShrink: 0 } }}>
       
       
-      <Box sx={{ display: 'flex', gap: 1.25, alignItems: 'center', minWidth: 0, overflowX: 'auto' }}>
+      <Box sx={{ display: 'flex', gap: 1.25, alignItems: 'center', flexShrink:0 }}>
       <Button size="small" onClick={() => setScannerOpen(!scannerOpen)}>{scannerOpen ? 'Ocultar mercado' : 'Mostrar mercado'}</Button>
-      <Typography title={real ? 'El resultado de posiciones cerradas REAL aún no está conciliado.' : undefined}><b>Resultado cerrado:</b> {display(account.realized)} USDT</Typography>
-      <Typography><b>Patrimonio:</b> {display(account.equity)} USDT</Typography>
-      <Typography><b>Reserva DCA:</b> {display(account.reserved)} USDT</Typography>
       <Typography><b>Margen ocupado:</b> {display(account.margin)} USDT</Typography>
       <Typography><b>Disponible:</b> {display(account.available)} USDT</Typography>
-      <Typography color={account.pnl >= 0 ? 'success.main' : 'error.main'}><b>PnL:</b> {account.pnl !== null && account.pnl >= 0 ? '+' : ''}{display(account.pnl)} USDT</Typography>
       <Button size="small" onClick={() => setLayout({ ...DEFAULT_LAYOUT })}>Restablecer distribución</Button>
       </Box>
+      {real&&<AutomaticNotice />}
       <Box sx={{ ml: 'auto', pl: 2, display: 'flex', gap: 1.5, alignItems: 'center', flexShrink: 0, borderLeft: '1px solid', borderColor: 'divider' }}>
-        <Typography title={real ? "Saldo consultado a Binance" : "Saldo de la cuenta simulada"}><b>{real && engine.connection && engine.connection !== 'CONNECTED' ? 'Saldo sin actualizar: ' : 'Saldo: '}{display(account.balance)} USDT</b></Typography>
         {capabilities.reset && <Button size="small" onClick={() => setResetOpen(true)}>Reiniciar SIM</Button>}
+        {real && <Typography><b>Saldo:</b> {display(account.balance)} USDT</Typography>}
         {real && <Typography title={engine.error || 'La conexión se mantiene automáticamente'} color={engine.connection === 'BLOCKED' ? 'error.main' : 'primary.main'}>{engine.connection === 'BLOCKED' ? 'Revisar acceso Binance' : engine.connection === 'RECOVERING' ? 'Restableciendo conexión' : account.receivedAt ? 'Conectado a Binance' : 'Conectando a Binance'}</Typography>}
       </Box>
       {status !== 'connected' && <Chip size="small" color="warning" label="Reconectando precios" />}
@@ -117,11 +115,11 @@ export default function Trading({ engine: suppliedEngine, orderPanel }) {
         </Box>)}
       </Box>{panelGrip('scanner', 'Altura del mercado', 240)}</Paper>
       {scannerOpen && <Box sx={{ display: { xs: 'none', lg: 'block' }, height: layout.top }}><ResizeGrip horizontal label="Ancho del mercado" value={layout.left} min={180} max={320} onChange={resize('left')} /></Box>}
-      <Paper sx={{ minWidth: 0, height: panelHeight('chart'), overflow: 'hidden' }}><Box sx={{ p: 1.5, height: 'calc(100% - 10px)', overflow: 'auto', boxSizing: 'border-box' }}>
+      <Paper sx={{ minWidth: 0, height: panelHeight('chart'), overflow: 'hidden' }}><Box sx={{ p: 1.5, height: '100%', overflow: 'auto', boxSizing: 'border-box' }}>
         <CandleChart showSymbol real={real} readOnly={!capabilities.edit} quote={tick} height={Math.max(180, panelHeight('chart') - 105)} markPriceMaxAge={real ? 15000 : 5000} markPrice={real ? (!engine.blocked && selectedPosition ? { price: selectedPosition.currentPrice, at: selectedPosition.markReceivedAt || engine.account.receivedAt } : undefined) : trading.markPrices[selectedSymbol]} symbol={selectedSymbol} position={withPlan(selectedPosition || (real && engine.orders?.some(o => o.symbol === selectedSymbol) ? { id: 'orders:'+selectedSymbol, symbol: selectedSymbol, side: 'LONG', orders: engine.orders.filter(o => o.symbol === selectedSymbol), grid: [] } : null),provisional)} trailingEnabled={settings.trailingEnabled} onCancelOrder={actions.cancelOrder} onEditOrder={actions.editOrder} onClosePosition={actions.closePosition} />
         {!real && selectedPosition && !selectedPosition.contractRules && <Typography variant="caption" color="warning.main">SIM anterior: conserva cantidades teóricas. Las reglas del contrato se aplicarán al abrir una nueva operación.</Typography>}
         {selectedPosition?.protectionIssue && <Typography variant="caption" color="warning.main">{selectedPosition.protectionIssue}</Typography>}
-      </Box>{panelGrip('chart', 'Altura del gráfico', 340)}</Paper>
+      </Box></Paper>
       <Box sx={{ display: { xs: 'none', lg: 'block' }, height: layout.top }}><ResizeGrip horizontal reverse label="Ancho del panel de órdenes" value={layout.right} min={280} max={460} onChange={resize('right')} /></Box>
       <Paper sx={{ minWidth: 0, height: panelHeight('ticket'), overflow: 'hidden' }}><Box sx={{ p: 1, minWidth:0, height: 'calc(100% - 10px)', overflowY:'auto', overflowX:'hidden', boxSizing:'border-box', '& > *':{minWidth:0,maxWidth:'100%'}, '& .MuiInputBase-root':{minWidth:0,maxWidth:'100%'}, '& .MuiInputBase-input':{minWidth:0}, '& p':{overflowWrap:'anywhere'} }}>{orderPanel || <><ManualTicket engine={engine} symbol={selectedSymbol} price={Number(tick?.price || 0)} position={selectedPosition} />{selectedPosition?.quantity > 0 && <PositionControls engine={engine} key={selectedPosition.id} position={selectedPosition} />}</>}</Box>{panelGrip('ticket', 'Altura del panel de órdenes', 280)}</Paper>
     </Box>

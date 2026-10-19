@@ -11,6 +11,8 @@ import Settings from './components/Settings';
 import OperationsSettings from './components/OperationsSettings';
 import RealWorkspace from './components/RealWorkspace';
 import Help from './components/Help';
+import Statistics from './components/Statistics';
+import MissedAlerts from './components/MissedAlerts';
 import { RealAccountProvider } from './context/RealAccountContext';
 import { MarketProvider } from './context/MarketContext';
 import { TradingProvider, useTrading } from './context/TradingContext';
@@ -25,6 +27,8 @@ function Workspace() {
   return <ThemeProvider theme={theme}><CssBaseline /><HashRouter><Navigation />
     <main style={{ padding: 12 }}><Routes>
       <Route path="/" element={real ? <RealWorkspace /> : <Trading />} />
+      <Route path="/missed-alerts" element={<MissedAlerts />} />
+      <Route path="/statistics" element={<Statistics />} />
       <Route path="/alerts" element={<Alerts />} />
       <Route path="/help" element={<Help />} />
       <Route path="/alert-settings" element={<Settings />} />

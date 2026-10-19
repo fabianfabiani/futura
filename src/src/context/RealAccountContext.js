@@ -1,14 +1,23 @@
 import React, { createContext, useContext, useState, useCallback, useRef, useEffect } from 'react';
+import tradeSound from '../services/tradeSound';
+import {createGridFillTracker} from '../services/gridFillSound';
+import {createPositionEntryTracker} from '../services/positionEntrySound';
+import {createAccountProjection} from '../services/accountProjection';
 import { useTrading } from './TradingContext';
 const RealAccountContext = createContext(null);
 export function useRealAccount() { return useContext(RealAccountContext) || { account: null, error: '', busy: false }; }
 export function RealAccountProvider({ children }) {
-  const { settings, playCloseSound } = useTrading();
+  const { settings, playCloseSound, playEntrySound } = useTrading();
   const [account, setAccount] = useState(null), [error, setError] = useState('');
   const [stream,setStream]=useState(null);
   const [blocked,setBlocked]=useState(false), [connection,setConnection]=useState('CONNECTING');
   const [ready, setReady] = useState(false), [refresh, setRefresh] = useState(0), [busy, setBusy] = useState(false);
   const gridRevision=useRef(0);
+  const projection=useRef(createAccountProjection());
+  const audioSettings=useRef(settings);audioSettings.current=settings;
+  const entrySound=useRef(playEntrySound);entrySound.current=playEntrySound;
+  const entrySounds=useRef(null);if(!entrySounds.current)entrySounds.current=createPositionEntryTracker(()=>entrySound.current?.());
+  const gridSounds=useRef(null);if(!gridSounds.current)gridSounds.current=createGridFillTracker(()=>{const s=audioSettings.current;if(s.entrySoundEnabled)void tradeSound.playGrid(s.entrySoundVolume).catch(()=>{});});
   const requestLoad = useRef(null), confirmedClose = useRef(null);
   const refreshAccount = useCallback(result => { confirmedClose.current?.(result); requestLoad.current?.(); }, []);
   useEffect(()=>{
@@ -18,18 +27,21 @@ export function RealAccountProvider({ children }) {
     window.addEventListener('focus',resume);document.addEventListener('visibilitychange',resume);
     return()=>{window.removeEventListener('focus',resume);document.removeEventListener('visibilitychange',resume);};
   },[settings.mode,refreshAccount]);
-  useEffect(()=>{if(settings.mode!=='REAL')return;return window.binanceDemo?.onGridChanged?.(grids=>{if(Array.isArray(grids)){gridRevision.current++;setAccount(old=>old?{...old,grids}:old);}});},[settings.mode]);
+  useEffect(()=>{if(settings.mode!=='REAL')return;return window.binanceDemo?.onGridChanged?.(grids=>{if(Array.isArray(grids)){gridRevision.current++;setAccount(old=>{if(!old)return old;const next=projection.current.apply({...old,grids});gridSounds.current.observe(next.grids);return next;});}});},[settings.mode]);
   const previous = useRef(null), sound = useRef(playCloseSound);
   sound.current = playCloseSound;
-  const reset = () => { previous.current = null; setAccount(null); setBlocked(true);setConnection('CONNECTING');setError('Actualizando la cuenta con las claves verificadas.'); setRefresh(n => n + 1); };
+  const reset = () => { entrySounds.current.reset();gridSounds.current.reset();previous.current = null; setAccount(null); setBlocked(true);setConnection('CONNECTING');setError('Actualizando la cuenta con las claves verificadas.'); setRefresh(n => n + 1); };
   useEffect(() => {
-    if (settings.mode !== 'REAL') { previous.current = null; setAccount(null); setError(''); setReady(false); setBusy(false); return; }
-    let stopped = false, timer, loading=false, dirty=false, lastSuccess=0, revision=0;
+    projection.current=createAccountProjection();
+    entrySounds.current.reset();
+    if (settings.mode !== 'REAL') { gridSounds.current.reset();previous.current = null; setAccount(null); setError(''); setReady(false); setBusy(false); return; }
+    let stopped = false, timer, loading=false, dirty=false, lastSuccess=0, revision=0, resync=false, streamEpoch=0, scheduledAt=Infinity;
     const failure = response => Object.assign(Error(response.error || 'No se pudo actualizar la cuenta.'), { code: response.code, httpStatus: response.httpStatus });
     const transient = e => e.code === 'NETWORK' || e.code === 'RATE_LIMIT' || e.code === -1021 || e.httpStatus >= 500 || e.httpStatus === 429 || e.httpStatus === 418;
     const load = async () => {
       if(loading){dirty=true;return;}loading=true;dirty=false;clearTimeout(timer);setBusy(true);
-      const startedRevision=revision;
+      const startedRevision=revision, startedEpoch=streamEpoch;
+      const projectedAt=projection.current.begin(),resyncAt=resync;resync=false;
       try {
         if (!window.binanceDemo?.snapshot) throw Error('Abrí FuturaSignals.exe para consultar tu cuenta Binance.');
         const config = await window.binanceDemo.config();
@@ -37,7 +49,17 @@ export function RealAccountProvider({ children }) {
         if (stopped) return;
         setReady(true);
         const startedGridRevision=gridRevision.current;
-        const results = await Promise.allSettled([window.binanceDemo.snapshot(),window.binanceDemo.openOrders(),window.binanceDemo.gridState?window.binanceDemo.gridState():Promise.resolve({ok:true,data:[]})]);
+        // Risk/positions must not wait for slower open-order or grid queries.
+        const snapshot=window.binanceDemo.snapshot().then(response=>{
+          const data=response?.data;
+          if(response.ok&&data?.environment==='REAL'&&Array.isArray(data.positions)&&Array.isArray(data.assets)&&!stopped&&startedRevision===revision){
+            const projected=projection.current.apply({...data,openOrders:[],grids:[]});
+            if(startedEpoch===streamEpoch)entrySounds.current.reconcile(projected.positions,resyncAt);
+            setAccount(old=>projection.current.apply({...data,openOrders:old?.openOrders||[],grids:old?.grids||[]}));
+          }
+          return response;
+        });
+        const results = await Promise.allSettled([snapshot,window.binanceDemo.openOrders(),window.binanceDemo.gridState?window.binanceDemo.gridState():Promise.resolve({ok:true,data:[]})]);
         const [response,orders,grids] = results.map(r=>r.status==='fulfilled'?r.value:{ok:false,error:r.reason?.message});
         if (!response.ok) throw failure(response);
         const data = response.data;
@@ -45,10 +67,13 @@ export function RealAccountProvider({ children }) {
         const ordersValid=orders.ok && Array.isArray(orders.data?.orders);
         const gridsValid=grids.ok && Array.isArray(grids.data);
         if (!stopped && startedRevision===revision) {
-          const keys = new Set(data.positions.filter(p => Number(p.quantity) !== 0).map(p => `${p.symbol}:${p.positionSide}:${Math.sign(Number(p.quantity))}`));
+          if(ordersValid&&gridsValid)projection.current.settle(projectedAt,resyncAt);
+          const projected=projection.current.apply({...data,openOrders:ordersValid?orders.data.orders:[],grids:gridsValid?grids.data:[]});
+          const keys = new Set(projected.positions.filter(p => Number(p.quantity) !== 0).map(p => `${p.symbol}:${p.positionSide}:${Math.sign(Number(p.quantity))}`));
           if (previous.current && [...previous.current].some(key => !keys.has(key))) sound.current?.();
           previous.current = keys;
-          setAccount(old=>({ ...data, openOrders: ordersValid?orders.data.orders:(old?.openOrders||[]), grids: gridsValid&&startedGridRevision===gridRevision.current?grids.data:(old?.grids||[]) }));
+          if(gridsValid&&startedGridRevision===gridRevision.current)gridSounds.current.observe(projected.grids);
+          setAccount(old=>projection.current.apply({ ...data, openOrders: ordersValid?orders.data.orders:(old?.openOrders||[]), grids: gridsValid&&startedGridRevision===gridRevision.current?grids.data:(old?.grids||[]) }));
           lastSuccess=Date.now();setConnection('CONNECTED');
           const secondary=!ordersValid?failure(orders):!gridsValid?failure(grids):null;
           setBlocked(!!secondary&&!transient(secondary));if(secondary&&!transient(secondary))setConnection('BLOCKED');setError(secondary?.message||'');
@@ -59,9 +84,21 @@ export function RealAccountProvider({ children }) {
         // Commands still run their own fresh backend checks before dispatch.
         setConnection(transient(e)&&lastSuccess&&Date.now()-lastSuccess<120000?'CONNECTED':transient(e)?'RECOVERING':'BLOCKED');
       } }
-      finally { loading=false;if (!stopped) { setBusy(false); timer = setTimeout(load, dirty?1000:10000); } }
+      finally { loading=false;if (!stopped) { setBusy(false);const delay=dirty?1000:10000;scheduledAt=Date.now()+delay;timer = setTimeout(load,delay); } }
     };
-    const receive=state=>{if(stopped||state?.environment!=='REAL')return;setStream(state);if(!loading&&!dirty){clearTimeout(timer);timer=setTimeout(load,1000);}dirty=true;};
+    const receive=state=>{
+      if(stopped||state?.environment!=='REAL')return;setStream(state);
+      if(state.state&&state.state!=='LIVE'){resync=true;streamEpoch++;entrySounds.current.suspend();}
+      if(projection.current.accept(state.delta))setAccount(old=>{
+        const next=projection.current.apply(old);if(!next)return old;
+        const keys=new Set(next.positions.map(p=>`${p.symbol}:${p.positionSide}:${Math.sign(Number(p.quantity))}`));
+        if(previous.current&&[...previous.current].some(key=>!keys.has(key)))sound.current?.();previous.current=keys;
+        entrySounds.current.observe(next.positions);gridSounds.current.observe(next.grids);return next;
+      });
+      // Fill/account changes get a prompt risk read; bursts share one request.
+      const delay=state.delta?.positions?.length?500:state.delta?3000:1000;
+      if(!loading&&Date.now()+delay<scheduledAt){clearTimeout(timer);scheduledAt=Date.now()+delay;timer=setTimeout(load,delay);}dirty=true;
+    };
     const unsubscribe=window.binanceDemo?.onAccountChanged?.(receive);
     const unprice=window.binanceDemo?.onMarkPrice?.(tick=>{
       if(stopped||tick.environment!=='REAL'||!(Number(tick.price)>0)||!Number.isFinite(Number(tick.price)))return;

@@ -1,0 +1,2 @@
+Source: https://github.com/spothq/cryptocurrency-icons
+CC0-1.0. Local icons; no runtime network requests.

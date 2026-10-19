@@ -1,0 +1,26 @@
+import React,{useState} from 'react';
+import {Button,Box,Paper,Table,TableBody,TableCell,TableHead,TableRow,Typography} from '@mui/material';
+import {useAutomaticTrading} from '../context/AutomaticTradingContext';
+import {useMarket} from '../context/MarketContext';
+export function latestAutomaticRecord(records=[]){return [...records].sort((a,b)=>(b.at||0)-(a.at||0))[0];}
+export function AutomaticNotice(){
+ const a=useAutomaticTrading(),market=useMarket();
+ const latest=latestAutomaticRecord((a.records||[]).filter(r=>r.at>(a.noticeSince||0)));
+ const alert=[...(market.alerts||[])].filter(r=>r.timestamp>(a.noticeSince||0)).sort((a,b)=>b.timestamp-a.timestamp)[0];
+ let text='';
+ if(alert&&alert.id!==latest?.id&&alert.timestamp>(latest?.at||0))text=`${alert.symbol} · ${a.enabled?'Evaluando alerta…':'Automático desactivado; no se envió una orden por esta alerta.'}`;
+ else if(latest&&['SKIPPED','REVIEW'].includes(latest.status))text=`${latest.symbol} · ${latest.status==='REVIEW'?'Revisar: ':''}${latest.message}`;
+ return <Typography role="status" sx={{flex:1,minWidth:180,whiteSpace:'normal',overflowWrap:'anywhere',color:'warning.main',lineHeight:1.35}}>{text}</Typography>;
+}
+export default function MissedAlerts(){
+ const {records=[],clearNotice}=useAutomaticTrading();
+ const [hidden,setHidden]=useState(()=>{try{const ids=JSON.parse(localStorage.getItem('fs-hidden-missed-alerts')||'[]');return Array.isArray(ids)?ids:[];}catch{return [];}});
+ const clear=()=>{clearNotice?.();const ids=records.map(r=>r.id);setHidden(ids);try{localStorage.setItem('fs-hidden-missed-alerts',JSON.stringify(ids));}catch{}};
+ const rows=[...records].filter(r=>!hidden.includes(r.id)&&['SKIPPED','REVIEW'].includes(r.status)).sort((a,b)=>b.at-a.at);
+ return <Paper sx={{p:2}}><Typography variant="h5" sx={{mb:1}}>Alertas no ejecutadas</Typography>
+ <Button onClick={clear} >Limpiar alertas</Button>
+ <Typography variant="body2" color="text.secondary" sx={{mb:2}}>Registro del automático REAL · últimos 500 intentos visibles; diagnóstico conservado durante 10 días. Omitida significa que no se envió la entrada. Revisar puede incluir una entrada ejecutada con un problema posterior.</Typography>
+ <Box sx={{overflowX:'auto'}}><Table size="small"><TableHead><TableRow>{['Fecha y hora','Par','Perfil','Dirección','Estado','Motivo'].map(h=><TableCell key={h}>{h}</TableCell>)}</TableRow></TableHead><TableBody>{rows.map(r=><TableRow key={r.id}><TableCell sx={{whiteSpace:'nowrap'}}>{new Date(r.at).toLocaleString('es-AR')}</TableCell><TableCell>{r.symbol}</TableCell><TableCell>{r.profileName||'—'}</TableCell><TableCell>{r.direction||'—'}</TableCell><TableCell sx={{color:r.status==='REVIEW'?'error.main':'warning.main'}}>{r.status==='REVIEW'?'Revisar':'Omitida'}</TableCell><TableCell>{r.message}</TableCell></TableRow>)}</TableBody></Table></Box>
+ {!rows.length&&<Typography sx={{mt:2}} color="text.secondary">No hay alertas omitidas ni pendientes de revisión en el registro disponible.</Typography>}
+ </Paper>;
+}

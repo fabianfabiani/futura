@@ -1,0 +1,16 @@
+import {configurationDraft,configurationChanges,configurationIdentity} from './positionConfiguration';
+const position={id:'BTC:BOTH',symbol:'BTCUSDT',side:'LONG',quantity:1,averagePrice:100,currentPrice:100,orders:[{id:'tp',type:'TAKE_PROFIT_MARKET',triggerPrice:'103',status:'NEW'}]};
+test('opening configuration does not change orders; only edited fields become commands',()=>{
+ const draft=configurationDraft(position,true);expect(configurationChanges(draft,position)).toEqual([]);
+ draft.rows[0].enabled=true;draft.rows[0].value='.5';
+ expect(configurationChanges(draft,position)).toEqual([{kind:'SL',enabled:true,order:undefined,price:'99.5',percent:'0.5'}]);
+ draft.trail.enabled=true;draft.trail.activation='.65';draft.trail.callback='.02';
+ expect(configurationChanges(draft,position)[1]).toEqual({kind:'TRAILING',enabled:true,activationPercent:'0.65',callbackPercent:'0.02'});
+});
+test('SHORT percentages go to the opposite side and unrelated market ticks do not invalidate editing',()=>{
+ const p={...position,side:'SHORT',orders:[]};const draft=configurationDraft(p,true);
+ draft.rows.forEach(r=>{r.enabled=true;r.value='2';});
+ expect(configurationChanges(draft,p).map(r=>r.price)).toEqual(['102','98']);
+ expect(configurationIdentity({...p,currentPrice:101,pnl:-1})).toBe(configurationIdentity(p));
+ expect(configurationIdentity({...p,quantity:2})).not.toBe(configurationIdentity(p));
+});

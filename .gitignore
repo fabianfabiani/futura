@@ -11,6 +11,12 @@ releases/
 # Local browser profiles, verification output and private working notes
 .parity-visual-profile/
 .verify-*/
+.verify-*
+.compact-visual-profile/
+references/
+compact-delivery-verification.json
+readability-delivery-verification.json
+optimization-benchmark.json
 parity-preview.*
 CONTINUAR_AQUI.md
 PROMPT-RECONSTRUCCION.md

@@ -9,7 +9,7 @@ export function simulationAdapter(source) {
     account: { balance: source.simulationBalance, equity: source.simulationEquity, available: source.availableSimulationMargin, pnl: source.unrealizedPnl, realized: source.realizedPnl, reserved: source.reservedSimulationMargin, margin: source.usedInitialMargin },
     positions: source.positions || [], selectedSymbol: source.selectedSymbol, selectSymbol: source.setSelectedSymbol,
     capabilities: { create: true, edit: true, reset: true },
-    actions: { createOrder: guard(source.openSimulation), closePosition: guard(source.closeSimulation), adjustPosition: guard(source.adjustSimulation), cancelOrder: guard(source.cancelGridOrder), editOrder: guard(source.editChartOrder), reset: guard(source.resetSimulation) }
+    actions: { configurePosition: guard(source.configureSimulation), createOrder: guard(source.openSimulation), closePosition: guard(source.closeSimulation), adjustPosition: guard(source.adjustSimulation), cancelOrder: guard(source.cancelGridOrder), editOrder: guard(source.editChartOrder), reset: guard(source.resetSimulation) }
   };
 }
 export function realAdapter({ account, symbol, selectSymbol, positionId, selectPosition, error = '', blocked = !!error, connection, refresh, busy, readExecutions = unavailable, commands }) {
@@ -25,10 +25,10 @@ export function realAdapter({ account, symbol, selectSymbol, positionId, selectP
   const balance = number(usdt?.walletBalance), pnl = number(usdt?.unrealizedProfit);
   return { mode: 'REAL', grids, queries: { closedHistory: commands?.closedHistory || unavailable, symbolSettings: commands?.symbolSettings, previewStrategy: commands?.previewStrategy || unavailable, previewAddition: commands?.previewAddition || unavailable, previewReduction: commands?.previewReduction || unavailable, previewGrid: commands?.previewGrid || unavailable, executions: readExecutions, previewOrder: commands?.previewOrder || unavailable }, orders: visibleOrders, account: { balance, reserved, available: number(usdt?.availableBalance) === null ? null : Math.max(0,number(usdt?.availableBalance)-reserved), pnl, equity: balance !== null && pnl !== null ? balance + pnl : null, receivedAt: account?.receivedAt, margin: (account?.positions || []).length && (account.positions||[]).every(p=>number(p.positionInitialMargin)!==null) ? account.positions.reduce((sum,p)=>sum+Number(p.positionInitialMargin),0) : account ? (account.positions.length ? null : 0) : null },
     positions: (account?.positions || []).map(p => ({ id: `${p.symbol}:${p.positionSide}`, exchangeIdentity: { quantity: p.quantity, entryPrice: p.entryPrice, updateTime: p.updateTime }, symbol: p.symbol, side: Number(p.quantity) < 0 ? 'SHORT' : 'LONG', quantity: Math.abs(Number(p.quantity)), averagePrice: Number(p.entryPrice), currentPrice: Number(p.markPrice), markReceivedAt:p.markReceivedAt, pnl: Number(p.unrealizedProfit),
-      breakEvenPrice: number(p.breakEvenPrice), liquidationPrice: number(p.liquidationPrice), notional: number(p.notional),
+      breakEvenPrice: number(p.breakEvenPrice), liquidationPrice: number(p.liquidationPrice), riskPending:!!p.riskPending, notional: number(p.notional),
       trailingState: (account?.trailing||[]).find(t=>t.symbol===p.symbol&&!['FINISHED','STOPPED'].includes(t.status)),
-      trailingActive: (account?.trailing||[]).some(t=>t.symbol===p.symbol&&t.status==='ACTIVE'),
-      trailingStopPrice: number((account?.trailing||[]).find(t=>t.symbol===p.symbol&&t.status==='ACTIVE')?.stopPrice),
+      trailingActive: (account?.trailing||[]).some(t=>t.symbol===p.symbol&&['ACTIVE','TRIGGERED','CLOSING'].includes(t.status)),
+      trailingStopPrice: number((account?.trailing||[]).find(t=>t.symbol===p.symbol&&['ACTIVE','TRIGGERED','CLOSING'].includes(t.status))?.stopPrice),
       leverage: number(p.leverage), marginType: p.marginType, initialMargin: number(p.positionInitialMargin),
       roe: number(p.positionInitialMargin) > 0 ? Number(p.unrealizedProfit) / Number(p.positionInitialMargin) * 100 : null,
       marginRatio: p.marginType === 'ISOLATED'
@@ -43,7 +43,7 @@ export function realAdapter({ account, symbol, selectSymbol, positionId, selectP
       orders: visibleOrders.filter(o => o.symbol === p.symbol && (o.positionSide === 'BOTH' || o.positionSide === p.positionSide)) })),
     selectedSymbol: symbol, selectedPositionId: positionId, selectSymbol, selectPosition,
     capabilities: { create: !!commands && !!account && !blocked, edit: !!commands && !!account && !blocked && true, reset: false },
-    actions: { protectPosition: commands?.protectPosition || unavailable, executeManual: commands?.executeManual || unavailable, activateGrid: commands?.activateGrid || unavailable, controlGrid: commands?.controlGrid || unavailable, moveProtection: commands?.moveProtection || unavailable, createOrder: commands?.createOrder || unavailable, closePosition: commands?.closePosition || unavailable, reconcile: commands?.reconcile || unavailable, adjustPosition: commands?.adjustPosition || unavailable, reducePosition: commands?.reducePosition || unavailable, cancelChartOrder: commands?.cancelChartOrder || unavailable, cancelOrder: unavailable, editOrder: unavailable, reset: unavailable },
+    actions: { configurePosition: commands?.configurePosition || unavailable, protectPosition: commands?.protectPosition || unavailable, executeManual: commands?.executeManual || unavailable, activateGrid: commands?.activateGrid || unavailable, controlGrid: commands?.controlGrid || unavailable, moveProtection: commands?.moveProtection || unavailable, createOrder: commands?.createOrder || unavailable, closePosition: commands?.closePosition || unavailable, reconcile: commands?.reconcile || unavailable, adjustPosition: commands?.adjustPosition || unavailable, reducePosition: commands?.reducePosition || unavailable, cancelChartOrder: commands?.cancelChartOrder || unavailable, cancelOrder: unavailable, editOrder: unavailable, reset: unavailable },
     error, blocked, connection, refresh, busy
   };
 }

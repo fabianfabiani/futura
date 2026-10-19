@@ -9,3 +9,9 @@ test('disconnect backs off, reconnect invalidates snapshots and old sockets are 
 test('expiration and credential replacement reconnect with fresh generation',async()=>{const f=setup();f.stream.ensure();await f.stream.tick();f.sockets[0].emit('message',JSON.stringify({e:'listenKeyExpired'}));f.time(101000);await f.stream.tick();assert.equal(f.sockets.length,2);f.version();await f.stream.tick();assert.equal(f.sockets.length,3);assert.ok(f.sockets[1].dead);});
 test('stop during async key creation prevents a late socket and retry',async()=>{const f=setup();let resolve;f.client.userStream=()=>new Promise(r=>resolve=r);f.stream.ensure();const promise=f.stream.tick();f.stream.stop();resolve({listenKey:'secret-listen-key-12345'});await promise;await f.stream.tick();assert.equal(f.sockets.length,0);assert.equal(f.stream.status().state,'OFF');});
 test('quiet stalled connection and invalid key recover without leaking errors',async()=>{const f=setup();f.stream.ensure();await f.stream.tick();f.time(800000);await f.stream.tick();assert.ok(f.sockets[0].dead);const g=setup();g.client.userStream=async()=>({listenKey:'bad/url'});g.stream.ensure();await g.stream.tick();assert.equal(g.sockets.length,0);assert.equal(g.stream.status().state,'RECONNECTING');});
+
+test('authenticated order payload reaches display immediately using a field whitelist',async()=>{
+ const f=setup();f.stream.ensure();await f.stream.tick();const ws=f.sockets[0];ws.emit('open');
+ ws.emit('message',JSON.stringify({e:'ORDER_TRADE_UPDATE',E:100000,T:99999,o:{s:'BTCUSDT',i:1,c:'grid2',S:'SELL',ps:'BOTH',o:'LIMIT',f:'GTC',q:'2',p:'100',ap:'100',z:'2',X:'FILLED',secret:'forbidden'}}));
+ const event=f.changes.at(-1);assert.equal(event.delta.order.status,'FILLED');assert.equal(event.delta.order.filled,'2');assert.ok(!JSON.stringify(event).includes('forbidden'));
+});

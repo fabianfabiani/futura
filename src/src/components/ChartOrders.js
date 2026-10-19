@@ -19,6 +19,29 @@ export function chartLevels(position) {
 
 const format = n => Number(n).toLocaleString('es-AR', { maximumFractionDigits: 8 });
 export const distance = (price, current) => { const value = distancePercent(price, current); return value === null ? '' : ` · ${value > 0 ? '+' : ''}${value.toFixed(2)}% actual`; };
+// Labels occupy separate lanes if the pane cannot fit them vertically.
+export function placeOrderLabels(coordinates,height) {
+ const gap=20, capacity=Math.max(1,Math.floor(height/gap));
+ const sorted=[...coordinates].sort((a,b)=>a.y-b.y),result=[];
+ for(let offset=0;offset<sorted.length;offset+=capacity){
+  let last=-gap;
+  const lane=sorted.slice(offset,offset+capacity).map(l=>{const labelY=Math.max(0,l.y-9,last+gap);last=labelY;return {...l,labelY,lane:Math.floor(offset/capacity)};});
+  let bottom=Math.max(0,height-18);
+  for(let i=lane.length-1;i>=0;i--){lane[i].labelY=Math.min(lane[i].labelY,bottom);bottom=lane[i].labelY-gap;}
+  result.push(...lane);
+ }
+ return result;
+}
+export function compactOrderLabel(level,market,position){
+ const d=distancePercent(level.price,market);
+ const parts=[level.label,d==null?'':`${d>0?'+':''}${d.toFixed(2)}%`];
+ if(level.quantity)parts.push(format(level.quantity));
+ if(['TP','SL','TRAIL'].includes(level.kind)){
+  const pnl=targetPnl(position,level.price);
+  if(pnl!=null)parts.push(`≈ ${pnl.toLocaleString('es-AR',{minimumFractionDigits:2,maximumFractionDigits:2})} USDT`);
+ }
+ return parts.filter(Boolean).join(' | ');
+}
 export default function ChartOrders({ api, position, onEdit, onClose, live, readOnly = false, currentPrice, real = false, onVisualPrice }) {
   const [placed, setPlaced] = useState([]), [draft, setDraft] = useState(null);
   const [pending,setPending]=useState([]),[editError,setEditError]=useState('');
@@ -48,17 +71,7 @@ export default function ChartOrders({ api, position, onEdit, onClose, live, read
         const coordinates = latest.current.map(level => ({ ...level, y: view.candle.priceToCoordinate(level.price) }))
           .filter(level => level.y !== null && Number.isFinite(level.y))
           .map(level => ({ ...level, outside: level.y < 0 ? '↑' : level.y > height ? '↓' : '', y: Math.max(0, Math.min(height, level.y)) }));
-        let last = -26;
-        const next = coordinates.sort((a, b) => a.y - b.y).map(level => {
-          const labelY = Math.max(0, level.y - 11, last + 24); last = labelY;
-          return { ...level, labelY };
-        });
-        // Keep clustered labels inside the candle pane when fitting a deep grid.
-        let bottom = height - 24;
-        for (let i = next.length - 1; i >= 0; i--) {
-          next[i].labelY = Math.max(0, Math.min(next[i].labelY, bottom));
-          bottom = next[i].labelY - 24;
-        }
+        const next = placeOrderLabels(coordinates,height);
         const key = JSON.stringify(next);
         if (key !== previous.current) { previous.current = key; setPlaced(next); }
       }
@@ -93,7 +106,7 @@ export default function ChartOrders({ api, position, onEdit, onClose, live, read
   function move(event) {
     const current = drag.current, view = api.current;
     if (!current || !view || event.pointerId !== current.pointer) return;
-    const y = Math.max(1, Math.min(view.chart.panes()[0].getHeight() - 1, event.clientY - root.current.getBoundingClientRect().top));
+    const y = Math.max(1, Math.min(view.chart.panes()[0].getHeight() - 1, current.level.y + event.clientY - current.startY));
     const value = view.candle.coordinateToPrice(y);
     if (Math.abs(event.clientY - current.startY) >= 3) current.moved = true;
     if (value > 0 && Number.isFinite(value)) {
@@ -130,17 +143,17 @@ export default function ChartOrders({ api, position, onEdit, onClose, live, read
     : (position.side === 'LONG' ? market <= draft.price : market >= draft.price));
   return <div ref={root} style={{ position: 'absolute', inset: 0, zIndex: 5, pointerEvents: 'none', overflow: 'hidden' }}>
     {editError&&<div role="alert" style={{position:'absolute',left:8,bottom:8,maxWidth:'85%',background:'#351919',color:'#ffb4b4',padding:'5px 8px',fontSize:12,pointerEvents:'auto',borderRadius:3}}>{editError}<button aria-label="Cerrar error del gráfico" onClick={()=>setEditError('')} style={{color:'inherit',background:'none',border:0,cursor:'pointer'}}>×</button></div>}
-    {placed.map(level => <div key={level.id} style={{ position: 'absolute', ...(position?.side === 'SHORT' ? { right: Math.max(80, (api.current?.chart.priceScale('right').width() || 70) + 8) } : { left: 8 }), top: level.labelY, display: 'flex', alignItems: 'center', pointerEvents: 'auto', fontSize: 11, background: '#111923', border: `1px solid ${level.color}`, color: level.color, borderRadius: 3 }}>
-      <button type="button" aria-label={`Mover ${level.label}`} title={`${level.label}: ${displayPrice(level.price)}${distance(level.price, market)} · Distancia al último precio; resultado estimado con cantidad abierta, sin funding${level.quantity ? ` · Cantidad ${format(level.quantity)}` : ''}`}
+    <svg aria-hidden="true" style={{position:'absolute',inset:0,width:'100%',height:'100%'}}>{placed.filter(l=>Math.abs(l.labelY+9-l.y)>3).map(l=>{const edge=position?.side==='SHORT'?`calc(100% - ${Math.max(80,(api.current?.chart.priceScale('right').width()||70)+8)+l.lane*260}px)`:`${8+l.lane*260}px`;return <line key={l.id} x1={edge} x2={edge} y1={l.y} y2={l.labelY+9} stroke={l.color} strokeOpacity=".5"/>;})}</svg>
+    {placed.map(level => <div key={level.id} style={{ position: 'absolute', ...(position?.side === 'SHORT' ? { right: Math.max(80, (api.current?.chart.priceScale('right').width() || 70) + 8) + level.lane*260 } : { left: 8 + level.lane*260 }), top: level.labelY, display: 'flex', alignItems: 'center', pointerEvents: 'auto', fontSize: 10, height:18, whiteSpace:'nowrap', background: '#111923', border: `1px solid ${level.color}`, color: level.color, borderRadius: 3 }}>
+      <button type="button" aria-label={`Mover ${level.label}`}
         disabled={!movable(level)}
         onPointerDown={e => begin(e, level)} onPointerMove={move} onPointerUp={end} onPointerCancel={restore} onLostPointerCapture={restore}
-        style={{ cursor: movable(level) ? (drag.current?.level.id === level.id ? 'grabbing' : 'grab') : 'default', color: 'inherit', background: 'none', border: 0, font: 'inherit', padding: '3px 5px', touchAction: 'none' }}>
-        {level.outside ? `${level.outside} Fuera de escala · ` : ''}{level.label} {displayPrice(level.price)}{distance(level.price, market)}{level.quantity ? ` · ${format(level.quantity)}` : ''}{['TP','SL','TRAIL'].includes(level.kind)&&targetPnl(position,level.price)!=null?` · ≈ ${targetPnl(position,level.price).toLocaleString('es-AR',{minimumFractionDigits:2,maximumFractionDigits:2})} USDT${position.takerCommissionRate==null?' bruto':''}`:''}
+        style={{ cursor: movable(level) ? (drag.current?.level.id === level.id ? 'grabbing' : 'grab') : 'default', color: 'inherit', background: 'none', border: 0, font: 'inherit', padding: '0 4px', lineHeight:'16px', maxWidth:230,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap', touchAction: 'none' }}>
+        {level.outside ? `${level.outside} ` : ''}{compactOrderLabel(level,market,position)}
       </button>
       {!readOnly && !['TRAIL','LIQ'].includes(level.kind) && (!real||level.kind==='POSITION'||level.kind==='GRID'||level.editable) && <button type="button" aria-label={level.kind === 'POSITION' ? 'Cerrar posición desde gráfico' : `Cancelar ${level.label}`}
-        title={level.kind === 'POSITION' ? 'Cerrar posición completa' : 'Cancelar esta orden'}
         onClick={() => enqueue(()=>level.kind === 'POSITION' ? callbacks.current.onClose?.(position.id, 'MANUAL') : callbacks.current.onEdit?.(position.id, level.kind, level.id, null)).then(result=>{if(result===false||result?.ok===false)throw Error(result?.error||'No se pudo cancelar la orden.');}).catch(e=>setEditError(e.message))}
-        style={{ cursor: 'pointer', background: 'none', color: 'inherit', border: 0, borderLeft: `1px solid ${level.color}`, fontSize: 16, padding: '0 6px' }}>×</button>}
+        style={{ cursor: 'pointer', background: 'none', color: 'inherit', border: 0, borderLeft: `1px solid ${level.color}`, fontSize: 13, lineHeight:'16px', padding: '0 4px' }}>×</button>}
     </div>)}
     {draft && <div style={{ position: 'absolute', left: 0, right: 0, top: draft.y, borderTop: '1px dashed #ffd54f' }}>
       <span style={{ background: '#222', color: '#ffd54f', fontSize: 11, position: 'absolute', left: '35%', bottom: 2 }}>{displayPrice(draft.price)}{distance(draft.price, market)} · {real ? 'Soltá para aplicar' : crosses ? 'Se ejecutará al soltar (SIM)' : 'Soltá para aplicar'}</span>

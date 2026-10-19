@@ -7,6 +7,17 @@ function setup(){
  return {api,changed,deactivate:()=>{active=false;},age:()=>{time+=31000;},actions:createRealTradingActions({bridge:()=>api,isActive:()=>active,isReady:()=>true,onChanged:changed,now:()=>time})};
 }
 const input={symbol:'BTCUSDT',side:'BUY',budget:{unit:'PERCENT',amount:'100'},protection:{slPercent:'3',tpPercent:'1'}};
+
+test('position configuration preserves external order identity and changes only selected legs',async()=>{
+ const f=setup(),position={symbol:'ETHUSDT',exchangeIdentity:{quantity:'-2',entryPrice:'100',updateTime:1}};
+ f.api.moveProtection=jest.fn().mockResolvedValue({ok:true,data:{change:{phase:'CONFIRMED'}}});
+ f.api.protect=jest.fn().mockResolvedValue({ok:true,data:{change:{phase:'CONFIRMED'}}});
+ const order={editableProtection:'ALGO',clientAlgoId:'binance-tp',triggerPrice:'97'};
+ await f.actions.configurePosition(position,[{kind:'TP',order,enabled:true,price:'98'},{kind:'TRAILING',enabled:true,activationPercent:'0.65',callbackPercent:'0.02'}]);
+ expect(f.api.moveProtection).toHaveBeenCalledWith({symbol:'ETHUSDT',expectedPosition:position.exchangeIdentity,kind:'ALGO',clientAlgoId:'binance-tp',expectedTriggerPrice:'97',price:'98'});
+ expect(f.api.protect).toHaveBeenCalledWith({symbol:'ETHUSDT',expectedPosition:position.exchangeIdentity,configure:'TRAILING',enabled:true,activationPercent:'0.65',callbackPercent:'0.02'});
+ expect(f.api.submit).not.toHaveBeenCalled();expect(f.changed).toHaveBeenCalledTimes(1);
+});
 test('preview never sends; confirmation fixes reviewed budget and maximum quantity, once only',async()=>{
  const f=setup();const review=await f.actions.previewOrder(input);expect(f.api.submit).not.toHaveBeenCalled();
  await f.actions.createOrder(review.id);

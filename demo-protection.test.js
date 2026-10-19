@@ -33,6 +33,57 @@ function fixture({ short = false } = {}) {
     positions: value => { positions = value; } };
 }
 
+test('position configuration enables, cancels and restores only the selected protection',async()=>{
+ for(const short of [false,true]){
+  const f=fixture({short}),position=(await f.client.snapshot()).positions[0];
+  const base={symbol:'BTCUSDT',expectedPosition:position,configure:'LEG'};
+  await f.protection.configureLeg({...base,kind:'SL',enabled:true,price:short?'103':'97'});
+  let group=f.protection.active('BTCUSDT');const sl=group.legs[0];
+  await f.protection.configureLeg({...base,kind:'TP',enabled:true,price:'ignored',percent:'0.655'});
+  group=f.protection.active('BTCUSDT');const tp=group.legs.find(l=>l.kind==='TP');
+  assert.equal(tp.params.triggerPrice,short?'99.34':'100.66');
+  await f.protection.configureLeg({...base,kind:'SL',clientAlgoId:sl.params.clientAlgoId,enabled:false});
+  assert.equal(f.remote.get(tp.params.clientAlgoId).algoStatus,'NEW');
+  await f.protection.configureLeg({...base,kind:'SL',enabled:true,price:short?'104':'96'});
+  assert.equal(f.protection.active('BTCUSDT').legs.filter(l=>l.kind==='SL').length,1);
+  assert.equal(f.requests.filter(r=>r.method==='POST').length,3);
+  assert.ok(f.requests.filter(r=>r.method==='POST').every(r=>r.params.closePosition==='true'&&!r.params.quantity));
+  assert.deepEqual((await f.client.snapshot()).positions,[position]);
+ }
+});
+
+test('configuration refuses changed positions and never repeats an uncertain protection send',async()=>{
+ const f=fixture(),position=(await f.client.snapshot()).positions[0];
+ const input={symbol:'BTCUSDT',expectedPosition:position,kind:'SL',enabled:true,price:'97'};
+ await assert.rejects(f.protection.configureLeg({...input,expectedPosition:{...position,quantity:'2'}}),/cambió/);
+ assert.equal(f.requests.filter(r=>r.method==='POST').length,0);
+ const original=f.client.signed;
+ f.client.signed=async(...args)=>{const result=await original(...args);if(args[2]==='POST')throw Error('timeout');return result;};
+ await assert.rejects(f.protection.configureLeg(input));
+ await assert.rejects(f.protection.configureLeg(input));
+ assert.equal(f.requests.filter(r=>r.method==='POST').length,1);
+ f.client.signed=original;await f.protection.monitor();
+ assert.equal(f.protection.active('BTCUSDT').legs[0].status,'NEW');
+ assert.equal(f.requests.filter(r=>r.method==='POST').length,1);
+});
+
+test('fixed price TP and independently configured trailing survive a position rebase',()=>{
+ const group=buildProtection({symbol:'BTCUSDT',quantity:'2',entryPrice:'101'},
+  {tpMode:'PRICE',tpPrice:'105',slPercent:'3',trailing:true,activationPercent:'0.65',callbackPercent:'0.02'},contract);
+ assert.equal(group.legs.find(l=>l.kind==='TP').params.triggerPrice,'105');
+ assert.equal(group.settings.activationPercent,'0.65');
+});
+
+test('a canceled protection cannot be recreated by saving an outdated edit',async()=>{
+ const f=fixture();const group=await f.protection.install('BTCUSDT',settings),position=(await f.client.snapshot()).positions[0];
+ const sl=group.legs.find(l=>l.kind==='SL');
+ const input={symbol:'BTCUSDT',kind:'SL',clientAlgoId:sl.params.clientAlgoId,expectedPosition:position};
+ await f.protection.configureLeg({...input,enabled:false});
+ const posts=f.requests.filter(r=>r.method==='POST').length;
+ await assert.rejects(f.protection.configureLeg({...input,enabled:true,price:'96'}),/ya no está activa/);
+ assert.equal(f.requests.filter(r=>r.method==='POST').length,posts);
+});
+
 test('LONG and SHORT plans use exact price ticks and closePosition only', () => {
   for (const quantity of ['1', '-1']) {
     const group = buildProtection({ symbol: 'BTCUSDT', entryPrice: '100', quantity }, settings, contract);
@@ -309,4 +360,20 @@ test('chart cannot adopt a replacement while the previous leg still exists',asyn
  const original=f.client.signed;f.client.signed=async(path,p,m)=>path.endsWith('/openAlgoOrders')?[replacement]:original(path,p,m);
  await assert.rejects(f.protection.cancelLeg({symbol:'BTCUSDT',kind:'TP',clientAlgoId:'foreign',expectedPosition:{quantity:'1',entryPrice:'100'}}),/sigue activa/);
  assert.equal(f.requests.filter(r=>r.method==='DELETE').length,0);
+});
+
+
+test('external full-position TP can be moved without an existing app protection group',async()=>{
+ const f=fixture();const external={clientAlgoId:'external-tp',symbol:'BTCUSDT',positionSide:'BOTH',side:'SELL',type:'TAKE_PROFIT_MARKET',closePosition:true,triggerPrice:'105',workingType:'CONTRACT_PRICE',algoStatus:'NEW'};
+ f.remote.set(external.clientAlgoId,external);const signed=f.client.signed;
+ f.client.signed=async(path,p,m)=>path.endsWith('/openAlgoOrders')?[external]:signed(path,p,m);
+ const group=await f.protection.move({symbol:'BTCUSDT',kind:'TP',clientAlgoId:external.clientAlgoId,expectedTriggerPrice:'105',price:'106',expectedPosition:{quantity:'1',entryPrice:'100',updateTime:undefined}});
+ assert.equal(group.change.phase,'CONFIRMED');assert.equal(group.legs.find(l=>l.kind==='TP').params.triggerPrice,'106');
+ assert.equal(group.legs.find(l=>l.kind==='TP').params.workingType,'CONTRACT_PRICE');assert.equal(group.legs.some(l=>l.kind==='SL'),false);
+});
+
+test('background protection maintenance yields between complete groups',async()=>{
+ const f=fixture();await f.protection.install('BTCUSDT',settings);const group=f.store.get()[0];f.store.set([group,{...group,id:'another'}]);
+ let checks=0;f.requests.length=0;await f.protection.monitor(undefined,()=>++checks>1);
+ assert.equal(checks,2);assert.equal(f.requests.filter(r=>r.path.endsWith('/algoOrder')&&r.method==='GET').length,2);
 });

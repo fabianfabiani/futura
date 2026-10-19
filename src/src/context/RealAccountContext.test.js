@@ -4,14 +4,14 @@ import { RealAccountProvider, useRealAccount } from './RealAccountContext';
 import OperationsSettings from '../components/OperationsSettings';
 import { DEFAULT_TRADING_SETTINGS } from '../services/gridMath';
 let mockSettings, current;
-const mockSound = jest.fn(), mockSave = jest.fn();
-jest.mock('./TradingContext', () => ({ useTrading: () => ({ settings: mockSettings, setSettings: mockSave, playCloseSound: mockSound }) }));
+const mockSound = jest.fn(), mockSave = jest.fn(), mockEntry=jest.fn();
+jest.mock('./TradingContext', () => ({ useTrading: () => ({ settings: mockSettings, setSettings: mockSave, playCloseSound: mockSound, playEntrySound:mockEntry }) }));
 function Probe() { current = useRealAccount(); return null; }
 let root, host;
 const position = { symbol: 'BTCUSDT', positionSide: 'BOTH', quantity: '1' };
 const data = positions => ({ environment: 'REAL', receivedAt: Date.now(), assets: [{ asset: 'USDT', walletBalance: '1209.79494365', availableBalance: '1100' }], positions });
 beforeEach(() => {
- global.IS_REACT_ACT_ENVIRONMENT = true; jest.useFakeTimers(); mockSound.mockClear(); mockSave.mockClear();
+ global.IS_REACT_ACT_ENVIRONMENT = true; jest.useFakeTimers(); mockSound.mockClear(); mockSave.mockClear(); mockEntry.mockClear();
  mockSettings = { ...DEFAULT_TRADING_SETTINGS, mode: 'REAL' };
  host = document.createElement('div'); root = createRoot(host);
  window.binanceDemo = { config: jest.fn().mockResolvedValue({ok:true,data:{environment:'REAL'}}), snapshot: jest.fn().mockResolvedValue({ok:true,data:data([position])}), openOrders: jest.fn().mockResolvedValue({ok:true,data:{orders:[]}}) };
@@ -130,4 +130,49 @@ test('confirmed grid events update immediately without waiting for account queri
  const calls=window.binanceDemo.snapshot.mock.calls.length;
  act(()=>receive([{id:'grid',symbol:'BTCUSDT',levels:[{status:'PENDING'}]}]));
  expect(current.account.grids[0].id).toBe('grid');expect(window.binanceDemo.snapshot).toHaveBeenCalledTimes(calls);
+});
+
+test('private fills update the display before REST and survive a racing old snapshot',async()=>{
+ let receive,finish;window.binanceDemo.onAccountChanged=fn=>{receive=fn;return jest.fn();};
+ window.binanceDemo.openOrders.mockResolvedValue({ok:true,data:{orders:[{id:'order:7',symbol:'BTCUSDT',status:'NEW',filled:'0'}]}});
+ await act(async()=>root.render(<RealAccountProvider><Probe/></RealAccountProvider>));
+ window.binanceDemo.snapshot.mockImplementationOnce(()=>new Promise(resolve=>finish=resolve));await act(async()=>current.refresh());
+ act(()=>receive({environment:'REAL',state:'LIVE',delta:{eventTime:Date.now(),transactionTime:Date.now(),order:{id:'order:7',orderId:7,clientOrderId:'g2',symbol:'BTCUSDT',status:'FILLED',quantity:'1',filled:'1',price:'100',averagePrice:'100'}}}));
+ expect(current.account.openOrders).toHaveLength(0);
+ await act(async()=>finish({ok:true,data:data([position])}));expect(current.account.openOrders).toHaveLength(0);
+});
+test('private position close plays once without waiting for REST and leaves unrelated pairs',async()=>{
+ let receive;window.binanceDemo.onAccountChanged=fn=>{receive=fn;return jest.fn();};
+ window.binanceDemo.snapshot.mockResolvedValue({ok:true,data:data([position,{...position,symbol:'ETHUSDT'}])});
+ await act(async()=>root.render(<RealAccountProvider><Probe/></RealAccountProvider>));
+ const event={environment:'REAL',state:'LIVE',delta:{eventTime:Date.now(),transactionTime:Date.now(),positions:[{...position,quantity:'0',entryPrice:'0',unrealizedProfit:'0'}]}};
+ act(()=>receive(event));act(()=>receive(event));expect(current.account.positions.map(p=>p.symbol)).toEqual(['ETHUSDT']);expect(mockSound).toHaveBeenCalledTimes(1);
+ await act(async()=>jest.advanceTimersByTime(3000));expect(mockSound).toHaveBeenCalledTimes(1);expect(current.account.positions).toHaveLength(1);
+});
+
+test('a confirmed new position sounds once and risk refresh does not wait for open orders',async()=>{
+ let receive,finishOrders;window.binanceDemo.onAccountChanged=fn=>{receive=fn;return jest.fn();};
+ window.binanceDemo.snapshot.mockResolvedValue({ok:true,data:data([])});
+ await act(async()=>root.render(<RealAccountProvider><Probe/></RealAccountProvider>));
+ const p={...position,entryPrice:'100',markPrice:'100',updateTime:Date.now()};
+ const event={environment:'REAL',state:'LIVE',delta:{eventTime:Date.now(),transactionTime:Date.now(),positions:[p]}};
+ act(()=>receive(event));act(()=>receive(event));
+ expect(mockEntry).toHaveBeenCalledTimes(1);expect(current.account.positions[0].riskPending).toBe(true);
+ window.binanceDemo.snapshot.mockResolvedValue({ok:true,data:data([{...p,liquidationPrice:'25',positionInitialMargin:'10'}])});
+ window.binanceDemo.openOrders.mockImplementationOnce(()=>new Promise(resolve=>{finishOrders=resolve;}));
+ await act(async()=>jest.advanceTimersByTime(500));
+ expect(current.busy).toBe(true);expect(current.account.positions[0].liquidationPrice).toBe('25');expect(current.account.positions[0].riskPending).toBeUndefined();
+ expect(mockEntry).toHaveBeenCalledTimes(1);
+ await act(async()=>finishOrders({ok:true,data:{orders:[]}}));expect(mockEntry).toHaveBeenCalledTimes(1);
+});
+
+test('reconnecting seeds newly discovered positions quietly, then notifies the next live entry',async()=>{
+ let receive;window.binanceDemo.onAccountChanged=fn=>{receive=fn;return jest.fn();};
+ await act(async()=>root.render(<RealAccountProvider><Probe/></RealAccountProvider>));
+ act(()=>receive({environment:'REAL',state:'CONNECTING'}));
+ const next={...position,symbol:'ETHUSDT'};
+ window.binanceDemo.snapshot.mockResolvedValue({ok:true,data:data([position,next])});
+ await act(async()=>jest.advanceTimersByTime(1000));expect(mockEntry).not.toHaveBeenCalled();
+ act(()=>receive({environment:'REAL',state:'LIVE',delta:{eventTime:Date.now(),transactionTime:Date.now(),positions:[{...position,symbol:'SOLUSDT'}]}}));
+ expect(mockEntry).toHaveBeenCalledTimes(1);
 });

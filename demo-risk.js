@@ -30,7 +30,7 @@ async function notionalLimit(client, config) {
 }
 async function assessEntry(client, account, contract, quantity, existingQuantity = '0', context = null) {
   const symbol = contract.symbol;
-  const multi = await client.signed('/fapi/v1/multiAssetsMargin');
+  const multi = context?.multi || await client.signed('/fapi/v1/multiAssetsMargin');
   if (multi.multiAssetsMargin !== false) throw Error('Las entradas requieren margen de un solo activo.');
   const configs = context ? [context.config] : await client.signed('/fapi/v1/symbolConfig', { symbol });
   const config = Array.isArray(configs) && configs.find(row => row.symbol === symbol);
@@ -46,7 +46,7 @@ async function assessEntry(client, account, contract, quantity, existingQuantity
   const product = price * decimal(quantity);
   const minimum = contract.filters.find(f => f.filterType === 'MIN_NOTIONAL');
   if (minimum && product < decimal(minimum.notional) * SCALE) throw Error('El importe no alcanza el mínimo de Binance.');
-  const maxNotionalValue = await notionalLimit(client, config);
+  const maxNotionalValue = context?.limit || await notionalLimit(client, config);
   if (product + price * decimal(existingQuantity) > decimal(maxNotionalValue) * SCALE) throw Error(`El importe operado supera el límite máximo de ${maxNotionalValue} USDT permitido por Binance a ${config.leverage}x. Reducí el importe o el apalancamiento.`);
   const available = decimal(account.assets?.find(a => a.asset === 'USDT')?.availableBalance);
   const notional = ceil(product, SCALE);
@@ -58,14 +58,15 @@ async function assessEntry(client, account, contract, quantity, existingQuantity
     maxNotionalValue, available: format(available), takerCommissionRate: commission.takerCommissionRate, receivedAt: Date.now() };
 }
 // Size a MARKET entry inside a total budget, including entry + estimated exit fees.
-async function sizeBudget(client, account, contract, budget, quantityCap) {
+async function sizeBudget(client, account, contract, budget, quantityCap, context = null) {
   if (!budget || !['USDT', 'PERCENT'].includes(budget.unit)) throw Error('Unidad de presupuesto inválida.');
   const amount = decimal(budget.amount);
   if (!amount || budget.unit === 'PERCENT' && amount > 100n * SCALE) throw Error('Presupuesto fuera de rango.');
   const available = decimal(account.assets?.find(a => a.asset === 'USDT')?.availableBalance);
   const cap = budget.unit === 'PERCENT' ? available * amount / (100n * SCALE) : amount;
   if (!cap || cap > available) throw Error('El presupuesto supera el disponible.');
-  const [configs,rate,mark]=await Promise.all([client.signed('/fapi/v1/symbolConfig',{symbol:contract.symbol}),client.signed('/fapi/v1/commissionRate',{symbol:contract.symbol}),client.markPrice(contract.symbol)]);
+  const [configs,rate,mark,multi]=context?[[context.config],context.commission,context.mark,context.multi]:await Promise.all([client.signed('/fapi/v1/symbolConfig',{symbol:contract.symbol}),client.signed('/fapi/v1/commissionRate',{symbol:contract.symbol}),client.markPrice(contract.symbol),client.signed('/fapi/v1/multiAssetsMargin')]);
+  if(multi?.multiAssetsMargin!==false)throw Error('Las entradas requieren margen de un solo activo.');
   const config = Array.isArray(configs) && configs.find(row => row.symbol === contract.symbol);
   if (!config || !Number.isInteger(config.leverage) || config.leverage < 1 || config.leverage > 125) throw Error('Apalancamiento inválido.');
   if (rate.symbol !== contract.symbol) throw Error('Comisión de otro contrato.');
@@ -94,7 +95,7 @@ async function sizeBudget(client, account, contract, budget, quantityCap) {
   const cost = q => ceil(price*q,SCALE*lev) + 2n*ceil(price*q*fee,SCALE*SCALE);
   if (quantity > 0n && cost(quantity) > cap) quantity -= step;
   if (quantity <= 0n) throw Error('El presupuesto no alcanza una cantidad válida.');
-  return { quantity: format(quantity), budgetCap: format(cap), context: { config, commission: rate, mark } };
+  return { quantity: format(quantity), budgetCap: format(cap), context: { config, commission: rate, mark, multi, limit:context?.limit||await notionalLimit(client,config) } };
 }
 function checkBudget(estimate, cap, expected) {
   if (decimal(estimate.margin) + 2n * decimal(estimate.fee) > decimal(cap)) throw Error('El precio o los costos cambiaron; revisá el presupuesto nuevamente.');

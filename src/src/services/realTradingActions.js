@@ -21,6 +21,25 @@ export function createRealTradingActions({ bridge, isActive, isReady, onChanged,
     try { return await fn(); } finally { busy = false; }
   }
   return {
+    configurePosition:(position,changes)=>locked(async()=>{
+      ready();if(!position?.exchangeIdentity||!Array.isArray(changes))throw Error('Posición inválida.');
+      let done=0;
+      try{
+        for(const change of changes){
+          const {kind,order,enabled,price,percent,activationPercent,callbackPercent}=change;
+          const base={symbol:position.symbol,expectedPosition:{...position.exchangeIdentity}};
+          let result;
+          if(kind==='TRAILING')result=await call('protect',{...base,configure:'TRAILING',enabled,activationPercent,callbackPercent});
+          else if(order?.editableProtection==='ALGO'){
+            const input={...base,kind:'ALGO',clientAlgoId:order.clientAlgoId,expectedTriggerPrice:order.triggerPrice};
+            result=await call(enabled?'moveProtection':'cancelChartOrder',{...input,...(enabled?{price}:{})});
+          }else result=await call('protect',{...base,configure:'LEG',kind,enabled,price,percent,clientAlgoId:order?.clientAlgoId,expectedTriggerPrice:order?.triggerPrice});
+          if(enabled&&result?.change?.phase!=='CONFIRMED')throw Error('Cambio pendiente de confirmar.');
+          done++;
+        }
+      }catch(e){throw Error((done?'Se aplicaron '+done+' cambios. ':'')+e.message);}
+      finally{onChanged();}
+    }),
     adjustPosition: (position, side, budget, options = {}) => locked(async()=>{
       ready();review=null;
       if(!position?.exchangeIdentity||!['BUY','SELL'].includes(side))throw Error('Posición inválida.');
@@ -50,7 +69,7 @@ export function createRealTradingActions({ bridge, isActive, isReady, onChanged,
       try{return await call('submit',{symbol:position.symbol,action:Number(percent)===100?'CLOSE':'REDUCE',percent:String(percent),expectedPosition:{...position.exchangeIdentity}});}finally{onChanged();}
     }),
     cancelChartOrder: input => locked(async()=>{ready();try{return await call('cancelChartOrder',input);}finally{onChanged();}}),
-    closedHistory: async (symbol,force=false) => {const data=await call('closedHistory',{symbol,force});if(data?.environment!=='REAL'||data.symbol!==symbol||!Array.isArray(data.cycles))throw Error('Historial de otra cuenta o par.');return data;},
+    closedHistory: async (symbol,force=false) => {const data=await call('closedHistory',{symbol,force});if(data?.environment!=='REAL'||data.symbol!==(symbol??null)||!Array.isArray(data.cycles))throw Error('Historial de otra cuenta o par.');return data;},
     symbolSettings: input => call('symbolSettings', input),
     executeManual: input => locked(async()=>{ready();review=null;try{return await call('executeManual',JSON.parse(JSON.stringify(input)));}finally{onChanged();}}),
     previewOrder: input => locked(async () => {
@@ -106,6 +125,7 @@ export function createRealTradingActions({ bridge, isActive, isReady, onChanged,
     protectPosition: (position,settings) => locked(async()=>{ready();if(!position?.exchangeIdentity)throw Error('Actualizá la posición.');try{return await call('protect',{...settings,symbol:position.symbol,expectedPosition:{...position.exchangeIdentity}});}finally{onChanged();}}),
     moveProtection: (position, order, price) => locked(async () => {
       ready(); review = null;
+      if(order?.editableProtection==='ALGO'){try{return await call('moveProtection',{symbol:order.symbol,kind:'ALGO',clientAlgoId:order.clientAlgoId,price,expectedTriggerPrice:order.triggerPrice});}finally{onChanged();}}
       if(order?.editableProtection==='LIMIT'){
         try{return await call('moveProtection',{symbol:order.symbol,kind:'LIMIT',orderId:order.id,price,expectedPrice:order.price});}finally{onChanged();}
       }

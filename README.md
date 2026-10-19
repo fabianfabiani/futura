@@ -1,3 +1,68 @@
+# FuturaSignals · estado actual
+
+Las funciones vigentes están en [FEATURES.md](FEATURES.md). La actualización del 19/10/2026 amplía texto y barras de posiciones, restaura el porcentaje de progreso, actualiza liquidación sin esperar órdenes, añade sonido de entrada REAL confirmada, organiza las pantallas de configuración y anima Escaneando en ambos sentidos. Ayuda explica la diferencia entre activación del trailing y cierre.
+
+Las secciones siguientes son el registro histórico de desarrollo: describen el comportamiento de cada entrega en su fecha y pueden haber sido reemplazadas por cambios posteriores.
+
+# Posiciones compactas y configuración por posición (18/10/2026)
+
+Operar usa filas de 36 px con Posición, PAR, Cantidad, Entrada, Marca, Distancia, Liquidación, Margen, Resultado/ROE y Riesgo. SHORT rojo, LONG verde y pares blancos. Los iconos de monedas se distribuyen localmente; cuando no hay logo se muestran iniciales. Se retira Entradas/comisiones de la tabla principal. La cruz roja conserva el cierre completo; Configurar abre los ajustes de esa posición, independientemente del par mostrado en el gráfico.
+
+Configurar permite activar/desactivar y ajustar TP, SL y trailing. También muestra equilibrio, margen, liquidación, riesgo y resultado bruto estimado por protección. Solo se envían los campos modificados; no se cambia la cantidad ni las reentradas. Cambios en la posición o las órdenes obligan a reabrir el formulario. Ante un envío incierto se conserva el estado para conciliar y no se repite el envío. El trailing activo conserva su mejor precio al modificar sus porcentajes. Las protecciones externas mantienen sus atributos y cantidad mediante el motor de edición existente.
+
+El gráfico acompaña la altura del divisor principal. Historial y Ejecuciones mantienen encabezados fijos, sin leyendas ni botones de refresco; los avisos de error o datos incompletos se conservan. Ejecuciones se actualiza con eventos de cuenta y consulta de respaldo cada 15 segundos mientras la pestaña está abierta. El puente de Electron ahora entrega el contenido normalizado de los eventos privados al renderer, además del estado de conexión.
+
+# Optimización del motor y WebSocket (18/10/2026)
+
+Se mantiene un solo programa. Los eventos privados confirmados de órdenes y posiciones actualizan la pantalla sin esperar al refresco REST. Se deduplican ejecuciones y se conservan los eventos que llegan durante una consulta; al reconectar se reconcilia con Binance. Disponible, margen y liquidación siguen dependiendo de los datos completos de la cuenta, sin inventar valores a partir de eventos parciales.
+
+El registro operativo se lee desde memoria; intenciones de orden y cambios de estado críticos conservan escritura atómica antes del envío. El historial cerrado pasa a un archivo independiente, importado al primer inicio. No se cambian ni borran órdenes existentes. Las consultas de historial se hacen en secuencia y ceden prioridad a las operaciones. El trailing persiste activación, máximo/mínimo favorable y disparo, pero no escribe por cada precio sin cambios.
+
+Las reentradas del grid se envían en grupos de hasta tres solicitudes independientes, cada una con su intención guardada. Ante una respuesta incierta no se repite el envío: se esperan las respuestas del grupo y se concilian/cancelan por identificador. El mantenimiento utiliza observaciones WebSocket recientes, conserva consultas de verificación para modificaciones y cancela la caché al desconectarse.
+
+El automático tolera hasta 30 segundos sin heartbeat de interfaz; cierre de aplicación, cambio de cuenta o una operación incierta conservan su parada. automaticSessionEvents registra el motivo (hasta 100 eventos/10 días). automaticHistory incluye alertAt y timings preparedAt, sentAt, acknowledgedAt para separar espera, preparación y respuesta. La vigencia de la señal sigue siendo 15 segundos.
+
+Medición sintética local: scripts/benchmark-runtime.js, sin datos privados ni conexión a Binance. Esta medición no representa latencia de ejecución real. La entrega requiere comprobar la respuesta autenticada durante el uso; las pruebas automatizadas no envían órdenes.
+
+# Barra compacta y alertas omitidas (15/10/2026)
+
+Operar muestra margen ocupado, disponible y restablecer distribucion, conservando controles de mercado/conexion. Se quitan resultado cerrado, patrimonio, reserva, PnL y saldo de esa barra. El motivo de la ultima alerta automatica omitida o en revision ocupa el espacio libre; una nueva alerta reemplaza el aviso y una entrada exitosa lo limpia.
+Nueva pestana Alertas no ejecutadas: fecha, par, perfil, direccion, estado y motivo de SKIPPED/REVIEW del registro persistente de los ultimos 500 intentos REAL. REVIEW no significa que no hubo entrada: puede haber ejecucion con protecciones/grid pendientes. Alertas con automatico desactivado solo muestran estado en barra, no se inventan intentos en Binance.
+Las alertas que vencen en la cola se registran SKIPPED sin enviar orden y sin apagar la sesion; ya no se descartan silenciosamente. Tooltips de rectangulos y cruces del grafico retirados, se mantienen nombres accesibles.
+AGTUSDT: el mensaje reportado proviene del bloqueo foreground de una accion concurrente. No se encontro ese intento exacto en automaticHistory; no se elimina el bloqueo ni se afirma identificada la accion que lo ocupo.
+
+# Estadisticas y etiquetas compactas (15/10/2026)
+
+Nueva pestana Estadisticas: periodos de calendario diario, semanal (lunes) y mensual; selector de fecha y par; curva acumulada neta, ganancias/perdidas, cierres, aciertos, comisiones USDT y caida maxima por cierre. REAL y SIM separados. Usa cierres verificados guardados; no incluye funding ni PnL abierto. El historial REAL remoto recupera los ultimos 7 dias y conserva cache previa: periodos anteriores pueden estar incompletos. Actualizacion cada 5 segundos mediante cache existente.
+Etiquetas del grafico de 18px: nombre, distancia al precio actual y cantidad; TP/SL conservan PnL estimado. Precio en tooltip y eje. Separacion vertical y columnas adicionales cuando no caben; arrastre relativo conserva desplazamiento incluso con etiquetas apartadas de la linea. No se cambia cantidad al arrastrar.
+Diagnostico local: alertas STBLUSDT y WALUSDT omitidas por diferencia de apalancamiento/margen con Config. operaciones, sin modificar automaticamente la cuenta.
+
+# Correccion local: conciliacion de reentradas (15/10/2026)
+
+Los errores al ajustar TP/SL conservan las ejecuciones y el ajuste pendiente del grid, en vez de restaurar un registro anterior. Esto permite recuperar las protecciones y vincular el trailing al nuevo promedio cuando se ejecutan mas reentradas durante un reemplazo de SL.
+Una respuesta atrasada no revierte una cantidad ejecutada ni una orden completada. Las diferencias temporales entre lecturas de ordenes y posicion se vuelven a consultar antes de cancelar la escalera por un cambio externo.
+Pruebas integradas LONG y SHORT con ejecuciones durante la cancelacion del SL: conservan las ordenes completadas, recuperan TP/SL y verifican activacion y disparo del trailing. Validacion automatizada sin enviar operaciones reales.
+
+# Actualización local: sonido de grid y omisión de pares ocupados
+
+Las reentradas REAL emiten un tono sinusoidal discreto de 85 ms al detectar su primera cantidad ejecutada confirmada. Las actualizaciones repetidas, el resto de una ejecución parcial y la carga inicial del historial no repiten el sonido.
+El automático distingue motor ocupado de envío incierto: una tarea en curso omite esa alerta sin desactivar la sesión; un journal pendiente conserva la detención. Un par con posición abierta se omite antes de revisar las protecciones y configuración.
+No se modifican automáticamente el apalancamiento ni el margen del par; incompatibilidades previas al envío siguen figurando como alertas omitidas.
+
+# Actualización local: automático directo (15/10/2026)
+
+El botón Automático REAL activa con un clic, sin cuadro de confirmación adicional. Otro clic lo detiene. No se activa solo al iniciar.
+Los rechazos de validación o consulta previos al envío, después de comprobar que no hay operaciones pendientes, omiten la alerta y conservan la sesión automática. No cambian el apalancamiento ni el margen del par.
+Las entradas incompletas, envíos inciertos y protecciones pendientes conservan la detención para revisión. El cambio explícito de configuración/perfiles, modo o escaneo también mantiene el comportamiento de desactivación anterior.
+Prueba integrada: rechazo por apalancamiento sin POST, sesión activa y ejecución de la siguiente alerta compatible. Sin operaciones reales durante las pruebas.
+
+# Actualización local 15/10/2026
+
+- Las operaciones sobre un mismo grid se serializan desde el despliegue hasta la sincronización y el arrastre, recargando el registro vigente al ejecutar cada tarea. Mover conserva la cantidad original.
+- Historial REAL agregado de todos los pares guardados de la cuenta; continúa la consulta periódica de cierres y conserva el aislamiento entre cuentas. La recuperación remota mantiene su ventana de siete días y límite por consulta; no implica descargar toda la historia de Binance.
+- El nivel violeta del trailing permanece visible en ACTIVE, TRIGGERED y CLOSING, en LONG y SHORT. No se dibuja como activo en REVIEW.
+- 497 pruebas automatizadas aprobadas (251 Node y 246 React). Sin operaciones reales de prueba. No publicada en GitHub.
+
 # futura
 
 Código de FuturaSignals. El nombre del repositorio es `futura`; la aplicación conserva su nombre y su carpeta de datos.

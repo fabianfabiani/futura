@@ -1,11 +1,11 @@
 const {test}=require('node:test');const assert=require('node:assert/strict');
 const {createAutomaticTrading,validateAutomaticConfig}=require('./automatic-trading');
 const config=()=>({entryType:'MARKET',firstPricePercent:0,maxOpenPositions:3,leverage:10,marginType:'CROSSED',budget:{unit:'USDT',amount:'100'},protection:{tpPercent:'1',slPercent:'10'},grid:{count:2,stepPercent:'2',factor:'1'},profiles:[{id:'p',name:'Alerta 1',enabled:true,direction:'UP',threshold:3,windowMinutes:30,minPrice:0,minVolume:0,whitelist:''}]});
-function fixture(){let clock=100000,records=[],revision=1;const calls=[];const client={environment:'REAL',snapshot:async()=>({positions:[],assets:[{asset:'USDT'}]}),signed:async path=>path.endsWith('/dual')?{dualSidePosition:false}:{multiAssetsMargin:false}};const orders={executeAutomatic:async(c,s,check)=>{check();calls.push(s);return {entry:{id:'order1'},grid:{id:'grid1'}};}};const store={get:()=>records,set:r=>records=r};const create=()=>createAutomaticTrading({client,orders,store,now:()=>clock,credentialRevision:()=>revision});let engine=create();return {get engine(){return engine;},orders,client,calls,store,advance:ms=>clock+=ms,key:()=>revision++,restart:()=>engine=create(),alert:(id='a')=>({id,profileId:'p',symbol:'BTCUSDT',timestamp:clock,type:'SHORT',change:4,price:100,volume24h:1000})};}
+function fixture(onStop=()=>{}){let clock=100000,records=[],revision=1;const calls=[];const client={environment:'REAL',snapshot:async()=>({positions:[],assets:[{asset:'USDT'}]}),signed:async path=>path.endsWith('/dual')?{dualSidePosition:false}:{multiAssetsMargin:false}};const orders={executeAutomatic:async(c,s,check)=>{check();calls.push(s);return {entry:{id:'order1'},grid:{id:'grid1'}};}};const store={get:()=>records,set:r=>records=r};const create=()=>createAutomaticTrading({onStop,client,orders,store,now:()=>clock,credentialRevision:()=>revision});let engine=create();return {get engine(){return engine;},orders,client,calls,store,advance:ms=>clock+=ms,key:()=>revision++,restart:()=>engine=create(),alert:(id='a')=>({id,profileId:'p',symbol:'BTCUSDT',timestamp:clock,type:'SHORT',change:4,price:100,volume24h:1000})};}
 test('arm is read only; valid fresh alert uses configured strategy once',async()=>{const f=fixture(),s=await f.engine.arm(config());assert.equal(f.calls.length,0);const a=f.alert();assert.equal((await f.engine.signal({token:s.token,alert:a})).status,'DONE');assert.equal((await f.engine.signal({token:s.token,alert:a})).status,'DUPLICATE');assert.equal(f.calls.length,1);assert.equal(f.calls[0].side,'SELL');});
 test('disabled, unknown, old, wrong direction, threshold or whitelist signal never enters',async()=>{for(const change of [a=>a.profileId='off',a=>a.timestamp-=1,a=>a.type='LONG',a=>a.change=2,a=>a.change=-4,a=>a.symbol='ETHUSDT']){const f=fixture(),c=config();c.profiles[0].whitelist='BTCUSDT';const s=await f.engine.arm(c),a=f.alert();change(a);await assert.rejects(f.engine.signal({token:s.token,alert:a}));assert.equal(f.calls.length,0);}});
-test('stop or expired heartbeat or changed key prevents entries; restart is disabled',async()=>{for(const end of [f=>f.engine.stop(),f=>f.advance(10001),f=>f.key(),f=>f.restart()]){const f=fixture(),s=await f.engine.arm(config());end(f);await assert.rejects(f.engine.signal({token:s.token,alert:f.alert()}));assert.equal(f.calls.length,0);}});
-test('stop while request prepares invalidates dispatch guard',async()=>{const f=fixture();let release;f.orders.executeAutomatic=async(c,s,check)=>{await new Promise(r=>release=r);check();f.calls.push(s);};const s=await f.engine.arm(config());const pending=f.engine.signal({token:s.token,alert:f.alert()});f.engine.stop();release();assert.equal((await pending).status,'REVIEW');assert.equal(f.calls.length,0);});
+test('stop or expired heartbeat or changed key prevents entries; restart is disabled',async()=>{for(const end of [f=>f.engine.stop(),f=>f.advance(30001),f=>f.key(),f=>f.restart()]){const f=fixture(),s=await f.engine.arm(config());end(f);await assert.rejects(f.engine.signal({token:s.token,alert:f.alert()}));assert.equal(f.calls.length,0);}});
+test('stop while request prepares invalidates dispatch guard',async()=>{const f=fixture();let release;f.orders.executeAutomatic=async(c,s,check)=>{await new Promise(r=>release=r);check();f.calls.push(s);};const s=await f.engine.arm(config());const pending=f.engine.signal({token:s.token,alert:f.alert()});f.engine.stop();release();assert.equal((await pending).status,'SKIPPED');assert.equal(f.calls.length,0);});
 test('stop while arming cannot be undone by late response',async()=>{const f=fixture();let release;f.client.snapshot=()=>new Promise(r=>release=r);const pending=f.engine.arm(config());f.engine.stop();release({positions:[],assets:[{asset:'USDT'}]});await assert.rejects(pending,/cancelada/);assert.equal(f.engine.state().enabled,false);});
 test('incomplete execution disarms; skips such as max positions do not',async()=>{for(const skip of [true,false]){const f=fixture();f.orders.executeAutomatic=async()=>{throw Object.assign(Error('problem'),{automaticSkip:skip});};const s=await f.engine.arm(config());assert.equal((await f.engine.signal({token:s.token,alert:f.alert()})).status,skip?'SKIPPED':'REVIEW');assert.equal(f.engine.state().enabled,skip);}});
 test('simultaneous signals cannot send concurrent orders',async()=>{const f=fixture();let release;f.orders.executeAutomatic=async()=>{await new Promise(r=>release=r);return {entry:{id:'x'}};};const s=await f.engine.arm(config());const first=f.engine.signal({token:s.token,alert:f.alert()});assert.equal((await f.engine.signal({token:s.token,alert:f.alert('b')})).status,'SKIPPED');release();await first;});
@@ -13,3 +13,57 @@ test('unsafe unsupported config rejected before enabling',()=>{for(const mutate 
 test('downward alert preserves contrarian LONG direction',async()=>{const f=fixture(),c=config();c.profiles[0].direction='DOWN';const s=await f.engine.arm(c),a=f.alert();a.change=-4;a.type='LONG';await f.engine.signal({token:s.token,alert:a});assert.equal(f.calls[0].side,'BUY');});
 module.exports={config};
 test('rearming refuses unresolved local execution/protection state',async()=>{const f=fixture();f.orders.checkAutomaticReady=()=>{throw Error('pending protection');};await assert.rejects(f.engine.arm(config()),/pending/);assert.equal(f.engine.state().enabled,false);});
+
+test('queued expired alert is persisted as skipped without a trade or disarming',async()=>{
+ const f=fixture(),s=await f.engine.arm(config()),a=f.alert();
+ f.advance(8000);f.engine.pulse({token:s.token});f.advance(8000);f.engine.pulse({token:s.token});
+ const r=await f.engine.signal({token:s.token,alert:a});assert.equal(r.status,'SKIPPED');assert.match(r.message,/15 segundos/);assert.equal(f.calls.length,0);assert.equal(f.engine.state().enabled,true);assert.equal(f.store.get()[0].id,a.id);
+});
+
+
+test('different pairs queue serially and revalidate after the previous entry',async()=>{
+ const f=fixture();let release;let count=0;
+ f.orders.executeAutomatic=async(c,s,check)=>{check();f.calls.push(s);if(++count===1)await new Promise(r=>release=r);return {entry:{id:s.id}};};
+ const session=await f.engine.arm(config());
+ const first=f.engine.signal({token:session.token,alert:f.alert()});
+ const second=f.engine.signal({token:session.token,alert:{...f.alert('b'),symbol:'ETHUSDT'}});
+ assert.equal(f.calls.length,1);release();assert.equal((await first).status,'DONE');assert.equal((await second).status,'DONE');assert.equal(f.calls.length,2);
+});
+
+test('queued signal expires or is stopped without dispatch and without duplicate replay',async()=>{
+ for(const stop of [false,true]){
+ const f=fixture();let release;f.orders.executeAutomatic=async(c,s,check)=>{check();f.calls.push(s);await new Promise(r=>release=r);return {entry:{id:'x'}};};
+ const session=await f.engine.arm(config()),a={...f.alert('b'),symbol:'ETHUSDT'};
+ const first=f.engine.signal({token:session.token,alert:f.alert()});const second=f.engine.signal({token:session.token,alert:a});
+ if(stop)f.engine.stop();else{f.advance(8000);f.engine.pulse({token:session.token});f.advance(8000);f.engine.pulse({token:session.token});}
+ release();await first;assert.equal((await second).status,'SKIPPED');assert.equal(f.calls.length,1);
+ if(!stop){assert.equal(f.engine.state().enabled,true);assert.equal((await f.engine.signal({token:session.token,alert:a})).status,'DUPLICATE');}
+ }
+});
+
+
+test('valid configuration update keeps session and affects subsequent signals only',async()=>{
+ const f=fixture(),session=await f.engine.arm(config());const before=f.engine.state();
+ const next=config();next.leverage=5;const updated=f.engine.update({token:session.token,config:next});
+ assert.equal(updated.enabled,true);assert.equal(updated.token,before.token);assert.equal(updated.armedAt,before.armedAt);
+ f.orders.executeAutomatic=async(c,s,check)=>{check();assert.equal(c.leverage,5);return {entry:{id:'x'}};};
+ assert.equal((await f.engine.signal({token:session.token,alert:f.alert()})).status,'DONE');
+ assert.throws(()=>f.engine.update({token:session.token,config:{...next,leverage:0}}));assert.equal(f.engine.state().config.leverage,5);
+});
+
+
+test('diagnostic retention expires resolved records after ten days while retaining processing',()=>{
+ const f=fixture();f.store.set([{id:'old',status:'SKIPPED',at:100000},{id:'pending',status:'PROCESSING',at:100000}]);f.advance(10*86400000+1);
+ assert.deepEqual(f.engine.state().records.map(r=>r.id),['pending']);assert.deepEqual(f.store.get().map(r=>r.id),['pending']);
+});
+
+test('short UI stall retains lease; full loss has a distinct persisted reason',async()=>{
+ const f=fixture(),s=await f.engine.arm(config());f.advance(14000);assert.equal(f.engine.state().enabled,true);
+ f.engine.pulse({token:s.token});f.advance(29000);assert.equal(f.engine.state().enabled,true);
+ f.advance(1001);assert.equal(f.engine.state().enabled,false);assert.match(f.engine.state().message,/30 segundos/);
+});
+
+test('diagnostic disk failure cannot prevent an explicit stop',async()=>{
+ const f=fixture(()=>{throw Error('disk full');}),s=await f.engine.arm(config());
+ f.engine.stop();assert.equal(f.engine.state().enabled,false);await assert.rejects(f.engine.signal({token:s.token,alert:f.alert()}));assert.equal(f.calls.length,0);
+});

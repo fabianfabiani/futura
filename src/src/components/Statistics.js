@@ -1,0 +1,52 @@
+import React,{useEffect,useMemo,useState} from 'react';
+import {Alert,Box,Button,MenuItem,Paper,Table,TableBody,TableCell,TableHead,TableRow,TextField,ToggleButton,ToggleButtonGroup,Typography} from '@mui/material';
+import {useTrading} from '../context/TradingContext';
+import {useRealAccount} from '../context/RealAccountContext';
+import {createRealTradingActions} from '../services/realTradingActions';
+import {statistics,localDate} from '../services/tradingStatistics';
+import {displayMoney} from '../services/displayNumbers';
+const reader=createRealTradingActions({bridge:()=>window.binanceDemo,isActive:()=>true});
+const money=n=>displayMoney(n)+' USDT';
+export function StatisticsView({rows,mode,error='',loading=false}) {
+ const [period,setPeriod]=useState('month'),[date,setDate]=useState(localDate()),[symbol,setSymbol]=useState(''),[hover,setHover]=useState(null);
+ const data=useMemo(()=>statistics(rows,date,period,symbol),[rows,date,period,symbol]);
+ const symbols=[...new Set(rows.map(r=>r.symbol))].sort();
+ const width=1000,height=270,left=85,right=20,top=20,bottom=35;
+ const values=[0,...data.bins.map(b=>b.cumulative)];
+ const min=Math.min(...values),max=Math.max(...values),pad=Math.max((max-min)*.12,1),low=min-pad,high=max+pad;
+ const x=i=>left+i/(values.length-1)*(width-left-right),y=v=>top+(high-v)/(high-low)*(height-top-bottom);
+ const path=values.map((v,i)=>i?`H${x(i)} V${y(v)}`:`M${x(0)} ${y(v)}`).join(' ');
+ const color=data.total>=0?'#0ecb81':'#f6465d';
+ const label=at=>new Date(at).toLocaleString('es-AR',period==='day'?{hour:'2-digit',minute:'2-digit'}:{day:'2-digit',month:'2-digit'});
+ const shift=delta=>{const d=new Date(data.start);if(period==='month')d.setMonth(d.getMonth()+delta);else d.setDate(d.getDate()+delta*(period==='week'?7:1));setDate(localDate(d));setHover(null);};
+ return <Box sx={{maxWidth:1400,mx:'auto',display:'grid',gap:2}}>
+  <Box sx={{display:'flex',gap:2,alignItems:'center',flexWrap:'wrap'}}><Typography variant="h5">Estadísticas</Typography><Typography color="text.secondary">{mode==='REAL'?'Binance REAL':'Simulación'}</Typography>
+   <ToggleButtonGroup exclusive size="small" value={period} onChange={(_,p)=>{if(p){setPeriod(p);setHover(null);}}}>{[['day','Diario'],['week','Semanal'],['month','Mensual']].map(([p,l])=><ToggleButton key={p} value={p}>{l}</ToggleButton>)}</ToggleButtonGroup>
+   <Button aria-label="Período anterior" onClick={()=>shift(-1)}>‹</Button><TextField size="small" type="date" label="Fecha" value={date} InputLabelProps={{shrink:true}} onChange={e=>{if(e.target.value){setDate(e.target.value);setHover(null);}}}/><Button aria-label="Período siguiente" onClick={()=>shift(1)}>›</Button><Button onClick={()=>setDate(localDate())}>Hoy</Button>
+   <TextField select SelectProps={{displayEmpty:true}} InputLabelProps={{shrink:true}} size="small" label="Par" value={symbol} onChange={e=>setSymbol(e.target.value)} sx={{minWidth:160}}><MenuItem value="">Todos los pares</MenuItem>{symbols.map(s=><MenuItem key={s} value={s}>{s}</MenuItem>)}</TextField>
+  </Box>
+  {error&&<Alert severity="warning">{error}</Alert>}
+  {data.excluded>0&&<Alert severity="info">{data.excluded} cierres excluidos: resultado neto en USDT no verificable.</Alert>}
+  <Box sx={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(150px,1fr))',gap:1}}>{[['Resultado neto',money(data.total)],['Ganancias',money(data.gains)],['Pérdidas',money(data.losses)],['Cierres',data.count],['Aciertos',data.winRate==null?'—':displayMoney(data.winRate)+'%'],['Comisiones USDT',money(data.fees)],['Caída máxima',money(data.drawdown)]].map(([title,value])=><Paper key={title} sx={{p:2}}><Typography variant="caption" color="text.secondary">{title}</Typography><Typography sx={{fontSize:20,fontWeight:600}}>{value}</Typography></Paper>)}</Box>
+  <Paper sx={{p:2}}><Typography>Resultado realizado acumulado · {new Date(data.start).toLocaleDateString('es-AR')} — {new Date(data.end-1).toLocaleDateString('es-AR')}</Typography>
+   <Typography variant="caption" color="text.secondary">Comienza en cero en cada período. Incluye comisiones verificadas; no incluye funding ni posiciones abiertas.</Typography>
+   <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label="Curva de ganancias y pérdidas acumuladas" style={{width:'100%',minHeight:220}}>
+    {[low,(low+high)/2,high].map(v=><g key={v}><line x1={left} x2={width-right} y1={y(v)} y2={y(v)} stroke="#293440"/><text x={left-8} y={y(v)+4} textAnchor="end" fill="#9faebd" fontSize="12">{displayMoney(v)}</text></g>)}
+    <line x1={left} x2={width-right} y1={y(0)} y2={y(0)} stroke="#778797" strokeDasharray="4 4"/>
+    <path d={path} fill="none" stroke={color} strokeWidth="2.5"/>
+    {data.bins.map((b,i)=><g key={b.at}><rect x={x(i)} y={top} width={x(i+1)-x(i)} height={height-top-bottom} fill="transparent" onMouseEnter={()=>setHover(i)} onFocus={()=>setHover(i)} tabIndex="0" aria-label={`${label(b.at)}: ${money(b.net)}, acumulado ${money(b.cumulative)}`}><title>{`${label(b.at)} · ${money(b.net)} · Acumulado ${money(b.cumulative)}`}</title></rect>{(i===0||i===data.bins.length-1||i%Math.ceil(data.bins.length/6)===0)&&<text x={x(i)} y={height-10} fill="#9faebd" fontSize="12">{label(b.at)}</text>}</g>)}
+   </svg>
+   <Typography variant="body2" sx={{minHeight:24}}>{data.bins[hover]?`${label(data.bins[hover].at)} · Resultado ${money(data.bins[hover].net)} · Acumulado ${money(data.bins[hover].cumulative)} · ${data.bins[hover].count} cierres`:data.count?'Pasá el puntero por la curva para ver el detalle.':loading?'Consultando cierres guardados…':'Sin cierres verificables en este período.'}</Typography>
+  </Paper>
+  <Typography variant="caption" color="text.secondary">{mode==='REAL'?'Historial guardado de todos los pares. La recuperación de Binance consulta los últimos 7 días; períodos anteriores pueden estar incompletos.':'Historial disponible del simulador (hasta 200 registros; incluye reducciones parciales).'} La caída máxima mide el retroceso en USDT desde un máximo de la curva, considerando cada cierre.</Typography>
+  <Paper sx={{maxHeight:330,overflow:'auto'}}><Table size="small" stickyHeader><TableHead><TableRow>{['Período','Cierres','Resultado neto','Acumulado'].map(s=><TableCell key={s}>{s}</TableCell>)}</TableRow></TableHead><TableBody>{data.bins.map(b=><TableRow key={b.at}><TableCell>{label(b.at)}</TableCell><TableCell>{b.count}</TableCell><TableCell sx={{color:b.net>=0?'success.main':'error.main'}}>{money(b.net)}</TableCell><TableCell>{money(b.cumulative)}</TableCell></TableRow>)}</TableBody></Table></Paper>
+ </Box>;
+}
+export default function Statistics(){
+ const {settings,closedPositions=[]}=useTrading();const {account}=useRealAccount();
+ const [data,setData]=useState(null),[error,setError]=useState(''),[loading,setLoading]=useState(false);
+ const real=settings.mode==='REAL',connected=!!account;
+ useEffect(()=>{setData(null);setError('');if(!real||!connected)return;let active=true,timer;const load=async()=>{setLoading(true);try{const result=await reader.closedHistory();if(active){setData(result);setError('');}}catch(e){if(active)setError(e.message);}finally{if(active){setLoading(false);timer=setTimeout(load,5000);}}};load();return()=>{active=false;clearTimeout(timer);};},[real,connected]);
+ const rows=real?(connected?data?.cycles||[]:[]):closedPositions.filter(p=>p.closeReason!=='SIN_ENTRADA').map(p=>({...p,net:p.pnl,fees:{USDT:Number(p.entryFees||0)+Number(p.closingFee||0)}}));
+ return <StatisticsView key={settings.mode} rows={rows} mode={settings.mode} error={error|| (real&&!connected?'Esperando la cuenta vinculada para consultar el historial.':'')} loading={loading}/>;
+}

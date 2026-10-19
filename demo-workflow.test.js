@@ -55,9 +55,33 @@ function exchange({ failTP = false, failClose = false, rejectClose = false, mism
     const trailing = createTrailing({ store: { get: () => structuredClone(trailingRows), set: value => { trailingRows = structuredClone(value); } } });
     return createDemoOrders({ client, journal, protection, trailing });
   }
-  return { create, calls, store, journal, trailing: () => trailingRows, setPositions: value => { positions = value; } };
+  return { create, client, calls, store, journal, trailing: () => trailingRows, setPositions: value => { positions = value; } };
 }
 const input = { symbol: 'BTCUSDT', action: 'OPEN', side: 'BUY', quantity: '0.01', protection: { slPercent: '3', tpPercent: '0.65' } };
+
+test('Configure changes trailing without placing another entry and refuses a triggered close',async()=>{
+ const x=exchange(),engine=x.create();await engine.submit(input);
+ const config={symbol:'BTCUSDT',expectedPosition:{quantity:'0.01',entryPrice:'100',updateTime:1000},configure:'TRAILING',enabled:true,activationPercent:'0.8',callbackPercent:'0.03'};
+ const posts=x.calls.filter(c=>c.method==='POST').length;
+ await engine.protect(config);
+ assert.equal(x.trailing()[0].status,'WAITING');assert.equal(x.store.get()[0].settings.tpPercent,'0.65');
+ await engine.protect({...config,enabled:false});assert.equal(x.trailing()[0].status,'STOPPED');
+ await engine.protect(config);x.trailing()[0].status='TRIGGERED';
+ await assert.rejects(engine.protect({...config,enabled:false}),/cerrando/);
+ assert.equal(x.calls.filter(c=>c.method==='POST').length,posts);
+});
+
+test('configuration keeps the mutation lock until the protection request completes',async()=>{
+ const x=exchange(),engine=x.create(),position={symbol:'BTCUSDT',quantity:'1',entryPrice:'100',updateTime:1000};x.setPositions([position]);
+ let release,entered;const started=new Promise(resolve=>{entered=resolve;}),original=x.client.signed;
+ x.client.signed=async(...args)=>{const response=await original(...args);if(args[2]==='POST'){entered();await new Promise(resolve=>{release=resolve;});}return response;};
+ const saving=engine.protect({symbol:'BTCUSDT',expectedPosition:position,configure:'LEG',kind:'SL',enabled:true,price:'97'});
+ await started;
+ try{await assert.rejects(engine.protect({symbol:'BTCUSDT',expectedPosition:position,configure:'TRAILING',enabled:false}),/en curso/);}
+ finally{release();await saving;}
+ assert.equal(x.calls.filter(c=>c.method==='POST').length,1);
+ assert.equal((await engine.protect({symbol:'BTCUSDT',expectedPosition:position,configure:'TRAILING',enabled:false})).change.phase,'CONFIRMED');
+});
 test('complete protected entry, restart, manual close and sibling cleanup', async () => {
   const x = exchange(); let engine = x.create();
   const opened = await engine.submit(input);
@@ -83,13 +107,12 @@ test('uncertain TP does not relabel a filled entry or resend it', async () => {
   assert.equal(x.calls.filter(r => r.method === 'POST').length, 3);
   assert.ok(x.store.get()[0].legs.every(l => l.status === 'NEW'));
 });
-test('new entry blocked until prior protections are cleaned', async () => {
+test('new entry cleans confirmed flat prior protections before submitting', async () => {
   const x = exchange(); const engine = x.create();
   await engine.submit(input);
   await engine.submit({ symbol: 'BTCUSDT', action: 'CLOSE' });
-  await assert.rejects(engine.submit(input), /ciclo anterior/);
-  await engine.monitor();
   assert.equal((await engine.submit(input)).status, 'FILLED');
+  assert.ok(x.store.get().some(g=>g.closed));
 });
 test('invalid TP/SL rejected before any exchange order is created', async () => {
   const x = exchange();

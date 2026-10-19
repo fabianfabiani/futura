@@ -35,7 +35,8 @@ function samePosition(row, position) {
     Number(position.updateTime) === row.positionVersion;
 }
 function createTrailing({ store, now = Date.now }) {
-  const list = () => store.get();
+  const observed = new Map();
+  const list = () => store.get().map(row => ({...row, lastEvent: Math.max(row.lastEvent || 0, observed.get(row.id) || 0)}));
   function save(row) {
     const others = list().filter(r => r.id !== row.id);
     store.set([row, ...others.filter(r => !['FINISHED', 'STOPPED'].includes(r.status)),
@@ -48,8 +49,9 @@ function createTrailing({ store, now = Date.now }) {
       const group=groups.find(g=>g.id===row.id);
       if(!position||group?.closed){save({...row,status:'FINISHED',message:'Ciclo finalizado; no hay posición pendiente.'});}
     }
-    for (const group of groups.filter(g => g.settings.trailing)) {
-      let row = list().find(r => r.id === group.id);
+    const current = new Map(list().map(row => [row.id, row]));
+    for (const group of groups.filter(g => !g.closed && g.settings.trailing)) {
+      let row = current.get(group.id);
       const position = positions.find(p => p.symbol === group.symbol);
       if (!row && !group.closed && group.legs.every(l => l.status === 'NEW')) {
         row = { id: group.id, symbol: group.symbol, direction: group.direction, quantity: group.quantity,
@@ -70,7 +72,13 @@ function createTrailing({ store, now = Date.now }) {
     for (const row of list().filter(r => r.symbol === symbol && ['WAITING', 'ACTIVE'].includes(r.status))) {
       if (eventTime <= row.lastEvent || eventTime < row.positionVersion) continue;
       const updated = evaluateTrailing(row, price);
+      // Only the observation timestamp changed: retain it in memory. Activation,
+      // best price, stop and trigger transitions are always persisted immediately.
+      if (updated.status === row.status && updated.bestPrice === row.bestPrice && updated.stopPrice === row.stopPrice) {
+        observed.set(row.id, eventTime); continue;
+      }
       save({ ...updated, lastEvent: eventTime, message: updated.status === 'TRIGGERED' ? 'Retroceso alcanzado; cierre pendiente.' : '' });
+      observed.set(row.id, eventTime);
     }
   }
   function update(id, fields) {
@@ -81,7 +89,12 @@ function createTrailing({ store, now = Date.now }) {
     const full = order.status === 'FILLED' && Number(order.executedQty) === Number(entry.quantity);
     update(entry.trailingId, { status: full ? 'FINISHED' : 'REVIEW', message: full ? 'Cierre trailing ejecutado.' : 'El cierre no fue completo. Revisá la posición y la orden.', closeId: entry.id });
   }
-  return { list, sync, accept, update, finishOrder,
+  function configure(group,position,enabled,settings) {
+    const previous=list().find(r=>r.id===group.id);
+    const keep=previous&&['WAITING','ACTIVE'].includes(previous.status)&&samePosition(previous,position);
+    save({...(keep?previous:{}),id:group.id,symbol:position.symbol,direction:Number(position.quantity)>0?'LONG':'SHORT',quantity:position.quantity,entryPrice:position.entryPrice,positionVersion:Number(position.updateTime),...settings,status:enabled?(keep?previous.status:'WAITING'):'STOPPED',bestPrice:keep?previous.bestPrice:null,stopPrice:keep?previous.stopPrice:null,lastEvent:keep?previous.lastEvent:0,message:enabled?'Configuración actualizada.':'Trailing detenido por el usuario.'});
+  }
+  return { list, sync, accept, update, finishOrder, configure,
     symbols: () => [...new Set(list().filter(r => ['WAITING', 'ACTIVE'].includes(r.status)).map(r => r.symbol))],
     triggered: () => list().filter(r => r.status === 'TRIGGERED') };
 }

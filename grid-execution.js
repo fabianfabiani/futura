@@ -18,13 +18,13 @@ function n(v) {
 function text(v) {return `${v/S}.${String(v%S).padStart(18,'0')}`.replace(/\.?0+$/,'') || '0';}
 const identity = p => ({symbol:p.symbol,quantity:String(p.quantity),entryPrice:String(p.entryPrice),updateTime:p.updateTime});
 const same = (a,b) => !!a && !!b && a.symbol===b.symbol && ['quantity','entryPrice','updateTime'].every(k=>String(a[k])===String(b[k]));
-function createGridExecution({client,store,protection,trailing,validateQuantity,credentialRevision=()=>0,now=Date.now,executionMode="EXCHANGE"}) {
+function createGridExecution({client,store,protection,trailing,validateQuantity,credentialRevision=()=>0,now=Date.now,executionMode="EXCHANGE",shouldYield=()=>false}) {
  const list=()=>structuredClone(store.get());
- const save=r=>{store.set([structuredClone(r),...list().filter(x=>x.id!==r.id)]);return structuredClone(r);};
+ const save=r=>{const all=list(),previous=all.find(x=>x.id===r.id);if(JSON.stringify(previous)!==JSON.stringify(r))store.set([structuredClone(r),...all.filter(x=>x.id!==r.id)]);return structuredClone(r);};
  const terminal=r=>['CANCELED','FINISHED'].includes(r.status);
  const reserve=r=>terminal(r)||r.executionMode==='EXCHANGE'?0n:n(r.remainingBudget);
  const reviews=new Map(), touches=new Map();
- const native=require('./native-grid').createNativeGrid({client,save,protection,trailing,n,text,S,identity,same,now,credentialRevision,validateOrder});
+ const native=require('./native-grid').createNativeGrid({client,save,list,protection,trailing,n,text,S,identity,same,now,credentialRevision,validateOrder});
  const nextLevel=r=>r.levels.filter(l=>l.status==='WAITING').sort((a,b)=>{const x=n(a.price),y=n(b.price);return x===y?0:(x<y?-1:1)*(r.direction==='LONG'?-1:1);})[0];
  // Recovery never starts fresh entries. Pending sends are still reconciled by id.
  for(const r of list().filter(r=>r.status==='ACTIVE'&&r.executionMode!=='EXCHANGE'))save({...r,status:'PAUSED',message:'Reinicio: verificá y reanudá el grid.'});
@@ -38,8 +38,8 @@ function createGridExecution({client,store,protection,trailing,validateQuantity,
   return {account,position};
  }
  async function protections(symbol) {
-  const group=protection.active(symbol);
-  if(!group || group.closed || group.legs.some(l=>l.status!=='NEW') || group.change && group.change.phase!=='CONFIRMED')throw Error('El grid requiere TP y SL propios confirmados.');
+  const group=protection.active(symbol)||await protection.install(symbol,{tpEnabled:false,slEnabled:false});
+  if(!group || group.closed || group.legs.some(l=>l.status!=='NEW') || group.change && group.change.phase!=='CONFIRMED')throw Error('El ciclo del par tiene protecciones pendientes de verificar.');
   const remote=await client.signed('/fapi/v1/openAlgoOrders',{symbol});
   if(!Array.isArray(remote) || remote.length!==group.legs.length || group.legs.some(l=>!remote.some(o=>o.clientAlgoId===l.params.clientAlgoId && o.algoStatus==='NEW' && n(o.triggerPrice)===n(l.params.triggerPrice))))throw Error('Las protecciones cambiaron en Binance. Revisalas antes de continuar.');
   return group;
@@ -67,7 +67,7 @@ function createGridExecution({client,store,protection,trailing,validateQuantity,
   if(!Number.isInteger(count)||count<1||count>20||!Number.isFinite(factor)||factor<1||factor>10)throw Error('Reentradas o factor inválido.');
   let weight=0n,part=S;for(let i=0;i<count;i++){weight+=part;part=part*n(input.factor)/S;}
   let firstNotional=fixedFirstNotional??text(n(sized.quantity)*n(assessment.markPrice)/weight);
-  const makePlan=()=>addDcaCosts(buildDcaPlan({position,contract,count,stepPercent:input.stepPercent,factor:input.factor,firstNotional,slPrice:group.legs.find(l=>l.kind==='SL').params.triggerPrice,validateQuantity}),assessment);
+  const makePlan=()=>addDcaCosts(buildDcaPlan({position,contract,count,stepPercent:input.stepPercent,factor:input.factor,firstNotional,slPrice:group.legs.find(l=>l.kind==='SL')?.params.triggerPrice,validateQuantity}),assessment);
   let plan=makePlan(),needed=n(plan.estimatedMargin)+2n*n(plan.estimatedFees);
   // Round the whole ladder inside its cash cap, including both fees. Never
   // wait for a favourable mark tick to make an over-budget ladder admissible.
@@ -75,13 +75,19 @@ function createGridExecution({client,store,protection,trailing,validateQuantity,
     firstNotional=text(n(firstNotional)*n(sized.budgetCap)/needed-1n);
     plan=makePlan();needed=n(plan.estimatedMargin)+2n*n(plan.estimatedFees);
   }
-  if(plan.levels.some(l=>l.beforeSL!==true))throw Error('Todas las reentradas deben quedar antes del SL.');
+  if(plan.levels.some(l=>l.beforeSL===false))throw Error('Todas las reentradas deben quedar antes del SL.');
   if(needed>n(sized.budgetCap))throw Error('El plan supera el presupuesto con comisiones.');
   const entry=n(position.entryPrice),long=Number(position.quantity)>0;
-  const sl=n(group.legs.find(l=>l.kind==='SL').params.triggerPrice),tp=n(group.legs.find(l=>l.kind==='TP').params.triggerPrice);
-  const slDistance=long?entry-sl:sl-entry,tpDistance=long?tp-entry:entry-tp;
-  if(slDistance<=0n||tpDistance<=0n)throw Error('El grid requiere SL y TP a lados opuestos de la entrada.');
-  const protectionSettings=validateProtection({...group.settings,slPercent:text(slDistance*100n*S/entry),...(group.settings?.tpMode==='PRICE'?{tpPrice:text(tp)}:{tpPercent:text(tpDistance*100n*S/entry)})});
+  const protectionSettings={...group.settings};
+  for(const kind of ['SL','TP']){
+    const leg=group.legs.find(l=>l.kind===kind);
+    if(!leg){protectionSettings[kind==='SL'?'slEnabled':'tpEnabled']=false;continue;}
+    const price=n(leg.params.triggerPrice),distance=(kind==='TP')===long?price-entry:entry-price;
+    if(distance<=0n)throw Error('El nivel de protección no permite reentradas desde este promedio.');
+    if(kind==='TP'&&group.settings?.tpMode==='PRICE')protectionSettings.tpPrice=text(price);
+    else protectionSettings[kind==='SL'?'slPercent':'tpPercent']=text(distance*100n*S/entry);
+  }
+  validateProtection(protectionSettings);
   await checkPosition(symbol,identity(position));
   const token=randomUUID(),result={...plan,priceTick:contract.filters.find(f=>f.filterType==='PRICE_FILTER').tickSize,firstNotional,protectionSettings,lastTradeId:tradeId,environment:client.environment,token,budgetCap:sized.budgetCap,estimatedRequired:text(needed),expected:identity(position),groupId:group.id,at:now(),marginType:assessment.marginType,takerCommissionRate:assessment.takerCommissionRate,credentialRevision:credentialRevision()};
   reviews.clear();reviews.set(token,{result,input:structuredClone({...input,budget:{unit:'USDT',amount:sized.budgetCap}})});
@@ -154,8 +160,8 @@ function createGridExecution({client,store,protection,trailing,validateQuantity,
   const group=await protections(r.symbol);
   if(group.id!==r.groupId)throw Error('Cambió el ciclo de protección.');
   if(trailing?.list().some(t=>t.symbol===r.symbol&&['ACTIVE','TRIGGERED','CLOSING','REVIEW'].includes(t.status)))throw Error('Trailing iniciado: grid pausado.');
-  const sl=n(group.legs.find(x=>x.kind==='SL').params.triggerPrice);
-  if(r.direction==='LONG'?price<=sl:price>=sl)throw Error('SL alcanzado; no se ejecutan reentradas.');
+  const slLeg=group.legs.find(x=>x.kind==='SL');const sl=slLeg?n(slLeg.params.triggerPrice):null;
+  if(sl!==null&&(r.direction==='LONG'?price<=sl:price>=sl))throw Error('SL alcanzado; no se ejecutan reentradas.');
   const normal=await client.signed('/fapi/v1/openOrders',{symbol:r.symbol});
   if(!Array.isArray(normal)||normal.length)throw Error('Hay órdenes externas pendientes en el par.');
   const contract=(await client.exchangeInfo()).symbols.find(c=>c.symbol===r.symbol&&c.status==='TRADING');if(!contract)throw Error('Contrato no disponible.');
@@ -201,7 +207,7 @@ function createGridExecution({client,store,protection,trailing,validateQuantity,
    r.levels=r.levels.map(l=>l.status==='WAITING'?{...l,status:'SKIPPED'}:l);save(r);
   }
  }
- async function tick(){await reconcileClosed();for(const r of list().filter(r=>!terminal(r))){try{if(r.executionMode==='EXCHANGE')await native.sync(r);else await step(r);}catch(e){r.status='PAUSED';r.message=e.message;save(r);}}}
+ async function tick(){await reconcileClosed();for(const r of list().filter(r=>!terminal(r))){if(shouldYield())break;try{if(r.executionMode==='EXCHANGE')await native.sync(r);else await step(r);}catch(e){const latest=list().find(x=>x.id===r.id);if(latest&&!terminal(latest))save({...latest,status:r.executionMode==='EXCHANGE'?latest.status:'PAUSED',message:e.message});}}}
  async function control(input={}) {
   const r=list().find(x=>x.id===input.id);if(!r||terminal(r))throw Error('Grid no disponible.');
   if(r.executionMode==='EXCHANGE')return native.control(r,input);
@@ -214,8 +220,8 @@ function createGridExecution({client,store,protection,trailing,validateQuantity,
    const contract=(await client.exchangeInfo()).symbols.find(c=>c.symbol===r.symbol),pf=contract?.filters.find(f=>f.filterType==='PRICE_FILTER'),price=n(input.price);
    if(!pf||!price||price%n(pf.tickSize)||price<n(pf.minPrice)||(n(pf.maxPrice)&&price>n(pf.maxPrice)))throw Error('Precio fuera del paso o rango del contrato.');
    const waiting=r.levels.filter(x=>x.status==='WAITING');
-   const sl=n(group.legs.find(x=>x.kind==='SL').params.triggerPrice);
-   if(r.direction==='LONG'?price<=sl:price>=sl)throw Error('La reentrada debe quedar antes del SL.');
+   const slLeg=group.legs.find(x=>x.kind==='SL');const sl=slLeg?n(slLeg.params.triggerPrice):null;
+   if(sl!==null&&(r.direction==='LONG'?price<=sl:price>=sl))throw Error('La reentrada debe quedar antes del SL.');
    if(waiting.some(x=>x!==l&&n(x.price)===price))throw Error('Ese precio coincide con otra reentrada pendiente.');
    // A drag is a price-only edit. Preserve quantity, budget and strategy.
    l.price=text(price);touches.delete(l.clientOrderId);save(r);return {change:{phase:'CONFIRMED'}};
@@ -256,14 +262,16 @@ function createGridExecution({client,store,protection,trailing,validateQuantity,
  async function protectionMove(input,apply) {
    const rows=list().filter(r=>r.symbol===input.symbol&&!terminal(r));
    if(rows.some(r=>r.levels.some(l=>(r.executionMode==='EXCHANGE'?['SENDING','UNKNOWN','SETTLING']:['SENDING','UNKNOWN','PENDING','SETTLING']).includes(l.status))))throw Error('Hay una reentrada enviada pendiente de conciliar.');
-   if(input.kind==='SL'&&rows.some(r=>r.levels.some(l=>['WAITING','PENDING'].includes(l.status)&&(r.direction==='LONG'?n(l.price)<=n(input.price):n(l.price)>=n(input.price)))))throw Error('El SL debe quedar después de las reentradas pendientes.');
+   if(input.kind==='SL'&&input.enabled!==false&&rows.some(r=>r.levels.some(l=>['WAITING','PENDING'].includes(l.status)&&(r.direction==='LONG'?n(l.price)<=n(input.price):n(l.price)>=n(input.price)))))throw Error('El SL debe quedar después de las reentradas pendientes.');
    const settings=new Map();
    for(const r of rows) {
      const g=protection.active(r.symbol),entry=n(g.entryPrice),long=r.direction==='LONG';
-     const sl=n(input.kind==='SL'?input.price:g.legs.find(l=>l.kind==='SL').params.triggerPrice),tp=n(input.kind==='TP'?input.price:g.legs.find(l=>l.kind==='TP').params.triggerPrice);
+     const slLeg=g.legs.find(l=>l.kind==='SL'&&l.status==='NEW'),tpLeg=g.legs.find(l=>l.kind==='TP'&&l.status==='NEW');
+     const slEnabled=input.kind==='SL'?input.enabled!==false:!!slLeg,tpEnabled=input.kind==='TP'?input.enabled!==false:!!tpLeg;
+     const sl=slEnabled?n(input.kind==='SL'?input.price:slLeg.params.triggerPrice):0n,tp=tpEnabled?n(input.kind==='TP'?input.price:tpLeg.params.triggerPrice):0n;
      const slDistance=long?entry-sl:sl-entry,tpDistance=long?tp-entry:entry-tp;
-     if(slDistance<=0n||tpDistance<=0n)throw Error('Con reentradas pendientes, TP y SL deben quedar a lados opuestos del promedio.');
-     settings.set(r.id,validateProtection({...g.settings,slPercent:text(slDistance*100n*S/entry),...(g.settings.tpMode==='PRICE'?{tpPrice:text(tp)}:{tpPercent:text(tpDistance*100n*S/entry)})}));
+     if((slEnabled&&slDistance<=0n)||(tpEnabled&&tpDistance<=0n))throw Error('Con reentradas pendientes, TP y SL deben quedar a lados opuestos del promedio.');
+     settings.set(r.id,validateProtection({...r.protectionSettings,...g.settings,slEnabled,tpEnabled,slPercent:slEnabled?text(slDistance*100n*S/entry):'1',...(g.settings.tpMode==='PRICE'?{tpPrice:text(tp)}:{tpPercent:tpEnabled?text(tpDistance*100n*S/entry):'1'})}));
    }
    let result;
    try { result=await apply(); }
@@ -275,6 +283,6 @@ function createGridExecution({client,store,protection,trailing,validateQuantity,
    }
    return result;
  }
- return {syncNative:async()=>{for(const r of list().filter(r=>r.executionMode==='EXCHANGE'&&!terminal(r))){try{await native.sync(r);}catch(e){r.message=e.message;save(r);}}},reconcileClosed,accept,protectionMove,list,preview,activate,control,tick,reserveAccount,hasActive:symbol=>list().some(r=>r.symbol===symbol&&!terminal(r))};
+ return {updateTrailingSettings:(symbol,settings)=>{for(const r of list().filter(r=>r.symbol===symbol&&!terminal(r)))save({...r,protectionSettings:{...r.protectionSettings,...settings}});},syncNative:async()=>{for(const r of list().filter(r=>r.executionMode==='EXCHANGE'&&!terminal(r))){if(shouldYield())break;try{await native.sync(r);}catch(e){const latest=list().find(x=>x.id===r.id);if(latest&&!terminal(latest))save({...latest,message:e.message});}}},reconcileClosed,accept,protectionMove,list,preview,activate,control,tick,reserveAccount,hasActive:symbol=>list().some(r=>r.symbol===symbol&&!terminal(r))};
 }
 module.exports={createGridExecution};

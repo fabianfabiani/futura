@@ -1,0 +1,33 @@
+import React,{act} from 'react';
+import {createRoot} from 'react-dom/client';
+import MissedAlerts,{AutomaticNotice} from './MissedAlerts';
+let mockAuto,mockMarket;
+jest.mock('../context/AutomaticTradingContext',()=>({useAutomaticTrading:()=>mockAuto}));
+jest.mock('../context/MarketContext',()=>({useMarket:()=>mockMarket}));
+test('notice replaces last failure on a new alert and clears on success',()=>{
+ global.IS_REACT_ACT_ENVIRONMENT=true;const host=document.createElement('div'),root=createRoot(host);
+ mockMarket={alerts:[]};mockAuto={enabled:true,records:[{id:'a',symbol:'AGTUSDT',status:'SKIPPED',message:'Fondos insuficientes',at:1}]};
+ try{act(()=>root.render(<AutomaticNotice/>));expect(host.textContent).toContain('Fondos insuficientes');mockMarket.alerts=[{id:'b',symbol:'BTCUSDT',timestamp:2}];act(()=>root.render(<AutomaticNotice/>));expect(host.textContent).toContain('BTCUSDT');expect(host.textContent).not.toContain('Fondos insuficientes');mockAuto.records.unshift({id:'b',symbol:'BTCUSDT',status:'DONE',at:3});act(()=>root.render(<AutomaticNotice/>));expect(host.textContent).toBe('');}finally{act(()=>root.unmount());}
+});
+test('history retains skipped and review with reasons but excludes successful entries',()=>{
+ const host=document.createElement('div'),root=createRoot(host);mockAuto={records:[{id:'a',symbol:'AGTUSDT',status:'SKIPPED',message:'Motor ocupado',at:1},{id:'b',symbol:'ETHUSDT',status:'REVIEW',message:'Entrada ejecutada; falta grid',at:2},{id:'c',symbol:'BTCUSDT',status:'DONE',at:3}]};
+ try{act(()=>root.render(<MissedAlerts/>));expect(host.textContent).toContain('Motor ocupado');expect(host.textContent).toContain('Entrada ejecutada; falta grid');expect(host.textContent).not.toContain('BTCUSDT');expect(host.querySelector('tbody tr').textContent).toContain('ETHUSDT');}finally{act(()=>root.unmount());}
+});
+
+
+test('clear button hides missed alerts persistently without deleting engine records',()=>{
+ localStorage.clear();const host=document.createElement('div');let root=createRoot(host);
+ mockAuto={clearNotice:jest.fn(),records:[{id:'clear-a',symbol:'AGTUSDT',status:'SKIPPED',message:'Motor ocupado',at:1}]};
+ act(()=>root.render(<MissedAlerts/>));act(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Limpiar alertas').click());
+ expect(mockAuto.clearNotice).toHaveBeenCalledTimes(1);expect(host.querySelectorAll('tbody tr')).toHaveLength(0);expect(mockAuto.records).toHaveLength(1);
+ act(()=>root.unmount());root=createRoot(host);act(()=>root.render(<MissedAlerts/>));expect(host.querySelectorAll('tbody tr')).toHaveLength(0);
+ mockAuto.records=[...mockAuto.records,{id:'new-a',symbol:'ETHUSDT',status:'SKIPPED',message:'Nueva alerta',at:2}];
+ act(()=>root.render(<MissedAlerts/>));expect(host.querySelectorAll('tbody tr')).toHaveLength(1);
+ act(()=>root.unmount());localStorage.clear();
+});
+
+
+test('startup and clear cutoff hide old notices but allow later alerts',()=>{
+ const host=document.createElement('div'),root=createRoot(host);mockAuto={noticeSince:100,enabled:true,records:[{id:'old',at:90,status:'SKIPPED',symbol:'AGTUSDT',message:'Anterior'}]};mockMarket={alerts:[{id:'old',timestamp:90,symbol:'AGTUSDT'}]};
+ try{act(()=>root.render(<AutomaticNotice/>));expect(host.textContent).toBe('');mockMarket.alerts.unshift({id:'new',timestamp:101,symbol:'ETHUSDT'});act(()=>root.render(<AutomaticNotice/>));expect(host.textContent).toContain('ETHUSDT');mockAuto.noticeSince=102;act(()=>root.render(<AutomaticNotice/>));expect(host.textContent).toBe('');}finally{act(()=>root.unmount());}
+});

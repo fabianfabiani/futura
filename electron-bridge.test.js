@@ -6,16 +6,19 @@ const vm = require('node:vm');
 const { pathToFileURL } = require('node:url');
 function setup(packaged = false, environment = 'DEMO', windowOptions = {}) {
   const handlers = new Map(), calls = [], persisted = new Map();
-  let clientOptions, storeName;
+  let clientOptions, storeName, localStore;
   const engine = Object.fromEntries(['cancelChartOrder','executeManual','symbolSettings','saveDca', 'cancelDca', 'previewDca', 'moveProtection', 'stopTrailing', 'diagnose', 'preview', 'submit', 'reconcile', 'monitor', 'protect'].map(name => [name, async input => {
     calls.push({ name, input }); return { status: 'TEST' };
   }]));
   const electron = { app: { isPackaged: packaged, requestSingleInstanceLock: () => true, quit() {},
     whenReady: () => ({ then() {} }), on() {} }, BrowserWindow: {},
     ipcMain: { handle: (name, fn) => handlers.set(name, fn) } };
-  const mocks = { electron, ws: class {}, 'electron-store': class { constructor(options) { storeName = options.name; }
-    get(key, fallback) { return persisted.has(key) ? persisted.get(key) : fallback; }
-    set(key, value) { persisted.set(key, value); } },
+  const mocks = { electron, ws: class {}, 'electron-store': class { constructor(options) { if(!storeName){storeName=options.name;this.data=persisted;}else this.data=new Map(); }
+    get store(){return Object.fromEntries(this.data);}
+    set store(value){this.data.clear();for(const [key,v] of Object.entries(value))this.data.set(key,v);}
+    get(key, fallback) { return this.data.has(key) ? this.data.get(key) : fallback; }
+    set(key, value) { this.data.set(key, value); } },
+    './operational-store':{createOperationalStore:options=>(localStore=require('./operational-store').createOperationalStore(options))},
     './binance-demo': { createFuturesClient: options => { clientOptions = options; return { snapshot: async () => ({}) }; } },
     './demo-orders': { createDemoOrders: () => engine },
     './demo-protection': { createDemoProtection: () => ({}) } };
@@ -32,7 +35,7 @@ function setup(packaged = false, environment = 'DEMO', windowOptions = {}) {
     const frame = { url: address };
     return { senderFrame: frame, sender: { mainFrame: subframe ? {} : frame } };
   };
-  return { handlers, calls, event, url, clientOptions, processMock, persisted, storeName, createWindow: context.createWindow };
+  return { handlers, calls, event, url, clientOptions, processMock, persisted, localStore, storeName, createWindow: context.createWindow };
 }
 
 test('renderer failure reloads once, then asks instead of looping or submitting orders', async () => {
@@ -87,7 +90,7 @@ test('preload exposes no arbitrary channel, signing function or credentials', as
     require: () => ({ contextBridge: { exposeInMainWorld: (name, value) => { bridge = value; } },
       ipcRenderer: { invoke: async (...args) => { calls.push(args); } } })
   });
-  assert.deepEqual(Object.keys(bridge).sort(), ['activateGrid', 'automaticArm', 'automaticPulse', 'automaticSignal', 'automaticState', 'automaticStop', 'cancelChartOrder', 'cancelDca', 'closedHistory', 'config', 'controlGrid', 'credentialStatus', 'diagnose', 'executeManual', 'executions', 'gridState', 'monitor', 'moveProtection', 'onAccountChanged', 'onGridChanged', 'onMarkPrice', 'onOrderPlan', 'openOrders', 'preview', 'previewDca', 'previewGrid', 'previewStrategy', 'protect', 'reconcile', 'saveCredentials', 'saveDca', 'snapshot', 'stopTrailing', 'submit', 'submitStrategy', 'symbolSettings', 'userStreamState']);
+  assert.deepEqual(Object.keys(bridge).sort(), ['activateGrid', 'automaticArm', 'automaticPulse', 'automaticSignal', 'automaticState', 'automaticStop', 'automaticUpdate', 'cancelChartOrder', 'cancelDca', 'closedHistory', 'config', 'controlGrid', 'credentialStatus', 'diagnose', 'executeManual', 'executions', 'gridState', 'monitor', 'moveProtection', 'onAccountChanged', 'onGridChanged', 'onMarkPrice', 'onOrderPlan', 'openOrders', 'preview', 'previewDca', 'previewGrid', 'previewStrategy', 'protect', 'reconcile', 'saveCredentials', 'saveDca', 'snapshot', 'stopTrailing', 'submit', 'submitStrategy', 'symbolSettings', 'userStreamState']);
   await bridge.submit({ symbol: 'BTCUSDT' });
   assert.equal(calls[0][0], 'binance-demo:submit');
 });
@@ -97,6 +100,22 @@ test('desktop package includes all runtime modules', () => {
     assert.ok(files.includes(name));
     assert.ok(fs.existsSync(path.join(__dirname, name)));
   }
+});
+
+test('preload delivers normalized WebSocket account and order updates and unsubscribes', () => {
+  let bridge, listener; const removed=[];
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname,'preload.js'),'utf8'), {
+    require:()=>({contextBridge:{exposeInMainWorld:(_,value)=>{bridge=value;}},ipcRenderer:{
+      on:(channel,fn)=>{assert.equal(channel,'binance-demo:accountChanged');listener=fn;},
+      removeListener:(...args)=>removed.push(args)
+    }})
+  });
+  const events=[],unsubscribe=bridge.onAccountChanged(event=>events.push(event));
+  const delta=require('./futures-account-events').normalizeAccountEvent({e:'ORDER_TRADE_UPDATE',E:1000,T:999,o:{s:'BTCUSDT',i:1,c:'grid-1',S:'BUY',ps:'BOTH',X:'FILLED',q:'1',p:'100',z:'1',ap:'100',o:'LIMIT'}});
+  listener({}, {environment:'REAL',state:'LIVE',symbol:'BTCUSDT',eventType:'ORDER_TRADE_UPDATE',sequence:2,delta,secret:'must not reach renderer'});
+  assert.equal(events[0].symbol,'BTCUSDT');assert.equal(events[0].eventType,'ORDER_TRADE_UPDATE');
+  assert.deepEqual(events[0].delta,delta);assert.equal(events[0].secret,undefined);
+  unsubscribe();assert.deepEqual(removed,[['binance-demo:accountChanged',listener]]);
 });
 test('REAL uses its own journal and credentials and never accepts dev-server IPC', async () => {
   const f = setup(false, 'REAL');
@@ -120,7 +139,7 @@ test('DEMO remains isolated when real keys are present', () => {
 });
 
 test('review from previous credential revision cannot submit', async () => {
- const f=setup(true,'REAL'); f.persisted.set('credentialRevision',2);
+ const f=setup(true,'REAL'); f.localStore.set('credentialRevision',2);
  const result=await f.handlers.get('binance-demo:submit')(f.event(),{expectedCredentialRevision:1});
  assert.equal(result.ok,false); assert.match(result.error,/claves cambiaron/); assert.equal(f.calls.length,0);
 });

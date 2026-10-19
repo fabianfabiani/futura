@@ -5,8 +5,10 @@ import { Box, Button, IconButton, Paper, Tab, Tabs, Table, TableBody, TableCell,
 import { closePercent } from '../services/orderDetails';
 import OrderDetails from './OrderDetails';
 import PositionCells, { positionHeaders, pendingHeaders } from './PositionCells';
-import { activityTabsSx, activityBodySx } from './TerminalPresentation';
+import { activityTabsSx, activityBodySx, openPositionsSx } from './TerminalPresentation';
 import useTradingEngine from '../context/useTradingEngine';
+import PairLabel from './PairLabel';
+import PositionConfiguration from './PositionConfiguration';
 const EMPTY_HISTORY = [];
 export default function ActivityPanel({ engine: suppliedEngine }) {
   const engine = useTradingEngine(suppliedEngine);
@@ -16,6 +18,7 @@ export default function ActivityPanel({ engine: suppliedEngine }) {
   const setSelectedSymbol = engine.selectSymbol;
   const [tab, setTab] = useState(0);
   const [expanded, setExpanded] = useState({});
+  const [configuration,setConfiguration]=useState(null);
   const keyFor = p => `${tab}-${p.id}-${p.closedAt || ''}`;
   const toggle = p => { const key = keyFor(p); setExpanded(old => ({ ...old, [key]: !old[key] })); };
   const arrow = p => <IconButton size="small" aria-label={`Órdenes de ${p.symbol}`} aria-expanded={!!expanded[keyFor(p)]} onClick={e => { e.stopPropagation(); toggle(p); }} onKeyDown={e => e.stopPropagation()} sx={{ width: 28, height: 28, mr: .5 }}>{expanded[keyFor(p)] ? '▾' : '▸'}</IconButton>;
@@ -34,9 +37,11 @@ export default function ActivityPanel({ engine: suppliedEngine }) {
       <Tab label={`Posiciones (${positions.length})`} /><Tab label={`Pendientes (${pending.length})`} /><Tab label="Ejecuciones" /><Tab label="Historial" />
     </Tabs>
     <Box sx={activityBodySx}>
-      <Table stickyHeader size="small"><TableHead><TableRow>{head.map((h,i) => <TableCell key={i}>{h}</TableCell>)}</TableRow></TableHead><TableBody>
+      <Table stickyHeader size="small" sx={tab===0?openPositionsSx:undefined}><TableHead><TableRow>{head.map((h,i) => <TableCell key={i}>{h}</TableCell>)}</TableRow></TableHead><TableBody>
         {tab === 0 && positions.map(p => <React.Fragment key={p.id}><TableRow hover tabIndex={0} onKeyDown={e => { if(e.key === 'Enter' && e.target === e.currentTarget) setSelectedSymbol(p.symbol); }} sx={{ cursor: 'pointer' }} onClick={() => setSelectedSymbol(p.symbol)}>
-          <PositionCells position={p} symbolControl={<>{arrow(p)}<b>{p.symbol}</b></>} actions={<Button size="small" color="error" onClick={e => { e.stopPropagation(); closeSimulation(p.id); }}>Cerrar</Button>} />
+          <PositionCells position={p} expandControl={arrow(p)} symbolControl={<PairLabel symbol={p.symbol}/>}
+            configure={<Button size="small" variant="outlined" sx={{borderColor:'divider',color:'text.primary',borderRadius:1}} aria-label={`Configurar ${p.symbol}`} onClick={e=>{e.stopPropagation();setConfiguration(p);}}>Configurar</Button>}
+            actions={<IconButton color="error" aria-label={`Cerrar completamente ${p.symbol}`} sx={{border:'1px solid',borderColor:'error.main',borderRadius:'7px',width:34,height:24,fontSize:22}} onClick={e => { e.stopPropagation(); closeSimulation(p.id); }}>×</IconButton>} />
         </TableRow>{details(p)}</React.Fragment>)}
         {tab === 1 && positions.filter(p => p.grid.some(o => o.status === 'PENDING')).map(p => <React.Fragment key={p.id}>
           <TableRow hover tabIndex={0} onKeyDown={e => { if(e.key === 'Enter' && e.target === e.currentTarget) setSelectedSymbol(p.symbol); }} onClick={() => setSelectedSymbol(p.symbol)} sx={{ cursor: 'pointer' }}>
@@ -51,6 +56,7 @@ export default function ActivityPanel({ engine: suppliedEngine }) {
       </TableBody></Table>
       {((tab === 0 && !positions.length) || (tab === 1 && !pending.length) || (tab === 2 && !executions.length) || (tab === 3 && !closedPositions.length)) && <Typography variant="caption" sx={{ p: 2, display: 'block' }}>Sin registros.</Typography>}
     </Box>
+    {configuration&&<PositionConfiguration engine={engine} position={configuration} onClose={()=>setConfiguration(null)}/>}
   </Paper>;
 }
 

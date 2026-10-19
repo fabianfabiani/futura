@@ -39,3 +39,11 @@ test('failed downloads are reported instead of silently suppressing sound', asyn
   await expect(new AlertSound().play('radar')).rejects.toThrow('No se pudo cargar');
   expect(sources).toHaveLength(0);
 });
+
+test('execution audio can wait for the current alert without blocking its caller',async()=>{
+ const player=new AlertSound();let finish;
+ player.playBuffer=jest.fn(()=>new Promise(resolve=>{finish=resolve;}));
+ const playing=player.play('radar');const ready=jest.fn();const quiet=player.whenQuiet().then(ready);
+ await Promise.resolve();expect(ready).not.toHaveBeenCalled();
+ finish();await playing;await quiet;expect(ready).toHaveBeenCalledTimes(1);expect(player.pending.size).toBe(0);
+});

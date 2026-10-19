@@ -1,3 +1,4 @@
+import { persistChartPanes } from '../services/chartPanes';
 import { saveViewport, readViewport } from '../services/chartViewport';
 import { displayPrice } from '../services/displayNumbers';
 import ChartRuler from './ChartRuler';
@@ -67,7 +68,7 @@ function ChartCanvas({ height, symbol, prefs, position, markPrice, markPriceMaxA
     const k = prefs.stochastic ? chart.addSeries(LineSeries, { ...oscillatorOptions, color: '#42a5f5', title: '%K' }, pane) : null;
     const d = prefs.stochastic ? chart.addSeries(LineSeries, { ...oscillatorOptions, color: '#ffb74d', title: '%D' }, pane) : null;
     [rs, k].filter(Boolean).forEach(series => [series === rs ? 30 : 20, series === rs ? 70 : 80].forEach(value => series.createPriceLine({ price: value, color: '#475367', lineWidth: 1, lineStyle: 2, axisLabelVisible: false })));
-    chart.panes().forEach((p, index) => p.setStretchFactor(index === 0 ? 3.5 : 1));
+    const stopPanes=persistChartPanes(chart,['price',...(prefs.volume?['volume']:[]),...(prefs.rsi?['rsi']:[]),...(prefs.stochastic?['stochastic']:[])],container.current);
     chart.subscribeCrosshairMove(event => setHover(event.seriesData.get(candle) || null));
     api.current = { chart, candle, volume, rs, k, d };
     lines.current = []; initial.current = true;
@@ -78,7 +79,7 @@ function ChartCanvas({ height, symbol, prefs, position, markPrice, markPriceMaxA
         candleViews.delete(viewKey); candleViews.set(viewKey, candleRef.current);
         if (candleViews.size > 20) candleViews.delete(candleViews.keys().next().value);
       }
-      api.current = null; chart.remove();
+      stopPanes();api.current = null; chart.remove();
     };
   }, [prefs.volume, prefs.rsi, prefs.stochastic, viewKey]);
 

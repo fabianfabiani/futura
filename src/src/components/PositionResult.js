@@ -13,26 +13,31 @@ export function targetProgress(p) {
   const activation = trailing ? Number(trailing.activationPercent ?? trailing.tpPercent) : p.strategy?.trailingEnabled ? Number(p.strategy.trailingActivationPercent) : 0;
   const armed = trailing ? ['ACTIVE','TRIGGERED','CLOSING'].includes(trailing.status) : !!p.trailingActive;
   const goal = move >= 0 ? (activation > 0 ? activation : (tp / average - 1) * direction * 100) : -(sl / average - 1) * direction * 100;
-  const percent = move >= 0 && activation > 0 && armed ? 100 : goal > 0 ? Math.min(100, Math.abs(move) / goal * 100) : 0;
-  return { positive: move >= 0, percent, target: move >= 0 ? activation > 0 ? 'activación trailing' : 'TP' : 'SL' };
+  const active = move >= 0 && activation > 0 && armed;
+  const percent = active ? 100 : goal > 0 ? Math.min(100, Math.abs(move) / goal * 100) : null;
+  return { positive: move >= 0, percent, active, target: move >= 0 ? activation > 0 ? 'activación trailing' : 'TP' : 'SL' };
 }
 export function resultBar(p) {
   const progress = targetProgress(p);
   const positive = progress ? progress.positive : Number(p.pnl || 0) >= 0;
-  const width = progress ? progress.percent / 2 : Math.min(50, Math.abs(Number(p.roe || 0)) / 2);
+  const width = progress ? (progress.percent ?? 0) / 2 : 0;
   return { positive, width, left: positive ? 50 : 50 - width };
 }
-export default function PositionResult({ position: p, title = 'Resultado / ROE; barra de progreso hacia TP, SL o trailing' }) {
+export default function PositionResult({ position: p, compact=false, title = 'Resultado / ROE; barra de progreso hacia TP, SL o trailing' }) {
   const { positive, width, left } = resultBar(p);
   const progress = targetProgress(p);
-  const barTitle = progress ? `${displayMoney(progress.percent)}% del recorrido hacia ${progress.target}; centro = precio promedio.` : 'Sin precio de marca disponible';
+  const barTitle = !progress ? 'Sin precio de marca disponible' : progress.active ? 'Trailing activo: activación alcanzada; la posición todavía puede estar abierta.' : progress.percent == null ? `Sin ${progress.target} configurado para medir el recorrido.` : `${displayMoney(progress.percent)}% del recorrido hacia ${progress.target}; centro = precio promedio. No es ROE.`;
   const color = positive ? 'success.main' : 'error.main';
-  return <Box sx={{ width: 135 }} title={title}>
-    <Typography variant="caption" color={Number(p.pnl || 0) >= 0 ? 'success.main' : 'error.main'}>{displayMoney(p.pnl)} USDT · ROE {p.roe == null ? '—' : displayMoney(p.roe)}%</Typography>
-    <Box title={barTitle} aria-label={barTitle} sx={{ position: 'relative', height: 7, bgcolor: 'action.hover', borderRadius: 1 }}>
+  const caption = progress?.percent == null ? '—' : `${Math.round(progress.percent)}%${progress.active ? ' · activo' : ''}`;
+  return <Box sx={{minWidth:compact?238:220,lineHeight:1.2}} title={title}>
+    <Typography variant="caption" sx={{fontSize:12,lineHeight:1.3}} color={Number(p.pnl || 0) >= 0 ? 'success.main' : 'error.main'}>{displayMoney(p.pnl)} USDT · ROE {p.roe == null ? '—' : displayMoney(p.roe)}%</Typography>
+    <Box title={barTitle} aria-label={barTitle} sx={{display:'flex',alignItems:'center',gap:.75,mt:.3}}>
+    <Typography component="span" aria-hidden={positive?true:undefined} sx={{fontSize:12,fontWeight:600,width:34,flexShrink:0,color}}>{!positive?caption:'\u00a0'}</Typography>
+    <Box role="progressbar" aria-label={barTitle} aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress?.percent ?? undefined} sx={{position:'relative',height:7,width:112,flexShrink:0,bgcolor:'action.hover',borderRadius:1,overflow:'hidden'}}>
       <Box sx={{ position: 'absolute', left: `${left}%`, width: `${width}%`, height: '100%', bgcolor: color }} />
       <Box sx={{ position: 'absolute', left: '50%', height: '100%', width: '1px', bgcolor: 'text.secondary' }} />
     </Box>
-    {progress && <Typography variant="caption" color="text.secondary">{progress.target === 'activación trailing' ? 'Trailing' : progress.target} · {displayMoney(progress.percent)}%</Typography>}
+    {positive&&<Typography component="span" sx={{fontSize:12,fontWeight:600,color}}>{caption}</Typography>}
+    </Box>
   </Box>;
 }

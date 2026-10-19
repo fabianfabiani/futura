@@ -1,0 +1,23 @@
+const {test}=require('node:test');const assert=require('node:assert/strict');
+const {createOperationalStore}=require('./operational-store');
+function disk(initial={}){let data=structuredClone(initial);return {reads:0,writes:0,fail:false,get store(){this.reads++;return structuredClone(data);},set store(next){if(this.fail)throw Error('disk');this.writes++;data=structuredClone(next);},get(k,f){return this.store[k]??f;}};}
+test('migrates history without losing journal, and repeated reads do not touch disk',()=>{
+ const journal=disk({pending:{id:'x'},encryptedCredentials:'encrypted',closedHistoryCache:{a:{cycles:[1]}}}),history=disk();
+ const store=createOperationalStore({journal,history});const reads=journal.reads;
+ for(let i=0;i<100;i++)assert.equal(store.get('pending').id,'x');assert.equal(journal.reads,reads);
+ store.get('pending').id='mutated';assert.equal(store.get('pending').id,'x');
+ store.set('pending',{id:'y'});assert.equal(journal.store.closedHistoryCache,undefined);assert.equal(journal.store.encryptedCredentials,'encrypted');
+ const again=createOperationalStore({journal,history});assert.equal(again.get('pending').id,'y');assert.deepEqual(again.get('closedHistoryCache'),{a:{cycles:[1]}});
+ const writes=journal.writes;again.set('closedHistoryCache',{b:2});assert.equal(journal.writes,writes);
+});
+test('failed persistence never publishes an intent, credential replacement is atomic',()=>{
+ const journal=disk({pending:null,keyFingerprint:'old',history:[1]}),history=disk();const store=createOperationalStore({journal,history});
+ journal.fail=true;assert.throws(()=>store.set({pending:{id:'new'},keyFingerprint:'new',history:[]}),/disk/);
+ assert.equal(store.get('pending'),null);assert.equal(store.get('keyFingerprint'),'old');
+ journal.fail=false;store.set({keyFingerprint:'new',history:[],credentialRevision:2});assert.deepEqual(journal.store,{pending:null,keyFingerprint:'new',history:[],credentialRevision:2});
+});
+test('interrupted history migration retries from the authoritative legacy copy',()=>{
+ const journal=disk({closedHistoryCache:{newest:1},pending:{id:'keep'}}),history=disk({data:{old:1}});journal.fail=true;
+ assert.throws(()=>createOperationalStore({journal,history}),/disk/);journal.fail=false;
+ const store=createOperationalStore({journal,history});assert.deepEqual(store.get('closedHistoryCache'),{newest:1});assert.equal(store.get('pending').id,'keep');
+});

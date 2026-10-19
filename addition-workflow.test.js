@@ -1,6 +1,6 @@
 const {test}=require('node:test');const assert=require('node:assert/strict');
 const {createDemoOrders}=require('./demo-orders');const {createDemoProtection}=require('./demo-protection');
-async function fixture(short=false){
+async function fixture(short=false,unprotected=false){
  let position={symbol:'BTCUSDT',positionSide:'BOTH',quantity:short?'-1':'1',entryPrice:'100',updateTime:1},pending=null,groups=[],history=[],order;
  const state={timeout:false,offline:false,external:false,partial:false,wrong:false,max:'1000000'},posts=[],algos=new Map();
  const contract={symbol:'BTCUSDT',status:'TRADING',contractType:'PERPETUAL',quoteAsset:'USDT',filters:[{filterType:'LOT_SIZE',stepSize:'0.001',minQty:'0.001',maxQty:'10000'},{filterType:'PRICE_FILTER',tickSize:'0.01',minPrice:'0.01',maxPrice:'1000000'},{filterType:'MIN_NOTIONAL',notional:'5'}]};
@@ -22,7 +22,7 @@ async function fixture(short=false){
   }throw Error(path);
  }};
  const protection=createDemoProtection({client,store:{get:()=>structuredClone(groups),set:g=>groups=structuredClone(g)}});
- await protection.install('BTCUSDT',{tpPercent:'1',slPercent:'3'});
+ if(!unprotected)await protection.install('BTCUSDT',{tpPercent:'1',slPercent:'3'});
  const orders=createDemoOrders({client,protection,journal:{get:()=>pending,set:r=>pending=r,history:()=>history,record:r=>history=[r,...history.filter(x=>x.id!==r.id)]}});
  return {client,orders,protection,state,posts,algos,fill:(qty,status)=>{position={...position,quantity:String((short?-1:1)*(1+Number(qty))),updateTime:Number(position.updateTime)+1};order={...order,executedQty:String(qty),status};},history:()=>history,pending:()=>pending,change:()=>position={...position,updateTime:3},input:{symbol:'BTCUSDT',action:'ADD',budget:{unit:'USDT',amount:'10'},expectedPosition:{...position}}};
 }
@@ -63,5 +63,17 @@ test('LIMIT addition persists, adopts cumulative partial and full fills once wit
  await f.orders.monitor();assert.equal(f.posts.length,1);
  f.fill(initial.quantity,'FILLED');await f.orders.monitor();assert.equal(Math.abs(Number(f.protection.active('BTCUSDT').quantity)),1+Number(initial.quantity));
  assert.equal(f.history()[0].workingLimit,false);assert.equal(f.history()[0].protectionError,undefined);assert.equal(f.posts.length,1);
+ }
+});
+
+
+test('unprotected LONG and SHORT positions accept budgeted market and limit additions',async()=>{
+ for(const short of [false,true])for(const entryType of ['MARKET','LIMIT']){
+ const f=await fixture(short,true);
+ const input={...f.input,entryType,...(entryType==='LIMIT'?{limitPrice:'100'}:{})};
+ const result=await f.orders.submit(input);assert.equal(f.posts.length,1);assert.equal(f.posts[0].side,short?'SELL':'BUY');
+ if(entryType==='LIMIT'){f.fill(f.posts[0].quantity,'FILLED');await f.orders.monitor();}
+ assert.equal(f.pending(),null);assert.equal(f.protection.active('BTCUSDT'),undefined);
+ assert.ok(!f.history()[0].protectionError);
  }
 });

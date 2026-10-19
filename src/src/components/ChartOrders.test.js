@@ -1,4 +1,4 @@
-import { chartLevels, distance } from './ChartOrders';
+import { chartLevels, distance,placeOrderLabels,compactOrderLabel } from './ChartOrders';
 test('position and reentry distances share current-price reference, without leverage', () => {
  expect(distance(100, 102)).toBe(' · -1.96% actual');
  expect(distance(102, 100)).toBe(' · +2.00% actual');
@@ -23,7 +23,7 @@ test('external SL beyond visible scale stays labelled, and replacement removes o
  act(()=>root.render(<ChartOrders api={api} position={position} readOnly live/>));act(()=>frame());
  const next={...position,orders:[{id:'new',type:'STOP_MARKET',triggerPrice:.6}]};
  act(()=>root.render(<ChartOrders api={api} position={next} readOnly live/>));act(()=>frame());
- expect(host.textContent).toContain('Fuera de escala');expect(host.textContent).toContain('SL 0,600');expect(host.textContent).not.toContain('SL 0,540');expect(host.textContent).toContain('LIQ 6,77');
+ expect(host.textContent).toContain('↑ SL');expect(host.querySelector('[aria-label="Mover SL"]').hasAttribute('title')).toBe(false);expect(chartLevels(next).find(l=>l.id==='new').price).toBe(.6);expect(host.querySelector('[aria-label="Mover LIQ"]').hasAttribute('title')).toBe(false);
  act(()=>root.unmount());global.requestAnimationFrame=originalRAF;global.cancelAnimationFrame=originalCancel;
 });
 
@@ -77,7 +77,7 @@ test('pending real drag keeps hand and every cancel cross visible and queues a s
  const b=host.querySelector('[aria-label="Mover G2"]');b.setPointerCapture=()=>{};b.releasePointerCapture=()=>{};
  const send=(type,y)=>{const e=new Event(type,{bubbles:true});Object.assign(e,{button:0,pointerId:1,clientY:y});b.dispatchEvent(e);};
  await act(async()=>{send('pointerdown',102);send('pointermove',106);send('pointerup',106);});act(()=>frame());
- expect(b.disabled).toBe(false);expect(b.style.cursor).toBe('grab');expect(host.querySelectorAll('[aria-label^="Cancelar G"]').length).toBe(2);expect(host.textContent).toContain('G2 106');
+ expect(b.disabled).toBe(false);expect(b.style.cursor).toBe('grab');expect(host.querySelectorAll('[aria-label^="Cancelar G"]').length).toBe(2);expect(host.textContent).toContain('G2 | +6.00% | 1');expect(b.hasAttribute('title')).toBe(false);
  await act(async()=>{send('pointerdown',106);send('pointermove',109);send('pointerup',109);});
  expect(edit).toHaveBeenCalledTimes(1);await act(async()=>resolveFirst(true));expect(edit).toHaveBeenLastCalledWith('BTC','GRID','g2',109);
  act(()=>root.unmount());global.requestAnimationFrame=raf;global.cancelAnimationFrame=cancel;
@@ -88,4 +88,14 @@ test('planned grid levels are read-only and confirmed grid replaces its projecti
  expect(levels.some(l=>l.kind==='PREVIEW')).toBe(false);
  const planned=chartLevels({provisionalLevels:[{label:'G2',price:'98',quantity:'2'}]});
  expect(planned[0]).toMatchObject({kind:'PREVIEW',editable:false,label:'G2 · previsto',price:98});
+});
+
+test('dense labels stay separated within pane and overflow into another lane',()=>{
+ const rows=Array.from({length:30},(_,id)=>({id,y:99}));const placed=placeOrderLabels(rows,100);
+ expect(placed).toHaveLength(30);
+ for(const row of placed){expect(row.labelY).toBeGreaterThanOrEqual(0);expect(row.labelY+18).toBeLessThanOrEqual(100);}
+ for(let lane=0;lane<6;lane++){const labels=placed.filter(l=>l.lane===lane);for(let i=1;i<labels.length;i++)expect(labels[i].labelY-labels[i-1].labelY).toBeGreaterThanOrEqual(20);}
+});
+test('compact order displays distance and quantity without redundant price',()=>{
+ expect(compactOrderLabel({label:'G2',kind:'GRID',price:102,quantity:7},100,{})).toBe('G2 | +2.00% | 7');
 });

@@ -15,14 +15,15 @@ function format(value) {
 function validateProtection(input) {
   if (!input || typeof input !== 'object') throw Error('Indicá TP y SL.');
   for (const key of ['tpPercent', 'slPercent']) {
+    if(input[key==='tpPercent'?'tpEnabled':'slEnabled']===false)continue;
     if (key === 'tpPercent' && input.tpMode === 'PRICE') {
-      if (input.trailing || decimal(input.tpPrice) <= 0n) throw Error('El TP por precio debe ser positivo y no usar trailing.');
+      if (decimal(input.tpPrice) <= 0n) throw Error('El TP por precio debe ser positivo.');
       continue;
     }
     const n = decimal(input[key]);
     if (n <= 0n || n >= 100n * SCALE) throw Error('TP y SL deben ser mayores que 0 y menores que 100%.');
   }
-  return { ...(input.tpMode === 'PRICE' ? { tpMode: 'PRICE', tpPrice: String(input.tpPrice) } : { tpPercent: String(input.tpPercent) }), slPercent: String(input.slPercent),
+  return { ...(input.tpEnabled===false?{tpEnabled:false}:{}),...(input.slEnabled===false?{slEnabled:false}:{}), ...(input.tpMode === 'PRICE' ? { tpMode: 'PRICE', tpPrice: String(input.tpPrice) } : { tpPercent: String(input.tpPercent) }), slPercent: String(input.slPercent),
     ...(input.trailing === true ? { trailing: true, ...validateTrailing(input) } : {}) };
 }
 function buildProtection(position, settings, contract) {
@@ -37,6 +38,7 @@ function buildProtection(position, settings, contract) {
     direction: long ? 'LONG' : 'SHORT', entryPrice: position.entryPrice, quantity: position.quantity,
     positionVersion: position.updateTime, tickSize: filter.tickSize, settings, createdAt: Date.now(), closed: false, message: '', legs: [] };
   for (const kind of ['SL', 'TP']) {
+    if(settings[kind==='SL'?'slEnabled':'tpEnabled']===false)continue;
     const byPrice = kind === 'TP' && settings.tpMode === 'PRICE';
     const pct = byPrice ? 0n : decimal(kind === 'SL' ? settings.slPercent : settings.tpPercent);
     const upward = kind === 'TP' ? long : !long;
@@ -126,7 +128,7 @@ function createDemoProtection({ client, store }) {
       }
     }
     if (!group.legs.every(l => l.status === 'NEW')) throw Error('Las protecciones no están ambas activas. Revisá el rechazo o la ejecución en la cuenta Binance conectada.');
-    group.message = `${group.settings.trailing ? 'SL confirmado; trailing gestionado por Electron' : 'TP y SL confirmados'} · Binance ${client.environment || 'DEMO'}.`; save(group);
+    group.message = `${group.settings.trailing ? 'Trailing gestionado por Electron' : group.legs.length ? 'Niveles configurados confirmados' : 'Posición registrada sin TP ni SL'} · Binance ${client.environment || 'DEMO'}.`; save(group);
     return group;
   }
   async function validateMove(group, params) {
@@ -234,6 +236,57 @@ function createDemoProtection({ client, store }) {
     try { return await sendPlanned(group); }
     catch (error) { group.message = error.message; save(group); throw error; }
   }
+  async function configureLeg(input) {
+    if(!['TP','SL'].includes(input.kind)||typeof input.enabled!=='boolean')throw Error('Configuración de protección inválida.');
+    const position=await positionFor(input.symbol);
+    if(!position||!input.expectedPosition||['quantity','entryPrice','updateTime'].some(k=>String(position[k])!==String(input.expectedPosition[k])))throw Error('La posición cambió; abrí nuevamente Configurar.');
+    let group=active(input.symbol);
+    if(group&&(!samePosition(group,position)||(group.change&&!['CONFIRMED','FAILED'].includes(group.change.phase))))throw Error('Hay una protección pendiente de conciliar.');
+    const prior=group?.legs.find(l=>l.kind===input.kind&&!DONE.has(l.status));
+    if(prior){
+      if(prior.params.clientAlgoId!==input.clientAlgoId)throw Error('La orden cambió; abrí nuevamente Configurar.');
+      if(input.enabled)return move({...input,price:input.price});
+      group=await cancelLeg(input);
+      group.retired=[...(group.retired||[]),...group.legs.filter(l=>l.params.clientAlgoId===input.clientAlgoId)].slice(-100);
+      group.legs=group.legs.filter(l=>l.params.clientAlgoId!==input.clientAlgoId);
+      group.settings[input.kind==='TP'?'tpEnabled':'slEnabled']=false;save(group);
+      return {...group,change:{phase:'CONFIRMED'}};
+    }
+    if(input.clientAlgoId)throw Error('La orden ya no está activa; abrí nuevamente Configurar.');
+    if(!input.enabled)return {change:{phase:'CONFIRMED'}};
+    const [mode,remote,info]=await Promise.all([client.signed('/fapi/v1/positionSide/dual'),client.signed('/fapi/v1/openAlgoOrders',{symbol:input.symbol}),client.exchangeInfo()]);
+    if(mode.dualSidePosition!==false||!Array.isArray(remote))throw Error('No se pudieron verificar las protecciones.');
+    if(remote.some(o=>input.kind==='TP'?/TAKE_PROFIT/.test(o.orderType||o.type):/^STOP/.test(o.orderType||o.type)))throw Error('Ya existe esa protección en Binance; actualizá antes de agregar otra.');
+    const contract=info.symbols.find(s=>s.symbol===input.symbol&&s.status==='TRADING'&&s.quoteAsset==='USDT'&&s.contractType==='PERPETUAL');
+    if(!contract)throw Error('Contrato no disponible.');
+    if(!group)group=buildProtection(position,{tpEnabled:false,slEnabled:false,tpPercent:'1',slPercent:'3'},contract);
+    for(const leg of group.legs)await query(group,leg);
+    if(group.legs.some(l=>!DONE.has(l.status)&&l.status!=='NEW'))throw Error('Hay una protección pendiente de confirmar.');
+    const price=input.percent===undefined?format(decimal(input.price)):buildProtection(position,{tpEnabled:input.kind==='TP',slEnabled:input.kind==='SL',tpPercent:input.percent,slPercent:input.percent},contract).legs[0].params.triggerPrice;
+    const params={algoType:'CONDITIONAL',symbol:input.symbol,side:group.direction==='LONG'?'SELL':'BUY',positionSide:'BOTH',type:input.kind==='TP'?'TAKE_PROFIT_MARKET':'STOP_MARKET',triggerPrice:price,workingType:'MARK_PRICE',closePosition:'true',clientAlgoId:'fs-'+randomUUID().replace(/-/g,'')};
+    await validateMove(group,params);
+    group.retired=[...(group.retired||[]),...group.legs.filter(l=>DONE.has(l.status))].slice(-100);
+    group.legs=group.legs.filter(l=>!DONE.has(l.status));
+    group.legs.push({kind:input.kind,params,status:'PLANNED'});
+    group.settings[input.kind==='TP'?'tpEnabled':'slEnabled']=true;
+    const distance=decimal(price)>decimal(position.entryPrice)?decimal(price)-decimal(position.entryPrice):decimal(position.entryPrice)-decimal(price);
+    group.settings[input.kind==='TP'?'tpPercent':'slPercent']=format(distance*100n*SCALE/decimal(position.entryPrice));
+    if(input.kind==='TP'&&group.settings.tpMode==='PRICE')group.settings.tpPrice=price;
+    save(group);
+    await sendPlanned(group);return {...group,change:{phase:'CONFIRMED'}};
+  }
+  async function trailingSettings(input,position) {
+    const valid=input.enabled?validateTrailing(input):{};
+    const settings=input.enabled?{activationPercent:valid.activationPercent??valid.tpPercent,callbackPercent:valid.callbackPercent}:{};
+    let group=active(input.symbol);
+    if(!group){
+      const contract=(await client.exchangeInfo()).symbols.find(s=>s.symbol===input.symbol&&s.status==='TRADING');
+      if(!contract)throw Error('Contrato no disponible.');
+      group=buildProtection(position,{tpEnabled:false,slEnabled:false,tpPercent:'1',slPercent:'3'},contract);
+    }
+    if(!samePosition(group,position)||group.change&&!['CONFIRMED','FAILED'].includes(group.change.phase)||input.enabled&&group.legs.some(l=>l.status!=='NEW'&&!DONE.has(l.status)))throw Error('Protección pendiente de conciliar.');
+    group.settings={...group.settings,trailing:input.enabled,...settings};save(group);return group;
+  }
   async function cancelLeg(input) {
     await adoptChartLeg(input);
     const group=active(input.symbol);
@@ -262,10 +315,10 @@ function createDemoProtection({ client, store }) {
   // Adopt only the exact full-position TP/SL the user selected, after checking
   // its live identity and the position. Never restart trailing here.
   async function adoptChartLeg(input) {
-    const group=active(input.symbol);
-    if(!group||group.legs.some(l=>l.params.clientAlgoId===input.clientAlgoId))return;
+    let group=active(input.symbol);
+    if(group?.legs.some(l=>l.params.clientAlgoId===input.clientAlgoId))return;
     if(!input.expectedPosition)throw Error('El nivel cambió desde la última consulta. Actualizá el gráfico.');
-    if(group.change&&!['CONFIRMED','FAILED'].includes(group.change.phase))throw Error('Protección pendiente de verificar.');
+    if(group?.change&&!['CONFIRMED','FAILED'].includes(group.change.phase))throw Error('Protección pendiente de verificar.');
     const position=await positionFor(input.symbol);
     if(!position||['quantity','entryPrice','updateTime'].some(k=>String(position[k])!==String(input.expectedPosition[k])))throw Error('La posición cambió antes de modificar la protección.');
     const remote=await client.signed('/fapi/v1/openAlgoOrders',{symbol:input.symbol});
@@ -273,17 +326,20 @@ function createDemoProtection({ client, store }) {
     const type=input.kind==='TP'?'TAKE_PROFIT_MARKET':input.kind==='SL'?'STOP_MARKET':null;
     if(!type||!order||order.symbol!==input.symbol||order.algoStatus!=='NEW'||(order.orderType||order.type)!==type||![true,'true'].includes(order.closePosition)||order.positionSide!=='BOTH'||order.side!==(Number(position.quantity)>0?'SELL':'BUY'))throw Error('La protección seleccionada ya no corresponde a la posición.');
     if(input.expectedTriggerPrice!==undefined&&decimal(order.triggerPrice)!==decimal(input.expectedTriggerPrice))throw Error('El precio anterior cambió; revisá nuevamente.');
+    if(!group){const contract=(await client.exchangeInfo()).symbols.find(c=>c.symbol===input.symbol);if(!contract)throw Error('Contrato no disponible.');group=buildProtection(position,{tpEnabled:false,slEnabled:false},contract);}
     const previous=group.legs.find(l=>l.kind===input.kind);
     if(previous){await query(group,previous);if(!DONE.has(previous.status))throw Error('La protección anterior sigue activa; no se sustituye su registro.');}
     const leg={kind:input.kind,status:'NEW',params:{clientAlgoId:order.clientAlgoId,symbol:input.symbol,algoType:'CONDITIONAL',side:order.side,positionSide:'BOTH',type,triggerPrice:order.triggerPrice,workingType:order.workingType||'MARK_PRICE',closePosition:'true'}};
     group.legs=group.legs.filter(l=>l.kind!==input.kind).concat(leg);
+    group.settings={...group.settings,[input.kind==='TP'?'tpEnabled':'slEnabled']:true,...(input.kind==='TP'?{tpMode:'PRICE',tpPrice:order.triggerPrice}:{slPercent:String(Math.abs(Number(order.triggerPrice)/Number(position.entryPrice)-1)*100)})};
     group.quantity=position.quantity;group.entryPrice=position.entryPrice;group.positionVersion=position.updateTime;
     group.direction=Number(position.quantity)>0?'LONG':'SHORT';
     save(group);
   }
-  async function monitor() {
+  async function monitor(symbol,shouldYield=()=>false) {
     const warnings = [];
-    for (const group of list().filter(g => !g.closed)) {
+    for (const group of list().filter(g => !g.closed&&(!symbol||g.symbol===symbol))) {
+      if(shouldYield())break;
       try {
         if (group.change && !['CONFIRMED', 'FAILED'].includes(group.change.phase)) await advanceMove(group);
         for (const leg of group.legs) await query(group, leg);
@@ -311,7 +367,7 @@ function createDemoProtection({ client, store }) {
     if(!fresh||['quantity','entryPrice','updateTime'].some(k=>String(fresh[k])!==String(position[k])))throw Object.assign(Error('La posición cambió después de reducir.'),{reviewRequired:true});
     if(group[addition?'lastAdditionId':'lastReductionId']===orderId)return group;
     if(!samePosition(group,previous)||String(group.positionVersion)!==String(previous.updateTime))throw Object.assign(Error('La protección no coincide con la posición anterior.'),{reviewRequired:true});
-    for(const leg of group.legs){await query(group,leg);if(leg.status!=='NEW'&&!(!addition&&leg.userCanceled&&leg.status==='CANCELED'))throw Object.assign(Error('Protección modificada o ejecutada durante reducción.'),{reviewRequired:true});}
+    for(const leg of group.legs){await query(group,leg);if(leg.status!=='NEW'&&leg.status!=='CANCELED')throw Object.assign(Error('Protección modificada o ejecutada durante reducción.'),{reviewRequired:true});}
     group.quantity=position.quantity;group.entryPrice=position.entryPrice;group.positionVersion=position.updateTime;group[addition?'lastAdditionId':'lastReductionId']=orderId;
     group.message=addition?'Aporte confirmado. TP/SL conservan sus precios y cubren la posición ampliada.':'Reducción confirmada. TP/SL conservan sus precios y cubren la posición restante.';save(group);return group;
   }
@@ -337,7 +393,7 @@ function createDemoProtection({ client, store }) {
     }
     group=active(symbol);group.gridRebase.done=true;save(group);return group;
   }
-  return { list, active, install, resume, monitor, move, cancelLeg, rebaseGrid, adoptReduction:input=>adoptResize(input), adoptAddition:input=>adoptResize(input,true),
+  return { list, active, install, resume, monitor, move, cancelLeg, configureLeg, trailingSettings, rebaseGrid, adoptReduction:input=>adoptResize(input), adoptAddition:input=>adoptResize(input,true),
     owns: order => list().some(g => g.legs.some(l => l.params.clientAlgoId === order.clientAlgoId) || g.change?.params.clientAlgoId === order.clientAlgoId) };
 }
 module.exports = { createDemoProtection, buildProtection, validateProtection };

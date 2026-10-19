@@ -8,3 +8,10 @@ test('REAL history shows verified close prices and expands executions, without e
  act(()=>host.querySelector('[aria-label="Ejecuciones de BATUSDT"]').click());expect(host.querySelector('[aria-label="Órdenes de BATUSDT"]')).not.toBeNull();expect(read).toHaveBeenCalledTimes(1);
  }finally{act(()=>root.unmount());}
 });
+
+test('all-pair history displays different symbols together',async()=>{
+ global.IS_REACT_ACT_ENVIRONMENT=true;const host=document.createElement('div'),root=createRoot(host);
+ const row={side:'SHORT',openedAt:1,closedAt:2,entryPrice:100,exitPrice:99,exitQuantity:1,fees:{},distancePercent:1,net:1,fills:[]};
+ const read=jest.fn().mockResolvedValue({symbol:null,cycles:[{...row,id:'btc',symbol:'BTCUSDT'},{...row,id:'eth',symbol:'ETHUSDT'}]});
+ try{await act(async()=>root.render(<RealHistory readHistory={read}/>));expect(read).toHaveBeenCalledWith(undefined);expect(host.textContent).not.toContain('Todos los pares');expect(host.textContent).toContain('BTCUSDT');expect(host.textContent).toContain('ETHUSDT');}finally{act(()=>root.unmount());}
+});

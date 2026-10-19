@@ -1,0 +1,36 @@
+import React,{act} from 'react';
+import {createRoot} from 'react-dom/client';
+import RealActivity from './RealActivity';
+import {ThemeProvider,createTheme,CssBaseline} from '@mui/material';
+const position={id:'ETHUSDT:BOTH',symbol:'ETHUSDT',side:'SHORT',quantity:2,averagePrice:100,currentPrice:100,leverage:10,initialMargin:20,orders:[],grid:[],exchangeIdentity:{quantity:'-2',entryPrice:'100',updateTime:1}};
+let root,host,engine;
+beforeEach(()=>{global.IS_REACT_ACT_ENVIRONMENT=true;host=document.createElement('div');document.body.appendChild(host);root=createRoot(host);engine={mode:'REAL',selectedSymbol:'BTCUSDT',positions:[position],account:{receivedAt:1},queries:{},capabilities:{create:true,edit:true},actions:{configurePosition:jest.fn().mockResolvedValue(undefined),closePosition:jest.fn()},selectPosition:jest.fn()};});
+afterEach(()=>{act(()=>root.unmount());host.remove();});
+const button=text=>[...document.querySelectorAll('button')].find(b=>b.textContent===text);
+const theme=createTheme({palette:{mode:'dark',background:{default:'#0b0f14',paper:'#21272d'},primary:{main:'#57c7b1'},error:{main:'#f6465d'}}});
+const view=()=><ThemeProvider theme={theme}><CssBaseline/><RealActivity engine={engine}/></ThemeProvider>;
+async function open(){await act(async()=>root.render(view()));act(()=>host.querySelector('[aria-label="Configurar ETHUSDT"]').click());}
+test('Configure edits the row position without selecting the chart or submitting an entry',async()=>{
+ await open();expect(engine.selectPosition).not.toHaveBeenCalled();expect(engine.actions.configurePosition).not.toHaveBeenCalled();
+ if(process.env.FS_POSITION_VISUAL){
+  const css=[...document.styleSheets].flatMap(sheet=>[...sheet.cssRules].map(rule=>rule.cssText)).join('\n');
+  require('fs').writeFileSync(process.env.FS_POSITION_VISUAL,'<!doctype html><meta charset="utf-8"><style>'+css+'</style><body>'+document.body.innerHTML.replaceAll('./coin-icons/','./src/public/coin-icons/')+'</body>');
+ }
+ expect(button('Guardar cambios').disabled).toBe(true);
+ act(()=>document.querySelector('[role="dialog"] input[type="checkbox"]').click());
+ await act(async()=>button('Guardar cambios').click());
+ expect(engine.actions.configurePosition).toHaveBeenCalledWith(position,[{kind:'SL',order:undefined,enabled:true,price:'103',percent:'3'}]);
+ expect(engine.actions.closePosition).not.toHaveBeenCalled();expect(document.querySelector('[role="dialog"]')).toBeNull();
+});
+test('a fill while editing prevents saving against the previous size',async()=>{
+ await open();act(()=>document.querySelector('[role="dialog"] input[type="checkbox"]').click());
+ engine={...engine,positions:[{...position,quantity:3,exchangeIdentity:{...position.exchangeIdentity,quantity:'-3'}}]};
+ await act(async()=>root.render(view()));
+ expect(button('Guardar cambios').disabled).toBe(true);expect(document.body.textContent).toContain('órdenes cambiaron');expect(engine.actions.configurePosition).not.toHaveBeenCalled();
+});
+test('an uncertain result stays visible and cannot resend by double-clicking Save',async()=>{
+ engine.actions.configurePosition.mockRejectedValue(Error('Cambio pendiente de confirmar.'));
+ await open();act(()=>document.querySelector('[role="dialog"] input[type="checkbox"]').click());
+ await act(async()=>{button('Guardar cambios').click();button('Guardar cambios').click();});
+ expect(engine.actions.configurePosition).toHaveBeenCalledTimes(1);expect(button('Guardar cambios').disabled).toBe(true);expect(document.body.textContent).toContain('Cambio pendiente de confirmar');
+});

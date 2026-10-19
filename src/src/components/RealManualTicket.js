@@ -16,6 +16,7 @@ export default function RealManualTicket({ engine }) {
   const [entryType,setEntryType]=useDraft('entryType','MARKET'),[limitPrice,setLimitPrice]=useDraft(engine.selectedSymbol+':limitPrice','');
   const [reducePercent,setReducePercent]=useDraft('reducePercent','25');
   const [unit, setUnit] = useDraft('unit','USDT'), [amount, setAmount] = useDraft('amount','5');
+  const [tpEnabled,setTpEnabled]=useDraft('tpEnabled',true),[slEnabled,setSlEnabled]=useDraft('slEnabled',true);
   const [tp, setTp] = useDraft('tp','0.65'), [sl, setSl] = useDraft('sl','3');
   const [trailing, setTrailing] = useDraft('trailing',false), [activation, setActivation] = useDraft('activation','0.65'), [callback, setCallback] = useDraft('callback','0.02');
   const [leverage,setLeverage]=useDraft(engine.selectedSymbol+':leverage',''),[marginType,setMarginType]=useDraft(engine.selectedSymbol+':margin','');
@@ -57,21 +58,21 @@ export default function RealManualTicket({ engine }) {
     if(position&&withGrid&&entryType==='LIMIT')throw Error('Para reentradas Grid elegí Mercado; Límite está disponible con Orden única.');
     if(position){receipt(await engine.actions.adjustPosition({...position,availableForAdjustment:engine.account?.available},side,{unit,amount},{entryType,limitPrice,...(withGrid?{grid:{count:Number(gridCount),stepPercent:gridStep,factor:gridFactor}}:{})}));return;}
     const result = await engine.actions.executeManual({ symbol: engine.selectedSymbol, side, entryType, ...(entryType==='LIMIT'?{limitPrice}:{}), ...(leverage&&marginType?{settings:{leverage:Number(leverage),marginType}}:{}), budget: { unit, amount }, ...(withGrid?{grid:{count:Number(gridCount)-1,stepPercent:gridStep,factor:gridFactor},maxOpenPositions:Number(maxPositions)}:{}),
-      protection: { tpPercent: tp, slPercent: sl, ...(trailing ? { trailing: true, activationPercent: activation, callbackPercent: callback } : {}) } });
+      protection: { tpEnabled,slEnabled,tpPercent: tp, slPercent: sl, ...(trailing ? { trailing: true, activationPercent: activation, callbackPercent: callback } : {}) } });
     receipt(result);
   });
   const ready = engine.capabilities.create && !busy;
   const input = (label,value,setter) => <TextField size="small" label={label} value={value} onChange={change(setter)} disabled={busy} inputProps={{ inputMode:'decimal' }} />;
   const savePreset = () => {
     if(!name.trim()){setMessage('Dale un nombre a la plantilla.');return;}
-    const next=[...presets.filter(p=>p.name!==name.trim()),{name:name.trim(),values:{entryType,limitPrice,withGrid,gridCount,gridStep,gridFactor,maxPositions,unit,amount,tp,sl,trailing,activation,callback,leverage,marginType}}];
+    const next=[...presets.filter(p=>p.name!==name.trim()),{name:name.trim(),values:{entryType,limitPrice,withGrid,gridCount,gridStep,gridFactor,maxPositions,unit,amount,tpEnabled,slEnabled,tp,sl,trailing,activation,callback,leverage,marginType}}];
     try { localStorage.setItem('fs-real-manual-presets-v1',JSON.stringify(next));setPresets(next);setSelected(name.trim());setMessage('Plantilla guardada.'); } catch { setError('No se pudo guardar la plantilla.'); }
   };
   const choosePreset = name => {
     const preset=presets.find(p=>p.name===name);if(!preset)return;
     const v=preset.values;
     setEntryType(v.entryType||'MARKET');setLimitPrice(v.limitPrice||'');
-    if(v.leverage)setLeverage(v.leverage);if(v.marginType)setMarginType(v.marginType);setWithGrid(v.withGrid);setGridCount(v.gridCount);setGridStep(v.gridStep);setGridFactor(v.gridFactor);setMaxPositions(v.maxPositions);setUnit(v.unit);setAmount(v.amount);setTp(v.tp);setSl(v.sl);setTrailing(v.trailing);setActivation(v.activation);setCallback(v.callback);setSelected(name);setName(name);
+    if(v.leverage)setLeverage(v.leverage);if(v.marginType)setMarginType(v.marginType);setWithGrid(v.withGrid);setGridCount(v.gridCount);setGridStep(v.gridStep);setGridFactor(v.gridFactor);setMaxPositions(v.maxPositions);setUnit(v.unit);setAmount(v.amount);setTp(v.tp);setSl(v.sl);setTpEnabled(v.tpEnabled!==false);setSlEnabled(v.slEnabled!==false);setTrailing(v.trailing);setActivation(v.activation);setCallback(v.callback);setSelected(name);setName(name);
   };
   return <TicketFrame symbol={engine.selectedSymbol}>
     <TextField select size="small" label="Plantilla" value={selected} disabled={busy} onChange={e=>choosePreset(e.target.value)}><MenuItem value="">Personalizada</MenuItem>{presets.map(p=><MenuItem key={p.name} value={p.name}>{p.name}</MenuItem>)}</TextField>
@@ -94,10 +95,10 @@ export default function RealManualTicket({ engine }) {
         
       </TicketSection>
       <TicketSection title="TP · Trailing · SL">
-        <TicketGrid><FormControlLabel label="TP fijo" control={<Switch size="small" checked disabled/>}/>{input('TP %',tp,setTp)}</TicketGrid>
+        <TicketGrid><FormControlLabel label="TP fijo" control={<Switch size="small" checked={tpEnabled} disabled={busy} onChange={e=>setTpEnabled(e.target.checked)}/>}/>{input('TP %',tp,setTp)}</TicketGrid>
         <FormControlLabel label="Trailing" control={<Switch size="small" checked={trailing} disabled={busy} onChange={e=>{setTrailing(e.target.checked);}}/>}/>
         {trailing&&<TicketGrid>{input('Activación %',activation,setActivation)}{input('Retroceso %',callback,setCallback)}</TicketGrid>}
-        <TicketGrid><FormControlLabel label="Stop Loss" control={<Switch size="small" checked disabled/>}/>{input('SL %',sl,setSl)}</TicketGrid>
+        <TicketGrid><FormControlLabel label="Stop Loss" control={<Switch size="small" checked={slEnabled} disabled={busy} onChange={e=>setSlEnabled(e.target.checked)}/>}/>{input('SL %',sl,setSl)}</TicketGrid>
       </TicketSection>
     </>}
     <Typography variant="caption" title="Incluye margen y comisiones estimadas">Disponible {displayMoney(engine.account?.available)} USDT</Typography>

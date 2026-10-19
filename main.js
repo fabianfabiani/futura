@@ -12,8 +12,13 @@ const { createUserStream } = require('./futures-user-stream');
 const { createPriceFeed } = require('./futures-price-feed');
 const WebSocket = require('ws');
 const Store = require('electron-store');
+const hasInstance = app.requestSingleInstanceLock();
+if (!hasInstance) app.quit();
 const runtime = resolveEnvironment({ ...process.env, FUTURASIGNALS_ENVIRONMENT: process.env.FUTURASIGNALS_ENVIRONMENT || (app.isPackaged ? 'REAL' : 'DEMO') });
-const orderStore = new Store({ name: runtime.journalName });
+const orderStore = hasInstance ? require('./operational-store').createOperationalStore({
+ journal: new Store({ name: runtime.journalName }),
+ history: new Store({ name: runtime.journalName + '-closed-history' })
+}) : {get:(_key,fallback)=>fallback,set:()=>{}};
 const path = require('path');
 const { createCredentialVault, createCredentialGate } = require('./credential-vault');
 const vault = createCredentialVault({ safeStorage, store: orderStore, environment: runtime.environment });
@@ -25,8 +30,6 @@ function credentials() {
 
 // REAL always loads bundled local assets, never an unauthenticated dev server.
 const isDev = !app.isPackaged && runtime.environment !== 'REAL' && process.env.FUTURASIGNALS_UI_MODE !== 'BUILT';
-const hasInstance = app.requestSingleInstanceLock();
-if (!hasInstance) app.quit();
 const demo = createFuturesClient({ environment: runtime.environment, credentials: () => {
  const { apiKey, secret } = credentials();
  if (apiKey && secret) {
@@ -51,17 +54,17 @@ const trailing = createTrailing({ now: () => demo.serverNow(), store: {
 } });
 const dca = createDcaState({ store: { get: () => orderStore.get('dcaPlans', []), set: value => orderStore.set('dcaPlans', value) } });
 let mainWindow;
-const orders = createDemoOrders({ onOrderPlan: data=>{const win=mainWindow;if(win&&!win.isDestroyed()&&win.webContents.getURL?.().split('#')[0]===allowedURL)win.webContents.send('binance-demo:orderPlan',data);}, client: demo, protection, trailing, dca, credentialRevision:()=>orderStore.get('credentialRevision',0), gridStore: { get: () => orderStore.get('gridExecutions', []), set: value => { orderStore.set('gridExecutions', value); const win=mainWindow; if(win&&!win.isDestroyed()&&win.webContents.getURL?.().split('#')[0]===allowedURL)win.webContents.send('binance-demo:gridChanged',value); } }, journal: {
+const orders = createDemoOrders({ externalEditStore:{get:()=>orderStore.get('externalOrderEdits',[]),set:r=>orderStore.set('externalOrderEdits',r)}, onOrderPlan: data=>{const win=mainWindow;if(win&&!win.isDestroyed()&&win.webContents.getURL?.().split('#')[0]===allowedURL)win.webContents.send('binance-demo:orderPlan',data);}, client: demo, protection, trailing, dca, credentialRevision:()=>orderStore.get('credentialRevision',0), gridStore: { get: () => orderStore.get('gridExecutions', []), set: value => { orderStore.set('gridExecutions', value); const win=mainWindow; if(win&&!win.isDestroyed()&&win.webContents.getURL?.().split('#')[0]===allowedURL)win.webContents.send('binance-demo:gridChanged',value); } }, journal: {
  get: () => orderStore.get('pending', null), set: value => orderStore.set('pending', value),
  history: () => orderStore.get('history', []),
  record: record => orderStore.set('history', [record, ...orderStore.get('history', []).filter(item => item.id !== record.id && (item.workingLimit||item.reconciliationPending)), ...orderStore.get('history', []).filter(item => item.id !== record.id&&!item.workingLimit&&!item.reconciliationPending).slice(0,200)])
 } });
-const historyCache=require('./real-history').createHistoryCache({read:input=>require('./real-history').readClosedHistory(demo,orderStore.get('history',[]),input,orders.gridState()),scope:()=>String(orderStore.get('credentialRevision',0))+':'+orderStore.get('keyFingerprint','unlinked'),store:{get:()=>orderStore.get('closedHistoryCache',{}),set:value=>orderStore.set('closedHistoryCache',value)}});
-const automatic = createAutomaticTrading({client:demo,orders,credentialRevision:()=>orderStore.get('credentialRevision',0),store:{get:()=>orderStore.get('automaticHistory',[]),set:value=>orderStore.set('automaticHistory',value)}});
+const historyCache=require('./real-history').createHistoryCache({canRead:()=>!orders.isPriorityBusy(),read:input=>require('./real-history').readClosedHistory(demo,orderStore.get('history',[]),input,orders.gridState()),scope:()=>String(orderStore.get('credentialRevision',0))+':'+orderStore.get('keyFingerprint','unlinked'),store:{get:()=>orderStore.get('closedHistoryCache',{}),set:value=>orderStore.set('closedHistoryCache',value)}});
+const automatic = createAutomaticTrading({onStop:event=>orderStore.set('automaticSessionEvents',[event,...orderStore.get('automaticSessionEvents',[]).filter(r=>Date.now()-r.at<10*86400000)].slice(0,100)),client:demo,orders,credentialRevision:()=>orderStore.get('credentialRevision',0),store:{get:()=>orderStore.get('automaticHistory',[]),set:value=>orderStore.set('automaticHistory',value)}});
 let accountSymbols=[];
 let historyTimer,historyRunning=false,lastIncomeCheck=0,lastHistoryPoll=0;
 async function refreshHistory(){
- if(historyRunning)return;historyRunning=true;
+ if(historyRunning||orders.isPriorityBusy())return;historyRunning=true;
  try{
   const symbols=new Set([...accountSymbols,...orderStore.get('history',[]).map(r=>r.symbol)]);
   if(Date.now()-lastIncomeCheck>60000){
@@ -89,8 +92,12 @@ function runGridMonitor() {
 const priceFeed = createPriceFeed({ environment: runtime.environment, now:()=>demo.serverNow(), WebSocketImpl: WebSocket, onPrice: tick => { credentialGate.run(() => orders.priceTick(tick)).then(hit=>{if(hit)void runGridMonitor();}).catch(() => {}); const win=mainWindow; if(win&&!win.isDestroyed()&&win.webContents.getURL?.().split('#')[0]===allowedURL)win.webContents.send('binance-demo:markPrice',{...tick,environment:runtime.environment}); } });
 let eventMonitorTimer;
 const userStream=createUserStream({environment:runtime.environment,now:()=>demo.serverNow(),client:{userStream:method=>credentialGate.run(()=>demo.userStream(method))},WebSocketImpl:WebSocket,revision:()=>orderStore.get('credentialRevision',0),onChange:state=>{
- historyCache.invalidate(state.symbols);scheduleHistory();
- if(state.lastEventAt){clearTimeout(eventMonitorTimer);eventMonitorTimer=setTimeout(()=>{void monitorDemo().then(()=>runGridMonitor()).catch(()=>{});},500);}
+ demo.acceptUserEvent(state);
+ // A pending order or heartbeat is not a new closed trade.
+ if(state.delta?.positions?.length||Number(state.delta?.order?.filled)>0||state.state==='LIVE'&&!state.eventType){historyCache.invalidate(state.symbols);scheduleHistory();}
+ if(state.eventType||state.state==='LIVE'){
+  if(!eventMonitorTimer)eventMonitorTimer=setTimeout(()=>{eventMonitorTimer=null;void monitorDemo().catch(()=>{});},200);
+ }
  const win=mainWindow;
  if(win&&!win.isDestroyed()&&win.webContents.getURL?.().split('#')[0]===allowedURL)win.webContents.send('binance-demo:accountChanged',state);
 }});
@@ -109,7 +116,7 @@ for (const [channel, handler] of [['credentialStatus', () => vault.status()], ['
   const pending = await verification.openOrders();
   return { positions: account.positions, orders: pending.orders };
  }));
-}], ['cancelChartOrder',input=>orders.cancelChartOrder(input)], ['closedHistory',input=>historyCache.get(input)], ['executeManual',input=>orders.executeManual(input)], ['symbolSettings',input=>orders.symbolSettings(input)], ['userStreamState',()=>userStream.status()], ['previewStrategy',input=>orders.previewStrategy(input)], ['submitStrategy',input=>orders.submitStrategy(input)], ['automaticArm',input=>automatic.arm(input)], ['automaticStop',()=>automatic.stop()], ['automaticState',()=>automatic.state()], ['automaticPulse',input=>automatic.pulse(input)], ['automaticSignal',input=>automatic.signal(input)], ['gridState', () => orders.gridState()], ['previewGrid', input => orders.previewGrid(input)], ['activateGrid', input => orders.activateGrid(input)], ['controlGrid', input => orders.controlGrid(input)], ['executions', input => demo.executions(input)], ['openOrders', async () => {
+}], ['cancelChartOrder',input=>orders.cancelChartOrder(input)], ['closedHistory',input=>{if(input?.symbol)return historyCache.get(input);scheduleHistory();return historyCache.getAll({symbols:[...accountSymbols,...orderStore.get('history',[]).map(r=>r.symbol)],force:input?.force===true,environment:runtime.environment});}], ['executeManual',input=>orders.executeManual(input)], ['symbolSettings',input=>orders.symbolSettings(input)], ['userStreamState',()=>userStream.status()], ['previewStrategy',input=>orders.previewStrategy(input)], ['submitStrategy',input=>orders.submitStrategy(input)], ['automaticUpdate',input=>automatic.update(input)], ['automaticArm',input=>automatic.arm(input)], ['automaticStop',()=>automatic.stop()], ['automaticState',()=>automatic.state()], ['automaticPulse',input=>automatic.pulse(input)], ['automaticSignal',input=>automatic.signal(input)], ['gridState', () => orders.gridState()], ['previewGrid', input => orders.previewGrid(input)], ['activateGrid', input => orders.activateGrid(input)], ['controlGrid', input => orders.controlGrid(input)], ['executions', input => demo.executions(input)], ['openOrders', async () => {
  const result = await demo.openOrders();
  if(!chartContracts||Date.now()-chartContracts.at>3600000)chartContracts={at:Date.now(),data:await demo.exchangeInfo()};
  const contracts=chartContracts.data;
@@ -117,7 +124,8 @@ for (const [channel, handler] of [['credentialStatus', () => vault.status()], ['
   const group = protection.active(order.symbol);
   const kind=order.type==='TAKE_PROFIT_MARKET'?'TP':order.type==='STOP_MARKET'?'SL':null;
   const gridOwned=orders.gridState().some(g=>!['CANCELED','FINISHED'].includes(g.status)&&g.levels.some(l=>l.clientOrderId===order.clientOrderId));
-  const editableProtection = !gridOwned&&order.type==='LIMIT'&&order.positionSide==='BOTH'&&['NEW','PARTIALLY_FILLED'].includes(order.status)?'LIMIT':group && order.status === 'NEW' && order.closePosition && order.positionSide==='BOTH' && kind && (!group.change || ['CONFIRMED','FAILED'].includes(group.change.phase)) ? kind : null;
+  const owned=group?.legs.some(l=>l.params?.clientAlgoId===order.clientAlgoId);
+  const editableProtection = !gridOwned&&order.type==='LIMIT'&&order.positionSide==='BOTH'&&['NEW','PARTIALLY_FILLED'].includes(order.status)?'LIMIT':order.status === 'NEW' && order.closePosition && order.positionSide==='BOTH' && kind && owned && (!group?.change || ['CONFIRMED','FAILED'].includes(group.change.phase)) ? kind : !owned&&order.status==='NEW'&&order.positionSide==='BOTH'&&['STOP','TAKE_PROFIT','STOP_MARKET','TAKE_PROFIT_MARKET'].includes(order.type)?'ALGO':null;
   return { ...order, editableProtection, priceTick: editableProtection ? (group?.tickSize || contracts.symbols.find(c=>c.symbol===order.symbol)?.filters.find(f=>f.filterType==='PRICE_FILTER')?.tickSize) : null };
  }) };
 }], ['saveDca', input => orders.saveDca(input)], ['cancelDca', input => orders.cancelDca(input)], ['previewDca', input => orders.previewDca(input)], ['moveProtection', input => orders.moveProtection(input)], ['stopTrailing', input => orders.stopTrailing(input)], ['config', () => ({ environment: runtime.environment })], ['diagnose', input => orders.diagnose(input)], ['preview', async input => ({ ...await orders.preview(input), credentialRevision: orderStore.get('credentialRevision', 0) })], ['submit', input => {
@@ -208,7 +216,7 @@ app.whenReady().then(() => {
     if(Date.now()-lastHistoryPoll>60000){lastHistoryPoll=Date.now();void refreshHistory().catch(()=>{});}
     priceFeed.setSymbols([...accountSymbols,...orders.trailingSymbols()]);
     await credentialGate.run(() => orders.runTrailing());
-    if(Date.now()-lastGridPoll>=5000){lastGridPoll=Date.now();await runGridMonitor();}
+    if(Date.now()-lastGridPoll>=5000){lastGridPoll=Date.now();void runGridMonitor();}
    }
   } catch { /* Persistent order/trailing state is available in the UI. */ }
   if (!quitting) priceTimer = setTimeout(prices, 1000);

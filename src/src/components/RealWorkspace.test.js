@@ -12,10 +12,26 @@ let root, host;
 beforeEach(() => { global.IS_REACT_ACT_ENVIRONMENT = true; jest.useFakeTimers(); host = document.createElement('div'); root = createRoot(host); });
 afterEach(() => { act(() => root.unmount()); delete window.binanceDemo; jest.useRealTimers(); });
 const snapshot = { environment: 'REAL', receivedAt: Date.now(), assets: [{ asset: 'USDT', walletBalance: '123', availableBalance: '100', unrealizedProfit: '-2' }], positions: [{ symbol: 'ETHUSDT', positionSide: 'BOTH', quantity: '-2', entryPrice: '2000', markPrice: '2001', unrealizedProfit: '-2' }] };
+
+test('moving the main divider grows the chart and keeps its height across remount',async()=>{
+ localStorage.clear();
+ window.binanceDemo={config:jest.fn().mockResolvedValue({ok:true,data:{environment:'REAL'}}),snapshot:jest.fn().mockResolvedValue({ok:true,data:snapshot}),openOrders:jest.fn().mockResolvedValue({ok:true,data:{orders:[]}})};
+ await act(async()=>root.render(<RealAccountProvider><RealWorkspace/></RealAccountProvider>));
+ const height=mockChartProps.height;
+ act(()=>host.querySelector('[aria-label="Espacio entre herramientas y posiciones"]').dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true})));
+ expect(mockChartProps.height).toBe(height+20);
+ act(()=>root.render(null));await act(async()=>root.render(<RealAccountProvider><RealWorkspace/></RealAccountProvider>));
+ expect(mockChartProps.height).toBe(height+20);localStorage.clear();
+});
 test('REAL consulta Binance, selecciona posición y conserva datos como antiguos ante desconexión', async () => {
   window.binanceDemo = { openOrders: jest.fn().mockResolvedValue({ ok: true, data: { orders: [{ id: 'order:1', symbol: 'ETHUSDT', side: 'BUY', positionSide: 'BOTH', type: 'LIMIT', status: 'NEW', price: '1900', quantity: '1', filled: '0' }] } }), config: jest.fn().mockResolvedValue({ ok: true, data: { environment: 'REAL' } }), snapshot: jest.fn().mockResolvedValue({ ok: true, data: snapshot }), submit: jest.fn() };
   await act(async () => root.render(<RealAccountProvider><RealWorkspace /></RealAccountProvider>));
-  expect(host.textContent).toContain('123,00 USDT');
+  expect(host.textContent).toContain('Saldo: 123,00 USDT');
+  expect(host.textContent).toContain('Disponible: 100,00 USDT');
+  expect(host.textContent).toContain('Margen ocupado:');
+  expect(host.textContent).not.toContain('Patrimonio:');
+  expect(host.textContent).not.toContain('Reserva DCA:');
+  expect(host.textContent).not.toContain('Resultado cerrado:');
   expect(host.textContent).toContain('Posiciones (1)');
   act(() => [...host.querySelectorAll('button')].find(b => b.textContent === 'ETHUSDT').click());
   expect(host.querySelector('[data-testid="chart"]').textContent).toBe('ETHUSDT 2000 operable');
@@ -25,8 +41,13 @@ test('REAL consulta Binance, selecciona posición y conserva datos como antiguos
   window.binanceDemo.snapshot.mockResolvedValue({ ok: false, error: 'Sin conexión' });
   await act(async () => { jest.advanceTimersByTime(10000); });
   expect(host.querySelector('[title*="Datos anteriores"]')).not.toBeNull();
-  expect(host.textContent).toContain('Saldo sin actualizar:');
-  expect(host.textContent).toContain('123,00 USDT');
+  expect(host.textContent).not.toContain('Saldo sin actualizar:');
+  expect(host.textContent).toContain('Saldo: 123,00 USDT');
+  expect(host.textContent).toContain('Disponible: 100,00 USDT');
+  expect(host.textContent).toContain('Margen ocupado:');
+  expect(host.textContent).not.toContain('Patrimonio:');
+  expect(host.textContent).not.toContain('Reserva DCA:');
+  expect(host.textContent).not.toContain('Resultado cerrado:');
   expect(window.binanceDemo.submit).not.toHaveBeenCalled();
 });
 test('REAL nunca muestra saldos recibidos de SIM o DEMO', async () => {
@@ -77,4 +98,22 @@ test('active grid permits TP move and routes local reentry drag to its own engin
  await act(async()=>root.render(<RealAccountProvider><RealWorkspace/></RealAccountProvider>));
  await act(async()=>mockChartProps.onEditOrder('ETHUSDT:BOTH','TP','algo:1',1890));expect(window.binanceDemo.moveProtection).toHaveBeenCalledTimes(1);
  await act(async()=>mockChartProps.onEditOrder('ETHUSDT:BOTH','GRID','g-level',2060));expect(window.binanceDemo.controlGrid).toHaveBeenCalledWith({id:'g1',action:'MOVE_LEVEL',clientOrderId:'g-level',price:'2060'});
+});
+
+
+test('external conditional order drag and cancellation keep the exact order identity',async()=>{
+ const order={id:'algo:external',symbol:'ETHUSDT',side:'BUY',positionSide:'BOTH',type:'STOP_MARKET',status:'NEW',triggerPrice:'2100',quantity:'0.5',clientAlgoId:'external-stop',editableProtection:'ALGO',priceTick:'.01'};
+ window.binanceDemo={config:jest.fn().mockResolvedValue({ok:true,data:{environment:'REAL'}}),snapshot:jest.fn().mockResolvedValue({ok:true,data:snapshot}),openOrders:jest.fn().mockResolvedValue({ok:true,data:{orders:[order]}}),moveProtection:jest.fn().mockResolvedValue({ok:true,data:{change:{phase:'CONFIRMED'}}}),cancelChartOrder:jest.fn().mockResolvedValue({ok:true,data:{change:{phase:'CONFIRMED'}}})};
+ await act(async()=>root.render(<RealAccountProvider><RealWorkspace/></RealAccountProvider>));
+ await act(async()=>mockChartProps.onEditOrder('ETHUSDT:BOTH','ALGO',order.id,2110));
+ expect(window.binanceDemo.moveProtection).toHaveBeenCalledWith({symbol:'ETHUSDT',kind:'ALGO',clientAlgoId:'external-stop',price:'2110',expectedTriggerPrice:'2100'});
+ await act(async()=>mockChartProps.onEditOrder('ETHUSDT:BOTH','ALGO',order.id,null));
+ expect(window.binanceDemo.cancelChartOrder).toHaveBeenCalledWith({symbol:'ETHUSDT',kind:'ALGO',clientAlgoId:'external-stop',expectedTriggerPrice:'2100'});
+});
+test('red position cross closes that entire position once without selecting another symbol',async()=>{
+ window.binanceDemo={config:jest.fn().mockResolvedValue({ok:true,data:{environment:'REAL'}}),snapshot:jest.fn().mockResolvedValue({ok:true,data:snapshot}),openOrders:jest.fn().mockResolvedValue({ok:true,data:{orders:[]}}),submit:jest.fn().mockResolvedValue({ok:true,data:{}})};
+ await act(async()=>root.render(<RealAccountProvider><RealWorkspace/></RealAccountProvider>));
+ const chartBefore=mockChartProps.symbol;
+ await act(async()=>{const button=host.querySelector('[aria-label="Cerrar completamente ETHUSDT"]');button.click();button.click();});
+ expect(window.binanceDemo.submit).toHaveBeenCalledTimes(1);expect(window.binanceDemo.submit).toHaveBeenCalledWith(expect.objectContaining({symbol:'ETHUSDT',action:'CLOSE',expectedPosition:expect.objectContaining({quantity:'-2'})}));expect(mockChartProps.symbol).toBe(chartBefore);
 });

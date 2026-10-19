@@ -1,4 +1,5 @@
 const {resolveEnvironment}=require('./futures-environment');
+const {normalizeAccountEvent}=require('./futures-account-events');
 const EVENTS=new Set(['ACCOUNT_UPDATE','ORDER_TRADE_UPDATE','ALGO_UPDATE','ACCOUNT_CONFIG_UPDATE','MARGIN_CALL','CONDITIONAL_ORDER_TRIGGER_REJECT']);
 function createUserStream({environment,client,WebSocketImpl,revision=()=>0,onChange=()=>{},now=Date.now}){
  resolveEnvironment({FUTURASIGNALS_ENVIRONMENT:environment});
@@ -31,7 +32,8 @@ function createUserStream({environment,client,WebSocketImpl,revision=()=>0,onCha
      try{const parsed=JSON.parse(String(raw)),data=parsed.data||parsed;
       if(data.e==='listenKeyExpired'){retry(1000);return;}
       if(!EVENTS.has(data.e)||!Number.isSafeInteger(data.E)||data.E>now()+60000)return;
-      lastEventAt=now();emit({symbols:[...new Set([data.o?.s,data.s,...(data.a?.P||[]).map(p=>p.s)].filter(Boolean))],eventType:data.e});
+      lastEventAt=now();const delta=normalizeAccountEvent(data);
+      emit({symbols:[...new Set([data.o?.s,data.s,data.ac?.s,...(data.a?.P||[]).map(p=>p.s)].filter(s=>typeof s==='string'&&/^[\p{L}\p{N}]{1,40}USDT$/u.test(s)))],eventType:data.e,...(delta?{delta}:{})});
      }catch{/* Malformed messages never alter balances or orders. */}
     });
     ws.on('error',()=>{if(current())retry();});

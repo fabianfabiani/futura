@@ -56,3 +56,10 @@ test('REAL exposes actual trailing status and active stop without mixing SIM',()
  const engine=realAdapter({account:{environment:'REAL',assets:[],positions:[{symbol:'BTCUSDT',positionSide:'BOTH',quantity:'1',entryPrice:'100',markPrice:'102'}],trailing:[{symbol:'BTCUSDT',status:'ACTIVE',stopPrice:'101.5',callbackPercent:'0.5'}]}});
  expect(engine.positions[0].trailingState.status).toBe('ACTIVE');expect(engine.positions[0].trailingStopPrice).toBe(101.5);expect(engine.positions[0].trailingActive).toBe(true);
 });
+
+test('SHORT trailing keeps the purple chart level while triggered and closing',()=>{
+ for(const status of ['ACTIVE','TRIGGERED','CLOSING']){
+  const engine=realAdapter({account:{environment:'REAL',assets:[],positions:[{symbol:'BTCUSDT',quantity:'-1',entryPrice:'100',positionSide:'BOTH'}],trailing:[{symbol:'BTCUSDT',status,stopPrice:'99.0198'}]}});
+  expect(engine.positions[0]).toMatchObject({side:'SHORT',trailingActive:true,trailingStopPrice:99.0198});
+ }
+});

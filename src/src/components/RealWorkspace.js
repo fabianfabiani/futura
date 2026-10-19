@@ -59,7 +59,8 @@ export default function RealWorkspace() {
           const grid=engine.grids.find(g=>g.symbol===position.symbol&&g.levels.some(l=>l.clientOrderId===orderId));
           if(!grid)throw Error('Reentrada no disponible.');
           await commands.cancelChartOrder({symbol:position.symbol,kind,gridId:grid.id,clientOrderId:orderId});
-        }else if(order?.editableProtection==='LIMIT')await commands.cancelChartOrder({symbol:order.symbol,kind:'LIMIT',orderId:order.id,expectedPrice:order.price});
+        }else if(order?.editableProtection==='ALGO')await commands.cancelChartOrder({symbol:order.symbol,kind:'ALGO',clientAlgoId:order.clientAlgoId,expectedTriggerPrice:order.triggerPrice});
+        else if(order?.editableProtection==='LIMIT')await commands.cancelChartOrder({symbol:order.symbol,kind:'LIMIT',orderId:order.id,expectedPrice:order.price});
         else if(order)await commands.cancelChartOrder({symbol:position.symbol,kind,clientAlgoId:order.clientAlgoId,expectedPosition:{...position.exchangeIdentity}});
         return true;
       }catch(e){setEditError(e.message);return false;}

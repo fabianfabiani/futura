@@ -1,4 +1,5 @@
 import RealAutomaticButton from './RealAutomaticButton';
+import ScanButton from './ScanButton';
 import {useAutomaticTrading} from '../context/AutomaticTradingContext';
 import React from 'react';
 import { NavLink } from 'react-router-dom';
@@ -14,13 +15,12 @@ export default function Navigation() {
     <Toolbar variant="dense" sx={{ flexWrap: 'wrap', gap: 1, py: .5 }}>
       <Typography sx={{ mr: 1, color: 'primary.main', fontWeight: 800 }}>FuturaSignals</Typography>
       <Box component="nav" aria-label="Secciones" sx={{ display: 'flex', gap: .5, flexGrow: 1, flexWrap: 'wrap' }}>
-        {[['/', 'Operar'], ['/alerts', 'Alertas'], ['/alert-settings', 'Config. alertas'], ['/operation-settings', 'Config. operaciones'], ['/help', 'Ayuda']].map(([path, label]) =>
+        {[['/', 'Operar'], ['/alerts', 'Alertas'], ['/statistics', 'Estadísticas'], ['/missed-alerts', 'Alertas no ejecutadas'], ['/alert-settings', 'Config. alertas'], ['/operation-settings', 'Config. operaciones'], ['/help', 'Ayuda']].map(([path, label]) =>
           <Button key={path} color="inherit" component={NavLink} end to={path} sx={theme => ({ textTransform: 'none', fontSize: 13,
             '&.active': { bgcolor: alpha(theme.palette.primary.main, .16), color: 'primary.main', boxShadow: `inset 0 -2px ${theme.palette.primary.main}` }
           })}>{label}</Button>)}
       </Box>
-      <Button size="small" variant={scanning ? 'contained' : 'outlined'} color="success" aria-pressed={scanning}
-        disabled={!scanning && status !== 'connected'} title={scanning ? 'Detener escaneo' : 'Iniciar escaneo'} onClick={scanning ? ()=>{if(settings.mode==='REAL')automatic.stop();stop();} : start}>{scanning ? 'Escaneando' : 'Escanear'}</Button>
+      <ScanButton scanning={scanning} disabled={!scanning && status !== 'connected'} onClick={scanning ? ()=>{if(settings.mode==='REAL')automatic.stop();stop();} : start}/>
       {settings.mode==='REAL'?<RealAutomaticButton/>:<Box title={!settings.slEnabled?'Activá Stop Loss en Config. operaciones':'Abrir nuevas operaciones por alertas'}>
         <Button size="small" variant={settings.autoByAlerts?'contained':'outlined'} aria-pressed={settings.autoByAlerts} disabled={!settings.autoByAlerts&&!settings.slEnabled}
           onClick={()=>setSettings({...settings,autoByAlerts:!settings.autoByAlerts})}>Automático</Button>

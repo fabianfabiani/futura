@@ -15,7 +15,7 @@ test('each position occupies one row with its result bar and selection independe
     act(() => root.render(<ActivityPanel />));
     const rows = host.querySelectorAll('tbody tr');
     expect(rows).toHaveLength(1);
-    expect(rows[0].querySelectorAll('td')).toHaveLength(10);
+    expect(rows[0].querySelectorAll('td')).toHaveLength(12);
     expect(rows[0].textContent).toContain('-1,00 USDT');
     act(() => rows[0].click()); expect(mockSelect).toHaveBeenCalledWith('BTCUSDT');
     expect(host.querySelector('table[aria-label="Órdenes de BTCUSDT"]')).toBeNull();
@@ -24,7 +24,7 @@ test('each position occupies one row with its result bar and selection independe
     expect(mockSelect).not.toHaveBeenCalled();
     expect(host.querySelector('table[aria-label="Órdenes de BTCUSDT"]')).not.toBeNull();
     mockSelect.mockClear();
-    act(() => [...rows[0].querySelectorAll('button')].find(b => b.textContent === 'Cerrar').click());
+    act(() => rows[0].querySelector('[aria-label="Cerrar completamente BTCUSDT"]').click());
     expect(mockClose).toHaveBeenCalledWith('a'); expect(mockSelect).not.toHaveBeenCalled();
     act(() => [...host.querySelectorAll('[role="tab"]')].find(el => el.textContent === 'Historial').click());
     act(() => host.querySelector('[aria-label="Órdenes de ETHUSDT"]').click());

@@ -20,56 +20,73 @@ function validateAutomaticConfig(input={},requireProfiles=true){
  if(c.grid){
   const {count,stepPercent,factor}=c.grid;
   if(!Number.isInteger(count)||count<1||count>20||!/^\d+(\.\d{1,18})?$/.test(String(stepPercent))||!/^\d+(\.\d{1,18})?$/.test(String(factor))||Number(stepPercent)<=0||Number(factor)<1||Number(factor)>10)throw Error('Grid automático inválido (hasta 20 reentradas, factor 1 a 10).');
-  if(Number(stepPercent)*count>=Number(c.protection.slPercent))throw Error('Las reentradas deben quedar antes del SL; reducí órdenes/separación o revisá SL.');
+  if(c.protection.slEnabled!==false&&Number(stepPercent)*count>=Number(c.protection.slPercent))throw Error('Las reentradas deben quedar antes del SL; reducí órdenes/separación o revisá SL.');
  }
  return c;
 }
-function createAutomaticTrading({client,orders,store,credentialRevision=()=>0,now=Date.now}){
- let session=null,busy=false,generation=0;const seen=new Map();
- const records=()=>structuredClone(store.get());
- const save=r=>store.set([structuredClone(r),...records().filter(x=>x.id!==r.id)].slice(0,500));
+function createAutomaticTrading({client,orders,store,credentialRevision=()=>0,now=Date.now,onStop=()=>{}}){
+ const leaseMs=30000;let stoppedReason='Automático REAL detenido.';
+ let session=null,busy=false,generation=0;const seen=new Map();let activeTask=null;const waitingSymbols=new Set();
+ const records=()=>{const all=store.get(),kept=all.filter(r=>r.status==='PROCESSING'||now()-r.at<=10*24*60*60*1000);if(kept.length!==all.length)store.set(kept);return structuredClone(kept);};
+ const save=r=>store.set([structuredClone(r),...records().filter(x=>x.id!==r.id)]);
  for(const r of records().filter(x=>x.status==='PROCESSING'))save({...r,status:'REVIEW',message:'Reinicio durante operación: verificá la última orden y sus protecciones. No se repite la alerta.'});
- function stop(message='Automático REAL detenido. Posiciones y grids existentes siguen gestionándose.') {generation++;session=null;return state(message);}
+ const reportStop=message=>{try{onStop({at:now(),message});}catch{/* Diagnostic failure must never keep trading enabled. */}};
+ function stop(message='Automático REAL detenido. Posiciones y grids existentes siguen gestionándose.') {const wasEnabled=!!session;generation++;session=null;stoppedReason=message;if(wasEnabled)reportStop(message);return state(message);}
  function state(message){
-  if(session&&(now()>session.leaseUntil||now()<session.armedAt||session.revision!==credentialRevision()))session=null;
-  return {enabled:!!session,armedAt:session?.armedAt,token:session?.token,config:session?.config,records:records(),...(message?{message}:{})};
+  if(session&&(now()>session.leaseUntil||now()<session.armedAt||session.revision!==credentialRevision())){
+   stoppedReason=session.revision!==credentialRevision()?'Automático detenido: cambió la cuenta.':now()<session.armedAt?'Automático detenido: cambió el reloj.':'Automático detenido: la interfaz no respondió durante 30 segundos.';
+   session=null;reportStop(stoppedReason);
+  }
+  return {enabled:!!session,armedAt:session?.armedAt,token:session?.token,config:session?.config,records:records().slice(0,500),message:message||(!session?stoppedReason:undefined)};
  }
- function guard(token){state();if(!session||session.token!==token)throw Error('Automático REAL detenido o sin conexión con la interfaz.');}
+ function guard(token){state();if(!session||session.token!==token)throw Error(!session?stoppedReason:'La sesión automática cambió.');}
  async function arm(input){
   if(busy)throw Error('Esperá que termine la operación automática en curso.');
   session=null;const epoch=++generation;
   const config=validateAutomaticConfig(input);
   if(client.environment!=='REAL')throw Error('El motor no es REAL.');
-  const account=await client.snapshot();
+  let account=await client.snapshot();
+  if(orders.reconcileFlat)account=await orders.reconcileFlat(account);
   if(!Array.isArray(account.positions)||!account.assets?.some(a=>a.asset==='USDT'))throw Error('No se pudo verificar la cuenta Futures.');
   if((await client.signed('/fapi/v1/positionSide/dual')).dualSidePosition!==false||(await client.signed('/fapi/v1/multiAssetsMargin')).multiAssetsMargin!==false)throw Error('Automático requiere One-way y Single-Asset.');
   orders.checkAutomaticReady?.(account);
   if(epoch!==generation)throw Error('La activación fue cancelada.');
-  session={token:randomUUID(),config,armedAt:now(),leaseUntil:now()+10000,revision:credentialRevision()};
+  session={token:randomUUID(),config,armedAt:now(),leaseUntil:now()+leaseMs,revision:credentialRevision()};
   return state();
  }
- function pulse({token}={}){guard(token);session.leaseUntil=now()+10000;return state();}
+ function pulse({token}={}){guard(token);session.leaseUntil=now()+leaseMs;return state();}
+ function update({token,config}={}){
+  guard(token);const next=validateAutomaticConfig(config);
+  session={...session,config:next};return state();
+ }
  async function signal(input={}){
   guard(input.token);const frozen=session;
   const a=input.alert,p=frozen.config.profiles.find(p=>p.id===a?.profileId);
-  if(!a||typeof a.id!=='string'||a.id.length>220||!/^[\p{L}\p{N}]{1,40}USDT$/u.test(a.symbol)||!Number.isSafeInteger(a.timestamp)||a.timestamp<frozen.armedAt||now()-a.timestamp>15000||a.timestamp>now()+1000||!p)throw Error('Alerta antigua o de un perfil no habilitado.');
+  if(!a||typeof a.id!=='string'||a.id.length>220||!/^[\p{L}\p{N}]{1,40}USDT$/u.test(a.symbol)||!Number.isSafeInteger(a.timestamp)||a.timestamp<frozen.armedAt||a.timestamp>now()+1000||!p)throw Error('Alerta antigua o de un perfil no habilitado.');
   const change=Number(a.change),price=Number(a.price),volume=Number(a.volume24h);
   if(![change,price,volume].every(Number.isFinite)||price<=0||volume<0||Math.abs(change)<p.threshold||price<p.minPrice||volume<p.minVolume||p.direction==='UP'&&change<0||p.direction==='DOWN'&&change>0||p.whitelist.length&&!p.whitelist.includes(a.symbol)||a.type!==(change>0?'SHORT':'LONG'))throw Error('La alerta no cumple el perfil activado.');
   for(const [id,at] of seen)if(now()-at>60000)seen.delete(id);
   if(seen.has(a.id))return {status:'DUPLICATE',message:'Alerta ya procesada.'};
   seen.set(a.id,now());
-  const record={id:a.id,symbol:a.symbol,profileId:p.id,profileName:p.name,direction:a.type,at:now(),status:'PROCESSING'};
-  if(busy){save({...record,status:'SKIPPED',message:'Hay otra entrada en curso; no se encola una señal que puede vencer.'});return records()[0];}
-  busy=true;save(record);
+  const record={id:a.id,symbol:a.symbol,profileId:p.id,profileName:p.name,direction:a.type,at:now(),alertAt:a.timestamp,status:'PROCESSING',timings:{}};
+  if(now()-a.timestamp>15000){save({...record,status:'SKIPPED',message:'La alerta venció esperando al motor (más de 15 segundos); no se envió una orden.'});return records()[0];}
+  if(waitingSymbols.has(a.symbol)){const skipped={...record,status:'SKIPPED',message:'Este par ya tiene una entrada automática en curso o en cola.'};save(skipped);return skipped;}
+  waitingSymbols.add(a.symbol);save(record);
+  const previous=activeTask;let finish;
+  const task=new Promise(resolve=>finish=resolve);activeTask=task;
+  if(previous)await previous;
+  busy=true;
   try{
-   const check=(stage)=>{guard(frozen.token);if(stage!=='GRID'&&now()-a.timestamp>15000)throw Error('La señal venció antes de enviar.');};
+   const check=(stage)=>{try{guard(frozen.token);if(stage!=='GRID'&&now()-a.timestamp>15000)throw Error('La señal venció antes de enviar.');}catch(error){if(stage!=='GRID')error.automaticSkip=true;throw error;}};
+   check.timing=stage=>{if(['preparedAt','sentAt','acknowledgedAt'].includes(stage))record.timings[stage]=now();};
+   check();
    const result=await orders.executeAutomatic(frozen.config,{symbol:a.symbol,side:a.type==='LONG'?'BUY':'SELL',id:a.id},check);
-   const completed={...record,status:'DONE',message:'Entrada confirmada'+(result.grid?' y grid activado.':'.'),orderId:result.entry.id,gridId:result.grid?.id};save(completed);return completed;
+   const completed={...record,completedAt:now(),durationMs:now()-record.at,status:'DONE',message:'Entrada confirmada'+(result.grid?' y grid activado.':'.'),orderId:result.entry.id,gridId:result.grid?.id};save(completed);return completed;
   }catch(e){
-   const failed={...record,status:e.automaticSkip?'SKIPPED':'REVIEW',message:e.message};save(failed);
-   if(!e.automaticSkip)stop();return failed;
-  }finally{busy=false;}
+   const failed={...record,completedAt:now(),durationMs:now()-record.at,status:e.automaticSkip?'SKIPPED':'REVIEW',message:e.message};save(failed);
+   if(!e.automaticSkip)stop(e.message);return failed;
+  }finally{busy=false;waitingSymbols.delete(a.symbol);if(activeTask===task)activeTask=null;finish();}
  }
- return {arm,stop,state,pulse,signal};
+ return {arm,stop,state,pulse,signal,update};
 }
 module.exports={createAutomaticTrading,validateAutomaticConfig};

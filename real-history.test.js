@@ -60,3 +60,19 @@ test('history refresh runs without mounted UI after a symbol event and leaves un
  await cache.get({symbol:'BTCUSDT'});await cache.get({symbol:'ETHUSDT'});calls=[];
  cache.invalidate(['BTCUSDT']);await cache.refresh();assert.deepEqual(calls,['BTCUSDT']);
 });
+
+test('all-pair history merges cached closes, refreshes and isolates accounts',async()=>{
+ const {createHistoryCache}=require('./real-history');let owner='account1';
+ let saved={'account1:BTCUSDT':{savedAt:1,data:{symbol:'BTCUSDT',cycles:[{id:'btc',closedAt:20}]}},'account1:ETHUSDT':{savedAt:1,data:{symbol:'ETHUSDT',cycles:[{id:'eth',closedAt:30}]}},'account2:SOLUSDT':{savedAt:1,data:{symbol:'SOLUSDT',cycles:[{id:'sol',closedAt:40}]}}};
+ const cache=createHistoryCache({read:async({symbol})=>({symbol,cycles:[]}),scope:()=>owner,store:{get:()=>saved,set:v=>saved=v},now:()=>100});
+ assert.deepEqual(cache.getAll().cycles.map(c=>c.id),['eth','btc']);
+ owner='account2';assert.deepEqual(cache.getAll().cycles.map(c=>c.id),['sol']);
+});
+
+test('all-symbol history reads serially and yields to order priority between symbols',async()=>{
+ const {createHistoryCache}=require('./real-history');let saved={},busy=false,release;const calls=[];
+ const cache=createHistoryCache({scope:()=> 'a',store:{get:()=>saved,set:v=>saved=v},canRead:()=>!busy,read:({symbol})=>{calls.push(symbol);return new Promise(r=>release=()=>r({symbol,cycles:[]}));}});
+ cache.getAll({symbols:['BTCUSDT','ETHUSDT']});await new Promise(r=>setImmediate(r));assert.deepEqual(calls,['BTCUSDT']);
+ busy=true;release();await cache.refresh();assert.deepEqual(calls,['BTCUSDT']);
+ busy=false;const task=cache.refresh(['ETHUSDT']);await new Promise(r=>setImmediate(r));assert.deepEqual(calls,['BTCUSDT','ETHUSDT']);release();await task;
+});

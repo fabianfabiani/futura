@@ -90,7 +90,7 @@ async function readClosedHistory(client,records,{symbol}={},grids=[]){
  });
  return {...data,cycles};
 }
-function createHistoryCache({read,store,scope,now=Date.now}){
+function createHistoryCache({read,store,scope,now=Date.now,canRead=()=>true}){
  const inflight=new Map(),attempts=new Map(),watched=new Set(),revisions=new Map();let generation=0;
  function invalidate(symbols){if(symbols?.length){for(const symbol of symbols){revisions.set(symbol,(revisions.get(symbol)||0)+1);attempts.delete(scope()+':'+symbol);}}else{generation++;attempts.clear();}}
  async function get({symbol,force=false}={}){
@@ -98,7 +98,7 @@ function createHistoryCache({read,store,scope,now=Date.now}){
   watched.add(symbol);
   const owner=scope(),key=owner+':'+symbol,all=store.get(),cached=all[key];
   const stale=!cached||cached.generation!==generation||(cached.revision||0)!==(revisions.get(symbol)||0)||now()-cached.savedAt>300000;
-  if((force||stale)&&!inflight.has(key)&&(!cached||force||now()-(attempts.get(key)||0)>15000)){
+  if(canRead()&&(force||stale)&&!inflight.has(key)&&(!cached||force||now()-(attempts.get(key)||0)>15000)){
    attempts.set(key,now());const version=generation,revision=revisions.get(symbol)||0;
    const task=Promise.resolve().then(()=>read({symbol})).then(data=>{
     if(scope()!==owner)throw Error('Cambió la cuenta del historial.');
@@ -109,12 +109,25 @@ function createHistoryCache({read,store,scope,now=Date.now}){
    }).finally(()=>inflight.delete(key));inflight.set(key,task);task.catch(()=>{});
   }
   if(cached)return {...cached.data,cached:true,refreshing:inflight.has(key)};
-  return inflight.get(key);
+  return inflight.get(key)||{symbol,cycles:[],executions:[],refreshing:true,deferred:true};
  }
- async function refresh(symbols=[]){
+ let refreshTask=null;
+ async function refresh(symbols=[],force=false){
+  if(refreshTask)return refreshTask;
+  refreshTask=refreshSerial(symbols,force).finally(()=>{refreshTask=null;});return refreshTask;
+ }
+ async function refreshSerial(symbols=[],force=false){
   const owner=scope();const saved=Object.keys(store.get()).filter(k=>k.startsWith(owner+':')).map(k=>k.slice(owner.length+1));
-  for(const symbol of new Set([...watched,...saved,...symbols])){try{await get({symbol});await inflight.get(scope()+':'+symbol);}catch{/* Background retry leaves persistent data intact. */}}
+  for(const symbol of new Set([...symbols,...watched,...saved])){if(!canRead()||scope()!==owner)break;try{await get({symbol,force});await inflight.get(scope()+':'+symbol);}catch{/* Background retry leaves persistent data intact. */}}
  }
- return {get,invalidate,refresh};
+ function getAll({symbols=[],force=false,environment='REAL'}={}){
+  const owner=scope(),prefix=owner+':';
+  const saved=Object.keys(store.get()).filter(k=>k.startsWith(prefix)).map(k=>k.slice(prefix.length));
+  const selected=new Set([...saved,...symbols]);
+  void refresh([...selected],force).catch(()=>{});
+  const entries=Object.entries(store.get()).filter(([k])=>k.startsWith(prefix)).map(([,v])=>v.data);
+  return {environment,symbol:null,cycles:entries.flatMap(d=>d.cycles||[]).sort((a,b)=>b.closedAt-a.closedAt),limitReached:entries.some(d=>d.limitReached),refreshing:!!refreshTask||[...selected].some(s=>inflight.has(prefix+s))};
+ }
+ return {get,getAll,invalidate,refresh};
 }
 module.exports={buildClosedHistory,readClosedHistory,createHistoryCache,externalAnchors,executionRows,openCosts};
