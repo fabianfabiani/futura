@@ -4,10 +4,10 @@ import MissedAlerts,{AutomaticNotice} from './MissedAlerts';
 let mockAuto,mockMarket;
 jest.mock('../context/AutomaticTradingContext',()=>({useAutomaticTrading:()=>mockAuto}));
 jest.mock('../context/MarketContext',()=>({useMarket:()=>mockMarket}));
-test('notice replaces last failure on a new alert and clears on success',()=>{
+test('notice replaces last failure on a new alert and reports confirmed success',()=>{
  global.IS_REACT_ACT_ENVIRONMENT=true;const host=document.createElement('div'),root=createRoot(host);
  mockMarket={alerts:[]};mockAuto={enabled:true,records:[{id:'a',symbol:'AGTUSDT',status:'SKIPPED',message:'Fondos insuficientes',at:1}]};
- try{act(()=>root.render(<AutomaticNotice/>));expect(host.textContent).toContain('Fondos insuficientes');mockMarket.alerts=[{id:'b',symbol:'BTCUSDT',timestamp:2}];act(()=>root.render(<AutomaticNotice/>));expect(host.textContent).toContain('BTCUSDT');expect(host.textContent).not.toContain('Fondos insuficientes');mockAuto.records.unshift({id:'b',symbol:'BTCUSDT',status:'DONE',at:3});act(()=>root.render(<AutomaticNotice/>));expect(host.textContent).toBe('');}finally{act(()=>root.unmount());}
+ try{act(()=>root.render(<AutomaticNotice/>));expect(host.textContent).toContain('Fondos insuficientes');mockMarket.alerts=[{id:'b',symbol:'BTCUSDT',timestamp:2}];act(()=>root.render(<AutomaticNotice/>));expect(host.textContent).toContain('BTCUSDT');expect(host.textContent).not.toContain('Fondos insuficientes');mockAuto.records.unshift({id:'b',symbol:'BTCUSDT',status:'DONE',at:3});act(()=>root.render(<AutomaticNotice/>));expect(host.textContent).toContain('Entrada confirmada.');}finally{act(()=>root.unmount());}
 });
 test('history retains skipped and review with reasons but excludes successful entries',()=>{
  const host=document.createElement('div'),root=createRoot(host);mockAuto={records:[{id:'a',symbol:'AGTUSDT',status:'SKIPPED',message:'Motor ocupado',at:1},{id:'b',symbol:'ETHUSDT',status:'REVIEW',message:'Entrada ejecutada; falta grid',at:2},{id:'c',symbol:'BTCUSDT',status:'DONE',at:3}]};

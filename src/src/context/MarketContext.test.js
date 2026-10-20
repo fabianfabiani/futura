@@ -4,7 +4,7 @@ import { MarketProvider, useMarket } from './MarketContext';
 import binance from '../services/binanceService';
 import alertSound from '../services/alertSound';
 
-jest.mock('../services/alertSound', () => ({ __esModule: true, SOUND_OPTIONS: jest.requireActual('../services/alertSound').SOUND_OPTIONS, default: { unlock: jest.fn(), play: jest.fn() } }));
+jest.mock('../services/alertSound', () => ({ __esModule: true, SOUND_OPTIONS: jest.requireActual('../services/alertSound').SOUND_OPTIONS, default: { unlock: jest.fn(), play: jest.fn(), announce:jest.fn() } }));
 
 jest.mock('../services/binanceService', () => ({
   getActiveUsdtPerpetuals: jest.fn(),
@@ -37,12 +37,14 @@ beforeEach(() => {
   jest.useFakeTimers('modern');
   jest.setSystemTime(new Date('2026-09-18T12:00:00Z'));
   localStorage.clear();
+  localStorage.setItem('fs-settings',JSON.stringify({voiceEnabled:false}));
   jest.clearAllMocks();
   binance.getActiveUsdtPerpetuals.mockResolvedValue(['BTCUSDT', 'ETHUSDT']);
   binance.getReferencePrice.mockResolvedValue(100);
   binance.connect.mockImplementation((onTick, onStatus) => { receive = onTick; connectionStatus = onStatus; });
   alertSound.unlock.mockResolvedValue(undefined);
   alertSound.play.mockResolvedValue(undefined);
+  alertSound.announce.mockResolvedValue(undefined);
   host = document.createElement('div');
   document.body.appendChild(host);
   root = createRoot(host);
@@ -162,6 +164,13 @@ test('saved profiles have independent baselines, OFF suppresses signals, delete 
   expect(state.isAlertEnabled(state.alerts[0])).toBe(false);
   await act(async () => { state.deleteProfile(down.id); root.render(null); });
   await mount(); expect(state.profiles).toHaveLength(1); expect(state.scanning).toBe(false);
+});
+
+test('robot voice is the default and says only actual side and pair; muting remains effective',async()=>{
+ localStorage.clear();await mount();await send(100);await act(async()=>state.start());await send(106);
+ expect(alertSound.announce).toHaveBeenLastCalledWith('SHORT','BTCUSDT',70);expect(alertSound.play).not.toHaveBeenCalled();
+ await send(99);expect(alertSound.announce).toHaveBeenLastCalledWith('LONG','BTCUSDT',70);
+ await act(async()=>state.setSettings({...state.settings,soundEnabled:false}));alertSound.announce.mockClear();await send(110);expect(alertSound.announce).not.toHaveBeenCalled();
 });
 
 test('playback failures are visible and never discard the alert', async () => {

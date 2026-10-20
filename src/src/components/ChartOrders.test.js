@@ -83,6 +83,23 @@ test('pending real drag keeps hand and every cancel cross visible and queues a s
  act(()=>root.unmount());global.requestAnimationFrame=raf;global.cancelAnimationFrame=cancel;
 });
 
+test('Binance external conditional order supports price-only drag with its ALGO identity',async()=>{
+ global.IS_REACT_ACT_ENVIRONMENT=true;let frame;
+ const raf=global.requestAnimationFrame,cancel=global.cancelAnimationFrame;global.requestAnimationFrame=f=>{frame=f;return 1;};global.cancelAnimationFrame=()=>{};
+ const host=document.createElement('div'),root=createRoot(host),edit=jest.fn().mockResolvedValue({ok:true,replacementClientId:'new-stop'}),scale={applyOptions:jest.fn(),options:()=>({autoScale:true})};
+ const api={current:{chart:{panes:()=>[{getHeight:()=>200}],priceScale:()=>({width:()=>70})},candle:{priceToCoordinate:p=>p,coordinateToPrice:y=>y,priceScale:()=>scale}}};
+ const position={id:'BTC',side:'SHORT',averagePrice:100,orders:[{id:'external',type:'STOP_MARKET',triggerPrice:120,quantity:7,editableProtection:'ALGO',priceTick:'0.5'}]};
+ try{
+  act(()=>root.render(<ChartOrders api={api} position={position} real live onEdit={edit}/>));act(()=>frame());
+  const b=host.querySelector('[aria-label="Mover SL"]');expect(b.disabled).toBe(false);b.setPointerCapture=()=>{};b.releasePointerCapture=()=>{};
+  await act(async()=>{for(const [type,y] of [['pointerdown',120],['pointermove',125],['pointerup',125]]){const e=new Event(type,{bubbles:true});Object.assign(e,{button:0,pointerId:1,clientY:y});b.dispatchEvent(e);}});
+  expect(edit).toHaveBeenCalledWith('BTC','ALGO','external',125);expect(position.orders[0].quantity).toBe(7);
+  const replaced={...position,orders:[{...position.orders[0],id:'new-order',clientAlgoId:'new-stop',triggerPrice:125}]};
+  await act(async()=>root.render(<ChartOrders api={api} position={replaced} real live onEdit={edit}/>));act(()=>frame());
+  expect(host.querySelectorAll('[aria-label="Mover SL"]')).toHaveLength(1);
+ }finally{act(()=>root.unmount());global.requestAnimationFrame=raf;global.cancelAnimationFrame=cancel;}
+});
+
 test('planned grid levels are read-only and confirmed grid replaces its projection',()=>{
  const levels=chartLevels({provisionalLevels:[{label:'G1',price:'100',quantity:'1'},{label:'G2',price:'98',quantity:'2'}],averagePrice:100,grid:[{id:'real',index:2,status:'PENDING',price:98,quantity:2,priceTick:.1}]});
  expect(levels.some(l=>l.kind==='PREVIEW')).toBe(false);

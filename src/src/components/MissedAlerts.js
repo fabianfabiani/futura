@@ -9,8 +9,8 @@ export function AutomaticNotice(){
  const alert=[...(market.alerts||[])].filter(r=>r.timestamp>(a.noticeSince||0)).sort((a,b)=>b.timestamp-a.timestamp)[0];
  let text='';
  if(alert&&alert.id!==latest?.id&&alert.timestamp>(latest?.at||0))text=`${alert.symbol} · ${a.enabled?'Evaluando alerta…':'Automático desactivado; no se envió una orden por esta alerta.'}`;
- else if(latest&&['SKIPPED','REVIEW'].includes(latest.status))text=`${latest.symbol} · ${latest.status==='REVIEW'?'Revisar: ':''}${latest.message}`;
- return <Typography role="status" sx={{flex:1,minWidth:180,whiteSpace:'normal',overflowWrap:'anywhere',color:'warning.main',lineHeight:1.35}}>{text}</Typography>;
+ else if(latest&&['SKIPPED','REVIEW','DONE','PROCESSING'].includes(latest.status))text=`${latest.symbol} · ${latest.status==='REVIEW'?'Revisar: ':''}${latest.message||(latest.status==='DONE'?'Entrada confirmada.':'Procesando entrada…')}`;
+ return <Typography role="status" sx={{flex:1,minWidth:240,minHeight:32,display:'flex',alignItems:'center',px:1,whiteSpace:'normal',overflowWrap:'anywhere',color:latest?.status==='DONE'?'success.main':latest?.status==='REVIEW'?'error.main':'warning.main',lineHeight:1.35}}>{text}</Typography>;
 }
 export default function MissedAlerts(){
  const {records=[],clearNotice}=useAutomaticTrading();

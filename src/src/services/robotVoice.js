@@ -1,0 +1,37 @@
+// Local recordings: Microsoft Pablo + the approved Androide digital processing.
+// Tickers are spelled to avoid ambiguous pronunciations of exchange symbols.
+export function robotTokens(side,symbol) {
+  const pair=String(symbol||'').toUpperCase();
+  if(!['LONG','SHORT','CLOSED'].includes(side)||! /^[A-Z0-9]{1,40}USDT$/.test(pair))throw Error('No se puede pronunciar este par con la voz local.');
+  if(side==='CLOSED')return [...pair.slice(0,-4).toLowerCase().split(''),'usdt','closed'];
+  return [side.toLowerCase(),...pair.slice(0,-4).toLowerCase().split(''),'usdt'];
+}
+
+export async function playRobot(player,side,symbol,volume) {
+  const tokens=robotTokens(side,symbol);
+  await player.unlock();
+  const buffers=await Promise.all(tokens.map(async token=>{
+    const key='robot:'+token;
+    if(!player.buffers.has(key)){
+      const response=await fetch((process.env.PUBLIC_URL||'.')+'/sounds/robot/'+token+'.wav');
+      if(!response.ok)throw Error('No se pudo cargar la voz Androide digital.');
+      player.buffers.set(key,await player.context.decodeAudioData(await response.arrayBuffer()));
+    }
+    return player.buffers.get(key);
+  }));
+  const ctx=player.context,gain=ctx.createGain();
+  gain.gain.value=Math.max(0,Math.min(100,Number(volume)||0))/100;
+  gain.connect(ctx.destination);
+  const sources=[];
+  try{
+    let at=Math.max(ctx.currentTime+.02,player.nextStart);
+    const completed=buffers.map((buffer,index)=>new Promise((resolve,reject)=>{
+      const source=ctx.createBufferSource();sources.push(source);source.buffer=buffer;source.connect(gain);
+      source.onended=()=>{source.disconnect();resolve();};
+      try{source.start(at);at+=buffer.duration+(index===0 ? .12 : .025);}catch(e){reject(e);}
+    }));
+    player.nextStart=at;
+    await Promise.all(completed);
+  }catch(e){sources.forEach(s=>{try{s.stop();}catch{}});throw e;}
+  finally{sources.forEach(s=>s.disconnect());gain.disconnect();}
+}

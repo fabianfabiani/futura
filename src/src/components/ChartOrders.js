@@ -11,9 +11,9 @@ export function chartLevels(position) {
     { id: 'LIQ', kind: 'LIQ', label: 'LIQ', price: position.liquidationPrice, color: '#b3a044' },
     { id: 'TP', kind: 'TP', label: 'TP', price: position.tpPrice, color: '#0ecb81' },
     { id: 'SL', kind: 'SL', label: 'SL', price: position.slPrice, color: '#f6465d' },
-    ...(position.orders || []).map(o => ({ id: o.id, kind: o.editableProtection || 'ORDER', editable: !!o.editableProtection && Number(o.priceTick)>0, tickSize:o.priceTick, label: /TAKE_PROFIT/.test(o.type) ? 'TP' : /STOP/.test(o.type) ? 'SL' : o.type, price: Number(o.triggerPrice) || Number(o.price), quantity: Number(o.quantity), color: '#ffb74d' })),
+    ...(position.orders || []).map(o => ({ id: o.id, clientAlgoId:o.clientAlgoId, kind: o.editableProtection || 'ORDER', editable: !!o.editableProtection && Number(o.priceTick)>0, tickSize:o.priceTick, label: /TAKE_PROFIT/.test(o.type) ? 'TP' : /STOP/.test(o.type) ? 'SL' : o.type, price: Number(o.triggerPrice) || Number(o.price), quantity: Number(o.quantity), color: '#ffb74d' })),
     ...(position.trailingActive ? [{ id: 'TRAIL', kind: 'TRAIL', label: 'TRAIL', price: position.trailingStopPrice, color: '#bb86fc' }] : []),
-    ...(position.grid || []).filter(o => o.status === 'PENDING').map(o => ({ id: o.id, kind: 'GRID', editable:Number(o.priceTick)>0,tickSize:o.priceTick, label: o.kind === 'ENTRY' ? 'ENT' : `G${o.index}${o.local ? " local" : ""}`, price: o.price, quantity: o.quantity ?? o.notional / o.price, color: '#ffb74d' }))
+    ...(position.grid || []).filter(o => o.status === 'PENDING').map(o => ({ id: o.id, clientAlgoId:o.clientAlgoId, kind: 'GRID', editable:Number(o.priceTick)>0,tickSize:o.priceTick, label: o.kind === 'ENTRY' ? 'ENT' : `G${o.index}${o.local ? " local" : ""}`, price: o.price, quantity: o.quantity ?? o.notional / o.price, color: '#ffb74d' }))
   ].filter(level => Number(level.price) > 0);
 }
 
@@ -48,12 +48,13 @@ export default function ChartOrders({ api, position, onEdit, onClose, live, read
   useEffect(()=>{onVisualPrice?.(pending);},[pending,onVisualPrice]);
   const root = useRef(null), drag = useRef(null), previous = useRef(''), queue=useRef(null), sequence=useRef(0);
   const authoritative = chartLevels(position);
-  const levels = authoritative.map(l=>{const edit=pending.find(p=>p.id===l.id||(['TP','SL'].includes(p.kind)&&p.kind===l.kind));return edit?{...l,...edit}:l;});
-  for(const edit of pending)if(!levels.some(l=>l.id===edit.id||(['TP','SL'].includes(edit.kind)&&l.kind===edit.kind)))levels.push(edit);
+  const matches=(p,l)=>l.id===p.id||(p.replacementClientId?l.clientAlgoId===p.replacementClientId:(['TP','SL'].includes(p.kind)&&p.kind===l.kind));
+  const levels = authoritative.map(l=>{const edit=pending.find(p=>matches(p,l));return edit?{...l,...edit}:l;});
+  for(const edit of pending)if(!levels.some(l=>matches(edit,l)))levels.push(edit);
   const latest = useRef(levels); latest.current = levels;
   const callbacks=useRef({onEdit,onClose});callbacks.current={onEdit,onClose};
   useEffect(()=>{
-    const keep=pending.filter(p=>p.positionId===position?.id&&!(p.confirmed&&authoritative.some(l=>(l.id===p.id||(['TP','SL'].includes(p.kind)&&l.kind===p.kind))&&l.price===p.price)));
+    const keep=pending.filter(p=>p.positionId===position?.id&&!(p.confirmed&&authoritative.some(l=>matches(p,l)&&l.price===p.price)));
     if(keep.length!==pending.length)setPending(keep);
   },[pending,position,authoritative]);
   useEffect(()=>{
@@ -91,7 +92,7 @@ export default function ChartOrders({ api, position, onEdit, onClose, live, read
   }, [api]);
   useEffect(() => { if (!position || !live) restore(); }, [position?.id, live]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const movable=level=>!readOnly&&live&&(real?level.editable&&['TP','SL','LIMIT','GRID'].includes(level.kind):['GRID','TP','SL'].includes(level.kind));
+  const movable=level=>!readOnly&&live&&(real?level.editable&&['TP','SL','LIMIT','GRID','ALGO'].includes(level.kind):['GRID','TP','SL'].includes(level.kind));
   function begin(event, level) {
     if (event.button !== 0 || !movable(level)) return;
     const view = api.current;
@@ -132,7 +133,7 @@ export default function ChartOrders({ api, position, onEdit, onClose, live, read
       if(real)setPending(old=>[...old.filter(p=>p.id!==chosen.id),{...chosen,positionId:position.id,version,at:Date.now()}]);
       enqueue(()=>callbacks.current.onEdit?.(position.id,chosen.kind,chosen.id,chosen.price)).then(result=>{
         if(result===false||result?.ok===false)throw Error(result?.error||'No se pudo guardar el cambio de precio.');
-        setPending(old=>old.map(p=>p.version===version?{...p,confirmed:true}:p));
+        setPending(old=>old.map(p=>p.version===version?{...p,confirmed:true,replacementClientId:result?.replacementClientId}:p));
       }).catch(error=>{setPending(old=>old.filter(p=>p.version!==version));setEditError(error.message);});
     }
   }

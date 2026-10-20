@@ -1,6 +1,17 @@
 # FuturaSignals · funciones actuales
 
-Actualizado: 19 de octubre de 2026.
+Actualizado: 20 de octubre de 2026.
+
+## Ejecuciones y avisos
+
+- Flechas pequeñas en el gráfico: BUY verde hacia arriba y SELL roja hacia abajo, en el tiempo y precio de ejecución. Incluyen entradas, reentradas y cierres; las órdenes pendientes no generan flechas.
+- En REAL se combinan eventos privados WebSocket y consulta de respaldo, deduplicados por identificador de ejecución. Caché local separado por cuenta y símbolo, hasta 10.000 ejecuciones por símbolo; no representa una descarga ilimitada del historial anterior.
+- En Config. alertas se puede elegir la voz Androide digital o los sonidos y probarlos. En Config. operaciones se conservan cinco sonidos de cierre y se agrega la voz «par cerrado».
+- La ventana de configuración se mueve desde su título. Ante cambios externos permite actualizar datos conservando los campos editados; una respuesta incierta sigue requiriendo revisión.
+- El SL se valida frente a las reentradas pendientes tanto al introducir porcentaje como precio. El gráfico sigue el identificador de reemplazo confirmado al mover protecciones.
+- La barra superior da más espacio al último aviso operativo, incluido un resultado exitoso. Las fuentes de noticias están estudiadas en ARQUITECTURA.md; todavía no se descargan noticias.
+
+Última actualización: voz local masculina Androide digital (solo lado y par deletreado), campos de operaciones de 180–210 px, arrastre habilitado para condicionales externos ALGO compatibles. Una pérdida de heartbeat pausa entradas y recupera la misma sesión al volver la comunicación; no reactiva sesiones detenidas ni reenvía señales caducadas. Alertas anteriores a cambios de configuración quedan omitidas con motivo.
 
 ## Operar
 

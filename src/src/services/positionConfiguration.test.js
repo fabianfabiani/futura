@@ -14,3 +14,13 @@ test('SHORT percentages go to the opposite side and unrelated market ticks do no
  expect(configurationIdentity({...p,currentPrice:101,pnl:-1})).toBe(configurationIdentity(p));
  expect(configurationIdentity({...p,quantity:2})).not.toBe(configurationIdentity(p));
 });
+test('SL cannot cross a pending grid level in either price or percentage mode',()=>{
+ for(const side of ['SHORT','LONG']){
+  const p={...position,side,orders:[],grid:[{status:'PENDING',price:side==='SHORT'?110:90}]};
+  const draft=configurationDraft(p,true),sl=draft.rows[0];sl.enabled=true;sl.value='5';
+  expect(()=>configurationChanges(draft,p)).toThrow('reentradas');
+  sl.mode='PRICE';sl.value=side==='SHORT'?'105':'95';
+  expect(()=>configurationChanges(draft,p)).toThrow('reentradas');
+  sl.value=side==='SHORT'?'115':'85';expect(configurationChanges(draft,p)).toHaveLength(1);
+ }
+});

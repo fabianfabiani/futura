@@ -3,7 +3,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { spawnSync } = require('node:child_process');
 const root = path.resolve(__dirname, '..');
-const runtimeFiles = ['main.js', 'preload.js', 'credential-vault.js', 'binance-demo.js', 'futures-environment.js', 'demo-orders.js', 'demo-risk.js', 'demo-protection.js', 'demo-diagnostics.js', 'futures-trailing.js', 'futures-price-feed.js', 'futures-user-stream.js', 'dca-plan.js', 'dca-state.js', 'grid-execution.js', 'native-grid.js', 'automatic-trading.js', 'external-order-edits.js', 'operational-store.js', 'futures-account-events.js'];
+const runtimeFiles = ['main.js', 'preload.js', 'credential-vault.js', 'binance-demo.js', 'futures-environment.js', 'demo-orders.js', 'demo-risk.js', 'demo-protection.js', 'demo-diagnostics.js', 'futures-trailing.js', 'futures-price-feed.js', 'futures-user-stream.js', 'dca-plan.js', 'dca-state.js', 'grid-execution.js', 'native-grid.js', 'automatic-trading.js', 'external-order-edits.js', 'operational-store.js', 'futures-account-events.js', 'chart-executions.js'];
 function releaseEnvironment(source) {
   const env = { ...source, CI: 'true', CSC_IDENTITY_AUTO_DISCOVERY: 'false' };
   // Builds and tests never need exchange credentials or a production session.
@@ -15,7 +15,7 @@ function validateSources(directory = root) {
   for (const file of runtimeFiles) {
     if (!pkg.build.files.includes(file) || !fs.existsSync(path.join(directory, file))) throw Error(`Falta el módulo de ejecución: ${file}`);
   }
-  for (const file of ['Iniciar-FuturaSignals.ps1', 'Abrir-DEMO.cmd', 'Abrir-REAL.cmd', 'LEEME-PORTABLE.md', 'README.md', 'FEATURES.md']) {
+  for (const file of ['Iniciar-FuturaSignals.ps1', 'Abrir-DEMO.cmd', 'Abrir-REAL.cmd', 'LEEME-PORTABLE.md', 'README.md', 'FEATURES.md', 'ARQUITECTURA.md']) {
     if (!fs.existsSync(path.join(directory, file))) throw Error(`Falta el archivo de distribución: ${file}`);
   }
   if (pkg.build.win.artifactName !== 'FuturaSignals.exe') throw Error('El nombre del ejecutable no coincide con el lanzador.');
@@ -65,7 +65,7 @@ function run() {
   const output = path.join(root, 'releases'); fs.mkdirSync(output, { recursive: true });
   const folder = fs.mkdtempSync(path.join(output, `FuturaSignals-${pkg.version}-Windows-x64-`));
   fs.copyFileSync(exe, path.join(folder, 'FuturaSignals.exe'));
-  for (const file of ['Iniciar-FuturaSignals.ps1', 'Abrir-DEMO.cmd', 'Abrir-REAL.cmd', 'LEEME-PORTABLE.md', 'README.md', 'FEATURES.md']) fs.copyFileSync(path.join(root, file), path.join(folder, file));
+  for (const file of ['Iniciar-FuturaSignals.ps1', 'Abrir-DEMO.cmd', 'Abrir-REAL.cmd', 'LEEME-PORTABLE.md', 'README.md', 'FEATURES.md', 'ARQUITECTURA.md']) fs.copyFileSync(path.join(root, file), path.join(folder, file));
   const files = fs.readdirSync(folder).sort().map(name => ({ name, sha256: crypto.createHash('sha256').update(fs.readFileSync(path.join(folder, name))).digest('hex') }));
   fs.writeFileSync(path.join(folder, 'manifest.json'), JSON.stringify({ version: pkg.version, builtAt: new Date().toISOString(), platform: 'win32-x64', signed: false, authenticatedTradingValidated: false, windowsManualValidationRequired: true, files }, null, 2));
   // Use the packager's bundled archiver without changing Windows script policy.

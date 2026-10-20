@@ -4,7 +4,7 @@ const config=()=>({entryType:'MARKET',firstPricePercent:0,maxOpenPositions:3,lev
 function fixture(onStop=()=>{}){let clock=100000,records=[],revision=1;const calls=[];const client={environment:'REAL',snapshot:async()=>({positions:[],assets:[{asset:'USDT'}]}),signed:async path=>path.endsWith('/dual')?{dualSidePosition:false}:{multiAssetsMargin:false}};const orders={executeAutomatic:async(c,s,check)=>{check();calls.push(s);return {entry:{id:'order1'},grid:{id:'grid1'}};}};const store={get:()=>records,set:r=>records=r};const create=()=>createAutomaticTrading({onStop,client,orders,store,now:()=>clock,credentialRevision:()=>revision});let engine=create();return {get engine(){return engine;},orders,client,calls,store,advance:ms=>clock+=ms,key:()=>revision++,restart:()=>engine=create(),alert:(id='a')=>({id,profileId:'p',symbol:'BTCUSDT',timestamp:clock,type:'SHORT',change:4,price:100,volume24h:1000})};}
 test('arm is read only; valid fresh alert uses configured strategy once',async()=>{const f=fixture(),s=await f.engine.arm(config());assert.equal(f.calls.length,0);const a=f.alert();assert.equal((await f.engine.signal({token:s.token,alert:a})).status,'DONE');assert.equal((await f.engine.signal({token:s.token,alert:a})).status,'DUPLICATE');assert.equal(f.calls.length,1);assert.equal(f.calls[0].side,'SELL');});
 test('disabled, unknown, old, wrong direction, threshold or whitelist signal never enters',async()=>{for(const change of [a=>a.profileId='off',a=>a.timestamp-=1,a=>a.type='LONG',a=>a.change=2,a=>a.change=-4,a=>a.symbol='ETHUSDT']){const f=fixture(),c=config();c.profiles[0].whitelist='BTCUSDT';const s=await f.engine.arm(c),a=f.alert();change(a);await assert.rejects(f.engine.signal({token:s.token,alert:a}));assert.equal(f.calls.length,0);}});
-test('stop or expired heartbeat or changed key prevents entries; restart is disabled',async()=>{for(const end of [f=>f.engine.stop(),f=>f.advance(30001),f=>f.key(),f=>f.restart()]){const f=fixture(),s=await f.engine.arm(config());end(f);await assert.rejects(f.engine.signal({token:s.token,alert:f.alert()}));assert.equal(f.calls.length,0);}});
+test('stop or changed key prevents entries; restart is disabled',async()=>{for(const end of [f=>f.engine.stop(),f=>f.key(),f=>f.restart()]){const f=fixture(),s=await f.engine.arm(config());end(f);await assert.rejects(f.engine.signal({token:s.token,alert:f.alert()}));assert.equal(f.calls.length,0);}});
 test('stop while request prepares invalidates dispatch guard',async()=>{const f=fixture();let release;f.orders.executeAutomatic=async(c,s,check)=>{await new Promise(r=>release=r);check();f.calls.push(s);};const s=await f.engine.arm(config());const pending=f.engine.signal({token:s.token,alert:f.alert()});f.engine.stop();release();assert.equal((await pending).status,'SKIPPED');assert.equal(f.calls.length,0);});
 test('stop while arming cannot be undone by late response',async()=>{const f=fixture();let release;f.client.snapshot=()=>new Promise(r=>release=r);const pending=f.engine.arm(config());f.engine.stop();release({positions:[],assets:[{asset:'USDT'}]});await assert.rejects(pending,/cancelada/);assert.equal(f.engine.state().enabled,false);});
 test('incomplete execution disarms; skips such as max positions do not',async()=>{for(const skip of [true,false]){const f=fixture();f.orders.executeAutomatic=async()=>{throw Object.assign(Error('problem'),{automaticSkip:skip});};const s=await f.engine.arm(config());assert.equal((await f.engine.signal({token:s.token,alert:f.alert()})).status,skip?'SKIPPED':'REVIEW');assert.equal(f.engine.state().enabled,skip);}});
@@ -57,10 +57,35 @@ test('diagnostic retention expires resolved records after ten days while retaini
  assert.deepEqual(f.engine.state().records.map(r=>r.id),['pending']);assert.deepEqual(f.store.get().map(r=>r.id),['pending']);
 });
 
-test('short UI stall retains lease; full loss has a distinct persisted reason',async()=>{
+test('UI stall pauses dispatch and fresh heartbeat resumes without rearming',async()=>{
  const f=fixture(),s=await f.engine.arm(config());f.advance(14000);assert.equal(f.engine.state().enabled,true);
  f.engine.pulse({token:s.token});f.advance(29000);assert.equal(f.engine.state().enabled,true);
- f.advance(1001);assert.equal(f.engine.state().enabled,false);assert.match(f.engine.state().message,/30 segundos/);
+ f.advance(1001);assert.equal(f.engine.state().enabled,true);assert.equal(f.engine.state().paused,true);
+ assert.equal((await f.engine.signal({token:s.token,alert:f.alert('paused')})).status,'SKIPPED');assert.equal(f.calls.length,0);
+ f.engine.pulse({token:s.token});assert.equal(f.engine.state().paused,false);
+ assert.equal((await f.engine.signal({token:s.token,alert:f.alert('fresh')})).status,'DONE');assert.equal(f.calls.length,1);
+});
+
+test('settings change skips queued old-profile alert without disabling automatic',async()=>{
+ const f=fixture(),s=await f.engine.arm(config()),old=f.alert();f.advance(10);
+ const next=config();next.profiles[0].id='new';f.engine.update({token:s.token,config:next});
+ assert.equal((await f.engine.signal({token:s.token,alert:old})).status,'SKIPPED');assert.equal(f.engine.state().enabled,true);assert.equal(f.calls.length,0);
+ const fresh={...f.alert('new'),profileId:'new'};assert.equal((await f.engine.signal({token:s.token,alert:fresh})).status,'DONE');
+});
+
+test('paused lease never resurrects stopped or replaced sessions',async()=>{
+ const f=fixture(),s=await f.engine.arm(config());f.advance(31000);f.engine.stop();
+ assert.throws(()=>f.engine.pulse({token:s.token}));assert.equal(f.engine.state().enabled,false);
+ const next=await f.engine.arm(config());assert.throws(()=>f.engine.pulse({token:s.token}));assert.equal(f.engine.state().token,next.token);
+ f.key();assert.throws(()=>f.engine.pulse({token:next.token}));assert.equal(f.engine.state().enabled,false);
+});
+
+test('lost UI heartbeat after confirmed entry does not interrupt grid completion',async()=>{
+ const f=fixture(),s=await f.engine.arm(config());
+ f.orders.executeAutomatic=async(c,signal,check)=>{check();f.calls.push(signal);f.advance(31000);check('GRID');return {entry:{id:'entry'},grid:{id:'grid'}};};
+ assert.equal((await f.engine.signal({token:s.token,alert:f.alert()})).status,'DONE');
+ assert.equal(f.engine.state().paused,true);
+ assert.equal((await f.engine.signal({token:s.token,alert:f.alert('later')})).status,'SKIPPED');assert.equal(f.calls.length,1);
 });
 
 test('diagnostic disk failure cannot prevent an explicit stop',async()=>{

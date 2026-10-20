@@ -11,7 +11,7 @@ import { useTrading } from '../context/TradingContext';
 import { useRealAccount } from '../context/RealAccountContext';
 import { formatUsdt } from '../services/gridMath';
 
-const TextField = props => <EditableField size="small" fullWidth {...props}/>;
+const TextField = ({sx,...props}) => <EditableField size="small" {...props} sx={{width:'100%',maxWidth:props.select||String(props.label).length>25?210:180,...sx}}/>;
 
 export default function OperationsSettings() {
   const { settings: storedSettings, setSettings, testEntrySound, playCloseSound, availableSimulationMargin, simulationBalance } = useTrading();
@@ -28,7 +28,7 @@ export default function OperationsSettings() {
   const update = (key, value) => { setSettings({ ...settings, [key]: value }); setSaved(Date.now()); };
   const numeric = key => event => update(key, event.target.value);
 
-  return <Paper sx={{ p: 1.5, maxWidth: 1440, mx: 'auto', '& .MuiFormControl-root':{minWidth:0}, '& .MuiInputBase-root':{fontSize:14}, '& .MuiTypography-h6':{fontSize:17,mb:1}, '& .MuiFormControlLabel-label':{fontSize:14} }}>
+  return <Paper sx={{ p: 1.5, maxWidth: 1100, mx: 'auto', '& .MuiFormControl-root':{minWidth:0}, '& .MuiInputBase-root':{fontSize:14}, '& .MuiTypography-h6':{fontSize:17,mb:1}, '& .MuiFormControlLabel-label':{fontSize:14} }}>
     
     
 
@@ -117,9 +117,10 @@ export default function OperationsSettings() {
 
       <Box>
         <Typography variant="h6">Sonido de cierre</Typography>
+        <FormControlLabel control={<Switch checked={!!settings.closeVoiceEnabled} onChange={(_,checked)=>update('closeVoiceEnabled',checked)}/>} label="Voz: par cerrado"/>
         <FormControlLabel control={<Switch checked={!!settings.closeSoundEnabled} onChange={(_, checked) => update('closeSoundEnabled', checked)} />} label="Sonido al cerrarse una operación" />
         <Box sx={{ display: 'flex', gap: 2, alignItems: 'center', flexWrap: 'wrap' }}>
-          <TextField select sx={{width:{xs:'100%',sm:190}}} label="Sonido de cierre" value={settings.closeSoundChoice} onChange={e => update('closeSoundChoice', Number(e.target.value))}>
+          <TextField select disabled={!!settings.closeVoiceEnabled} sx={{width:{xs:'100%',sm:190}}} label="Sonido de cierre" value={settings.closeSoundChoice} onChange={e => update('closeSoundChoice', Number(e.target.value))}>
             {['Descenso suave', 'Ascenso suave', 'Toque breve', 'Doble tono', 'Tres notas'].map((name, index) => <MenuItem key={name} value={index + 1}>{index + 1} · {name}</MenuItem>)}
           </TextField>
           <Box sx={{ flex: 1, minWidth: 160 }}><Typography variant="body2">Volumen cierre · {settings.closeSoundVolume}%</Typography><Slider aria-label="Volumen de cierre" value={settings.closeSoundVolume} min={0} max={100} onChange={(_, value) => update('closeSoundVolume', value)} /></Box>

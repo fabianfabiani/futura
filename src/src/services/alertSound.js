@@ -1,3 +1,4 @@
+import {playRobot} from './robotVoice';
 export const SOUND_OPTIONS = [
   { id: 'ascenso', name: '1 · Ascenso' }, { id: 'descenso', name: '2 · Descenso' },
   { id: 'campana', file: 'campana-soft', name: '3 · Toque suave' }, { id: 'doble', file: 'doble-soft', name: '4 · Doble toque breve' },
@@ -7,6 +8,15 @@ export const SOUND_OPTIONS = [
 
 export class AlertSound {
   constructor() { this.context = null; this.buffers = new Map(); this.nextStart = 0; this.pending = new Set(); }
+
+  announce(side,symbol,volume=70) {
+    if((this.voiceCount||0)>=20)return Promise.reject(Error('Hay demasiados avisos de voz pendientes.'));
+    this.voiceCount=(this.voiceCount||0)+1;
+    const task=(this.voiceQueue||Promise.resolve()).catch(()=>{}).then(()=>playRobot(this,side,symbol,volume));
+    this.voiceQueue=task;this.pending.add(task);
+    const release=()=>{this.pending.delete(task);this.voiceCount--;};task.then(release,release);
+    return task;
+  }
 
   play(id, volume = 70) {
     const task=this.playBuffer(id,volume);

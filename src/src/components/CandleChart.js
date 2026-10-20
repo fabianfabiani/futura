@@ -2,6 +2,7 @@ import { persistChartPanes } from '../services/chartPanes';
 import { saveViewport, readViewport } from '../services/chartViewport';
 import { displayPrice } from '../services/displayNumbers';
 import ChartRuler from './ChartRuler';
+import ExecutionMarkers from './ExecutionMarkers';
 import ChartOrders, { chartLevels } from './ChartOrders';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Box, Button, Checkbox, FormControlLabel, MenuItem, TextField, Typography } from '@mui/material';
@@ -25,7 +26,7 @@ function readPreferences() {
 }
 const price = displayPrice;
 
-function ChartCanvas({ height, symbol, prefs, position, markPrice, markPriceMaxAge = 5000, onEditOrder, onClosePosition, ruler, onRulerDone, readOnly, real }) {
+function ChartCanvas({ height, symbol, prefs, position, markPrice, markPriceMaxAge = 5000, onEditOrder, onClosePosition, ruler, onRulerDone, readOnly, real, simulatedFills }) {
   const container = useRef(null), api = useRef(null), lines = useRef([]);
   const viewKey = `${symbol}:${prefs.interval}`;
   const [candles, setCandles] = useState(() => candleViews.get(viewKey) || []), [status, setStatus] = useState('Conectando…');
@@ -144,6 +145,7 @@ function ChartCanvas({ height, symbol, prefs, position, markPrice, markPriceMaxA
     <Box sx={{ position: 'relative' }}>
       <Box ref={container} aria-label={`Velas japonesas de ${symbol}, ${prefs.interval}`} sx={{ cursor: 'crosshair', height: height || { xs: 380, lg: 'clamp(280px, 46vh, 560px)' }, width: '100%' }} />
       <ChartRuler api={api} enabled={ruler} onDone={onRulerDone} candles={candles} />
+      <ExecutionMarkers api={api} symbol={symbol} real={real} candles={candles} simulated={simulatedFills}/>
       <ChartOrders onVisualPrice={setVisualOrder} real={real} readOnly={readOnly} currentPrice={candles[candles.length - 1]?.close} api={api} position={position} onEdit={onEditOrder} onClose={onClosePosition} live={status === 'En vivo'} />
     </Box>
   </>;

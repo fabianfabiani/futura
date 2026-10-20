@@ -19,6 +19,7 @@ import { useTrading } from '../context/TradingContext';
 import useTradingEngine from '../context/useTradingEngine';
 import { formatUsdt } from '../services/gridMath';
 import { HISTORY_VISIBLE_MS } from '../services/historyCache';
+import {simulationFills} from './ExecutionMarkers';
 
 const formatPrice = displayPrice;
 
@@ -63,7 +64,7 @@ export default function Trading({ engine: suppliedEngine, orderPanel }) {
     .sort((a, b) => b.displayChange - a.displayChange)
     .slice(0, 35), [market, history, period, search, minMove]);
 
-  return <Box sx={{ display: 'grid', gap: 1.5 }}>
+  return <Box sx={{ display: 'grid', gap: .75 }}>
 
     <Paper sx={{ px: 1, py: .35, display: 'flex', flexWrap: 'nowrap', gap: 1.25, alignItems: 'center', overflowX: 'auto', whiteSpace: 'nowrap', '& .MuiTypography-root': { fontSize: 12 }, '& button': { fontSize: 10, flexShrink: 0 } }}>
       
@@ -116,7 +117,7 @@ export default function Trading({ engine: suppliedEngine, orderPanel }) {
       </Box>{panelGrip('scanner', 'Altura del mercado', 240)}</Paper>
       {scannerOpen && <Box sx={{ display: { xs: 'none', lg: 'block' }, height: layout.top }}><ResizeGrip horizontal label="Ancho del mercado" value={layout.left} min={180} max={320} onChange={resize('left')} /></Box>}
       <Paper sx={{ minWidth: 0, height: panelHeight('chart'), overflow: 'hidden' }}><Box sx={{ p: 1.5, height: '100%', overflow: 'auto', boxSizing: 'border-box' }}>
-        <CandleChart showSymbol real={real} readOnly={!capabilities.edit} quote={tick} height={Math.max(180, panelHeight('chart') - 105)} markPriceMaxAge={real ? 15000 : 5000} markPrice={real ? (!engine.blocked && selectedPosition ? { price: selectedPosition.currentPrice, at: selectedPosition.markReceivedAt || engine.account.receivedAt } : undefined) : trading.markPrices[selectedSymbol]} symbol={selectedSymbol} position={withPlan(selectedPosition || (real && engine.orders?.some(o => o.symbol === selectedSymbol) ? { id: 'orders:'+selectedSymbol, symbol: selectedSymbol, side: 'LONG', orders: engine.orders.filter(o => o.symbol === selectedSymbol), grid: [] } : null),provisional)} trailingEnabled={settings.trailingEnabled} onCancelOrder={actions.cancelOrder} onEditOrder={actions.editOrder} onClosePosition={actions.closePosition} />
+        <CandleChart simulatedFills={real?undefined:simulationFills([...(trading.positions||[]),...(trading.closedPositions||[])],selectedSymbol)} showSymbol real={real} readOnly={!capabilities.edit} quote={tick} height={Math.max(180, panelHeight('chart') - 105)} markPriceMaxAge={real ? 15000 : 5000} markPrice={real ? (!engine.blocked && selectedPosition ? { price: selectedPosition.currentPrice, at: selectedPosition.markReceivedAt || engine.account.receivedAt } : undefined) : trading.markPrices[selectedSymbol]} symbol={selectedSymbol} position={withPlan(selectedPosition || (real && engine.orders?.some(o => o.symbol === selectedSymbol) ? { id: 'orders:'+selectedSymbol, symbol: selectedSymbol, side: 'LONG', orders: engine.orders.filter(o => o.symbol === selectedSymbol), grid: [] } : null),provisional)} trailingEnabled={settings.trailingEnabled} onCancelOrder={actions.cancelOrder} onEditOrder={actions.editOrder} onClosePosition={actions.closePosition} />
         {!real && selectedPosition && !selectedPosition.contractRules && <Typography variant="caption" color="warning.main">SIM anterior: conserva cantidades teóricas. Las reglas del contrato se aplicarán al abrir una nueva operación.</Typography>}
         {selectedPosition?.protectionIssue && <Typography variant="caption" color="warning.main">{selectedPosition.protectionIssue}</Typography>}
       </Box></Paper>

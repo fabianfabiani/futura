@@ -25,6 +25,7 @@ export function configurationChanges(draft,position) {
  const changes=[];
  for(const row of draft.rows){
   const price=configuredPrice(row,position);
+  if(row.kind==='SL'&&row.enabled&&(position.grid||[]).some(l=>l.status==='PENDING'&&(position.side==='LONG'?Number(l.price)<=Number(price):Number(l.price)>=Number(price))))throw Error('El SL debe quedar después de las reentradas pendientes. Revisá el precio del último nivel del grid.');
   if(row.enabled!==row.initialEnabled||(row.enabled&&Number(price)!==row.initialPrice))changes.push({kind:row.kind,order:row.order,enabled:row.enabled,price,...(row.enabled&&!row.order&&row.mode==='PERCENT'?{percent:fixed(Number(row.value))}:{})});
  }
  if(JSON.stringify(draft.trail)!==JSON.stringify(draft.initialTrail)){

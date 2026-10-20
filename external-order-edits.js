@@ -33,7 +33,7 @@ function createExternalEdits({client,store,credentialRevision=()=>0}){
  async function edit(input,cancel=false){
   if(typeof input.symbol!=='string'||!/^[\p{L}\p{N}]{1,40}USDT$/u.test(input.symbol)||typeof input.clientAlgoId!=='string'||!input.clientAlgoId)throw Error('Orden condicional inválida.');
   const existing=list().find(r=>r.oldId===input.clientAlgoId&&!terminal.has(r.phase));
-  if(existing){await advance(existing);return {change:{phase:existing.phase}};}
+  if(existing){await advance(existing);return {change:{phase:existing.phase,clientAlgoId:existing.params?.clientAlgoId}};}
   if(pending())throw Error('Hay una modificación de orden pendiente de verificar.');
   const o=await client.signed('/fapi/v1/algoOrder',{clientAlgoId:input.clientAlgoId});
   const type=o.orderType||o.type;
@@ -49,7 +49,7 @@ function createExternalEdits({client,store,credentialRevision=()=>0}){
   }
   const r={id:randomUUID(),symbol:o.symbol,oldId:o.clientAlgoId,params,cancel,position:await position(o.symbol),revision:credentialRevision(),phase:'CANCELING'};save(r);
   try{await client.signed('/fapi/v1/algoOrder',{clientAlgoId:o.clientAlgoId},'DELETE');}catch(e){if(e.definitiveRejection){r.phase='FAILED';save(r);}throw e;}
-  await advance(r);return {change:{phase:r.phase}};
+  await advance(r);return {change:{phase:r.phase,clientAlgoId:r.params?.clientAlgoId}};
  }
  async function monitor(){const errors=[];for(const r of list().filter(r=>!terminal.has(r.phase)))try{await advance(r);}catch(e){errors.push(e.message);}return errors;}
  return {edit,pending,monitor};

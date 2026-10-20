@@ -506,3 +506,8 @@ Estado visible en el panel: Eventos de cuenta conectados o Reconectando eventos;
 Fuentes verificadas: [sesión REST](https://developers.binance.com/en/docs/catalog/core-trading-derivatives-trading-usd-s-m-futures/api/rest-api/user-data-streams), [rutas privadas vigentes](https://www.binance.com/en-NG/support/announcement/detail/ebf9b0aa9eca4ff3804eef6fb09ba32a). Pruebas de reconexión, expiración, claves, mensajes viejos, keepalive, sanitización y ráfagas usan clientes/sockets falsos. Validación autenticada de este bloque pendiente.
 
 Pendientes vigentes: historial completo y contabilidad (comisiones/funding/cierres parciales), recuperación histórica y validación autenticada integral de los nuevos ciclos. Los eventos privados ya están integrados como invalidación de datos, no como fuente contable única.
+
+
+## Actualizacion del 20 de octubre de 2026
+
+Ver [FEATURES.md](FEATURES.md) para funciones actuales y [ARQUITECTURA.md](ARQUITECTURA.md) para tecnologia, persistencia, limites del historial visual y propuesta de fuentes informativas. Esta entrega incorpora flechas de ejecuciones, voz de cierre y configuracion de protecciones desplazable con actualizacion de datos.

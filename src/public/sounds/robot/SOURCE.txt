@@ -1,0 +1,5 @@
+Androide digital: Microsoft Pablo (Spanish, Spain), Windows SAPI recordings.
+Locally generated phonetic alphabet, digits, short, long and USDT.
+Processed with scripts/process-robot-tokens.py: speed 1.02, 85 Hz modulation,
+depth 0.68, 220-5500 Hz filters and quantization step 180.
+These samples are bundled for offline playback; no runtime speech service is required.

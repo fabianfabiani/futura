@@ -26,6 +26,7 @@ export const DEFAULT_TRADING_SETTINGS = {
   entrySoundEnabled: true,
   entrySoundVolume: 55,
   closeSoundEnabled: true,
+  closeVoiceEnabled: false,
   closeSoundVolume: 35,
   closeSoundChoice: 1,
   maxOpenPositions: 3

@@ -3,7 +3,7 @@ export const PROFILE_KEY = 'fs-alert-profiles-v1';
 export function soundSettings(value = {}) {
   const valid = id => SOUND_OPTIONS.some(sound => sound.id === id);
   const volume = Number(value.soundVolume ?? 70);
-  return { soundEnabled: value.soundEnabled !== false,
+  return { soundEnabled: value.soundEnabled !== false, voiceEnabled:value.voiceEnabled!==false,
     soundVolume: Number.isFinite(volume) ? Math.max(0, Math.min(100, volume)) : 70,
     longSound: valid(value.longSound) ? value.longSound : 'ascenso',
     shortSound: valid(value.shortSound) ? value.shortSound : 'descenso' };

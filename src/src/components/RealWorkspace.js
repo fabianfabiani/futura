@@ -77,7 +77,7 @@ export default function RealWorkspace() {
     setEditError('');
     try {const result=await commands.moveProtection(position,order,price.toLocaleString('en-US',{useGrouping:false,maximumFractionDigits:20}));
       if(mounted.current&&result?.change?.phase!=='CONFIRMED')setEditError('Binance no confirmó el cambio de TP/SL. Actualizá las protecciones antes de repetir.');
-      return result?.change?.phase==='CONFIRMED';
+      return result?.change?.phase==='CONFIRMED'?{ok:true,replacementClientId:result.change.clientAlgoId||result.change.params?.clientAlgoId}:false;
     }catch(e){return {ok:false,error:e.message};}
   };
   const controls = <Box ref={controlsRef} sx={{ display: 'grid', gap: 1 }}>

@@ -78,7 +78,8 @@ export function MarketProvider({ children }) {
     setAudioStatus('testing');
     setAudioError('');
     try {
-      await alertSound.play(type === 'LONG' ? s.longSound || 'ascenso' : s.shortSound || 'descenso', s.soundVolume ?? 70);
+      if(s.voiceEnabled)await alertSound.announce(type,'BRUSDT',s.soundVolume??70);
+      else await alertSound.play(type === 'LONG' ? s.longSound || 'ascenso' : s.shortSound || 'descenso', s.soundVolume ?? 70);
       setAudioStatus('ready');
       return true;
     } catch (error) {
@@ -114,7 +115,7 @@ export function MarketProvider({ children }) {
       for (const alert of generated) {
         const s = alert.sound;
         if (!s.soundEnabled || s.soundVolume <= 0) continue;
-        alertSound.play(alert.type === 'LONG' ? s.longSound : s.shortSound, s.soundVolume)
+        (s.voiceEnabled?alertSound.announce(alert.type,alert.symbol,s.soundVolume):alertSound.play(alert.type === 'LONG' ? s.longSound : s.shortSound, s.soundVolume))
           .then(soundReady).catch(soundFailed);
       }
     };

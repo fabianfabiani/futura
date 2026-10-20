@@ -70,7 +70,7 @@ export function RealAccountProvider({ children }) {
           if(ordersValid&&gridsValid)projection.current.settle(projectedAt,resyncAt);
           const projected=projection.current.apply({...data,openOrders:ordersValid?orders.data.orders:[],grids:gridsValid?grids.data:[]});
           const keys = new Set(projected.positions.filter(p => Number(p.quantity) !== 0).map(p => `${p.symbol}:${p.positionSide}:${Math.sign(Number(p.quantity))}`));
-          if (previous.current && [...previous.current].some(key => !keys.has(key))) sound.current?.();
+          if(previous.current)for(const key of previous.current)if(!keys.has(key))sound.current?.(false,key.split(':')[0]);
           previous.current = keys;
           if(gridsValid&&startedGridRevision===gridRevision.current)gridSounds.current.observe(projected.grids);
           setAccount(old=>projection.current.apply({ ...data, openOrders: ordersValid?orders.data.orders:(old?.openOrders||[]), grids: gridsValid&&startedGridRevision===gridRevision.current?grids.data:(old?.grids||[]) }));
@@ -92,7 +92,7 @@ export function RealAccountProvider({ children }) {
       if(projection.current.accept(state.delta))setAccount(old=>{
         const next=projection.current.apply(old);if(!next)return old;
         const keys=new Set(next.positions.map(p=>`${p.symbol}:${p.positionSide}:${Math.sign(Number(p.quantity))}`));
-        if(previous.current&&[...previous.current].some(key=>!keys.has(key)))sound.current?.();previous.current=keys;
+        if(previous.current)for(const key of previous.current)if(!keys.has(key))sound.current?.(false,key.split(':')[0]);previous.current=keys;
         entrySounds.current.observe(next.positions);gridSounds.current.observe(next.grids);return next;
       });
       // Fill/account changes get a prompt risk read; bursts share one request.
@@ -120,7 +120,7 @@ export function RealAccountProvider({ children }) {
       const identity=result.previousPosition;
       revision++; dirty=true;
       const key=`${result.symbol}:BOTH:${Math.sign(Number(identity.quantity))}`;
-      if(previous.current?.has(key)){previous.current.delete(key);sound.current?.();}
+      if(previous.current?.has(key)){previous.current.delete(key);sound.current?.(false,result.symbol);}
       setAccount(old=>old ? {...old,positions:old.positions.filter(p=>!(p.symbol===result.symbol && ['quantity','entryPrice','updateTime'].every(k=>String(p[k])===String(identity[k]))))} : old);
     };
     confirmedClose.current=receipt;

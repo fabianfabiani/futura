@@ -34,3 +34,11 @@ test('an uncertain result stays visible and cannot resend by double-clicking Sav
  await act(async()=>{button('Guardar cambios').click();button('Guardar cambios').click();});
  expect(engine.actions.configurePosition).toHaveBeenCalledTimes(1);expect(button('Guardar cambios').disabled).toBe(true);expect(document.body.textContent).toContain('Cambio pendiente de confirmar');
 });
+test('refresh keeps edited SL but adopts an untouched TP changed remotely',async()=>{
+ await open();act(()=>document.querySelector('[role="dialog"] input[type="checkbox"]').click());
+ engine={...engine,positions:[{...position,orders:[{id:'remote-tp',type:'TAKE_PROFIT_MARKET',triggerPrice:'97',status:'NEW'}]}]};
+ await act(async()=>root.render(view()));
+ act(()=>button('Actualizar datos').click());
+ await act(async()=>button('Guardar cambios').click());
+ expect(engine.actions.configurePosition).toHaveBeenCalledWith(engine.positions[0],[{kind:'SL',order:undefined,enabled:true,price:'103',percent:'3'}]);
+});

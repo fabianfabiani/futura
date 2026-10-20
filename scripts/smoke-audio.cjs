@@ -21,10 +21,13 @@ app.whenReady().then(async () => {
   win = new BrowserWindow({ show: false, webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false } });
   win.webContents.on('render-process-gone', (_event, details) => finish(1, `FAIL: renderer ${details.reason} (${details.exitCode})`));
   const alert = fs.readFileSync(path.join(root, 'src/src/services/alertSound.js'), 'utf8')
+    .replace("import {playRobot} from './robotVoice';", '')
     .replace('export const SOUND_OPTIONS', 'const SOUND_OPTIONS')
     .replace('export class AlertSound', 'class AlertSound').replace('export default alertSound;', '');
   const trade = fs.readFileSync(path.join(root, 'src/src/services/tradeSound.js'), 'utf8')
+    .replace("import alertSound from './alertSound';", '')
     .replace('export default tradeSound;', '');
+  const robot = fs.readFileSync(path.join(root,'src/src/services/robotVoice.js'),'utf8').replaceAll('export function','function').replaceAll('export async function','async function');
   const fixture = path.join(temp, 'audio.html');
   fs.writeFileSync(fixture, '<!doctype html><title>FuturaSignals audio regression test</title>');
   await win.loadFile(fixture);
@@ -32,6 +35,7 @@ app.whenReady().then(async () => {
     const result = await win.webContents.executeJavaScript(`(async () => {
       const process = { env: { PUBLIC_URL: ${JSON.stringify(pathToFileURL(path.join(root, 'src/build')).href)} } };
       ${alert}
+      ${robot}
       ${trade}
       const completed = [];
       for (const sound of SOUND_OPTIONS) {
@@ -40,6 +44,10 @@ app.whenReady().then(async () => {
       }
       await alertSound.play('ascenso', 30);
       await alertSound.play('descenso', 30);
+      await alertSound.announce('SHORT','BRUSDT',0);
+      await alertSound.announce('LONG','BTCUSDT',0);
+      await alertSound.announce('CLOSED','BTCUSDT',0);
+      completed.push('robot-short-brusdt','robot-long-btcusdt','robot-btcusdt-cerrado');
       await tradeSound.play(30);
       await new Promise(resolve => setTimeout(resolve, 250));
       await alertSound.context.close();

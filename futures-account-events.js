@@ -14,7 +14,8 @@ function normalizeAccountEvent(data) {
  if(data.e==='ORDER_TRADE_UPDATE'){
   const o=data.o;
   if(!o||!symbol(o.s)||!Number.isSafeInteger(o.i)||o.i<0||typeof o.c!=='string'||o.c.length>100||!['BUY','SELL'].includes(o.S)||!['BOTH','LONG','SHORT'].includes(o.ps)||!['NEW','PARTIALLY_FILLED',...terminal].includes(o.X)||![o.q,o.p,o.z,o.ap].every(numeric)||Number(o.q)<=0||Number(o.z)<0||Number(o.z)>Number(o.q)||typeof o.o!=='string')return null;
-  return {...base,order:{id:'order:'+o.i,orderId:o.i,clientOrderId:o.c,symbol:o.s,side:o.S,positionSide:o.ps,type:o.o,status:o.X,price:o.p,quantity:o.q,filled:o.z,averagePrice:o.ap,timeInForce:o.f,triggerPrice:numeric(o.sp)?o.sp:'0',reduceOnly:o.R===true,closePosition:o.cp===true,...(['MARK_PRICE','CONTRACT_PRICE'].includes(o.wt)?{workingType:o.wt}:{})}};
+  const fill=o.x==='TRADE'&&Number.isSafeInteger(o.t)&&o.t>=0&&numeric(o.L)&&Number(o.L)>0&&numeric(o.l)&&Number(o.l)>0?{id:String(o.t),orderId:String(o.i),symbol:o.s,side:o.S,price:o.L,quantity:o.l,time:Number.isSafeInteger(o.T)?o.T:data.T,commission:numeric(o.n)?o.n:'0',commissionAsset:o.N||'USDT',realizedPnl:numeric(o.rp)?o.rp:'0'}:null;
+  return {...base,...(fill?{fill}:{}),order:{id:'order:'+o.i,orderId:o.i,clientOrderId:o.c,symbol:o.s,side:o.S,positionSide:o.ps,type:o.o,status:o.X,price:o.p,quantity:o.q,filled:o.z,averagePrice:o.ap,timeInForce:o.f,triggerPrice:numeric(o.sp)?o.sp:'0',reduceOnly:o.R===true,closePosition:o.cp===true,...(['MARK_PRICE','CONTRACT_PRICE'].includes(o.wt)?{workingType:o.wt}:{})}};
  }
  return null;
 }

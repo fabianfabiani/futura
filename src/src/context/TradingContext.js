@@ -1,3 +1,4 @@
+import alertSound from '../services/alertSound';
 import useMarkPrices from './useMarkPrices';
 import { migrateSizing } from '../services/tradeSizing';
 import useContractRules from './useContractRules';
@@ -114,14 +115,14 @@ export function TradingProvider({ children }) {
   const [closedPositions, setClosedPositions] = useState(initialAccount.history);
   const [realizedPnl, setRealizedPnl] = useState(initialAccount.realizedPnl);
   const realizedPnlRef = useRef(initialAccount.realizedPnl);
-  const playCloseSound = useCallback(async (test = false) => {
+  const playCloseSound = useCallback(async (test = false, symbol = 'BTCUSDT') => {
     const s = settingsRef.current;
     if (!test && (!s.closeSoundEnabled || !(s.closeSoundVolume > 0))) return false;
-    try { await tradeSound.playClose(s.closeSoundVolume, s.closeSoundChoice); return true; }
+    try { if(s.closeVoiceEnabled)await alertSound.announce('CLOSED',symbol,s.closeSoundVolume);else await tradeSound.playClose(s.closeSoundVolume, s.closeSoundChoice); return true; }
     catch { return false; }
   }, []);
   const recordClosed = useCallback(closed => {
-    if (closed.some(p => p.quantity > 0 && p.closeReason !== 'PARCIAL')) playCloseSound();
+    for(const p of closed.filter(p => p.quantity > 0 && p.closeReason !== 'PARCIAL'))playCloseSound(false,p.symbol);
     realizedPnlRef.current += closed.reduce((sum, p) => sum + Number(p.pnl || 0), 0);
     setRealizedPnl(realizedPnlRef.current);
     setClosedPositions(old => [...closed, ...old].slice(0, 200));

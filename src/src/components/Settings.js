@@ -43,6 +43,8 @@ export default function Settings() {
     </Box>
     <Box sx={{ display: 'grid', gap: 1.5, minWidth: 0 }}>
       <Typography variant="subtitle1">Sonidos de alerta</Typography>
+      <FormControlLabel label="Voz masculina · Androide digital" control={<Switch checked={draft.voiceEnabled!==false} onChange={(_,checked)=>update('voiceEnabled',checked)}/>}/>
+      {draft.voiceEnabled!==false&&<Typography variant="caption">Dice solamente long o short y el par deletreado. Voz local, sin conexión adicional.</Typography>}
       <FormControlLabel label="Activar sonidos de alertas" control={<Switch
         checked={draft.soundEnabled !== false}
         onChange={(_, checked) => update('soundEnabled', checked)} />} />
@@ -60,7 +62,7 @@ export default function Settings() {
         borderLeft: '3px solid', borderLeftColor: type === 'LONG' ? 'success.main' : 'error.main',
         backgroundColor: alpha(theme.palette[type === 'LONG' ? 'success' : 'error'].main, 0.06)
       })}>
-        <TextField size="small" select fullWidth label={'Sonido para ' + type} SelectProps={{ native: true }}
+        <TextField disabled={draft.voiceEnabled!==false} size="small" select fullWidth label={'Sonido alternativo para ' + type} SelectProps={{ native: true }}
           color={type === 'LONG' ? 'success' : 'error'}
           value={type === 'LONG' ? draft.longSound || 'ascenso' : draft.shortSound || 'descenso'}
           onChange={set(type === 'LONG' ? 'longSound' : 'shortSound')}>

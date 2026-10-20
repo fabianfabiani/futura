@@ -33,13 +33,14 @@ function createAutomaticTrading({client,orders,store,credentialRevision=()=>0,no
  const reportStop=message=>{try{onStop({at:now(),message});}catch{/* Diagnostic failure must never keep trading enabled. */}};
  function stop(message='Automático REAL detenido. Posiciones y grids existentes siguen gestionándose.') {const wasEnabled=!!session;generation++;session=null;stoppedReason=message;if(wasEnabled)reportStop(message);return state(message);}
  function state(message){
-  if(session&&(now()>session.leaseUntil||now()<session.armedAt||session.revision!==credentialRevision())){
+  if(session&&(now()<session.armedAt||session.revision!==credentialRevision())){
    stoppedReason=session.revision!==credentialRevision()?'Automático detenido: cambió la cuenta.':now()<session.armedAt?'Automático detenido: cambió el reloj.':'Automático detenido: la interfaz no respondió durante 30 segundos.';
    session=null;reportStop(stoppedReason);
   }
-  return {enabled:!!session,armedAt:session?.armedAt,token:session?.token,config:session?.config,records:records().slice(0,500),message:message||(!session?stoppedReason:undefined)};
+  const paused=!!session&&now()>session.leaseUntil;
+  return {enabled:!!session,paused,armedAt:session?.armedAt,token:session?.token,config:session?.config,records:records().slice(0,500),message:message||(paused?'Automático en pausa: esperando comunicación de la interfaz.':!session?stoppedReason:undefined)};
  }
- function guard(token){state();if(!session||session.token!==token)throw Error(!session?stoppedReason:'La sesión automática cambió.');}
+ function guard(token,allowPaused=false){const s=state();if(!session||session.token!==token)throw Error(!session?stoppedReason:'La sesión automática cambió.');if(s.paused&&!allowPaused)throw Error(s.message);}
  async function arm(input){
   if(busy)throw Error('Esperá que termine la operación automática en curso.');
   session=null;const epoch=++generation;
@@ -54,14 +55,18 @@ function createAutomaticTrading({client,orders,store,credentialRevision=()=>0,no
   session={token:randomUUID(),config,armedAt:now(),leaseUntil:now()+leaseMs,revision:credentialRevision()};
   return state();
  }
- function pulse({token}={}){guard(token);session.leaseUntil=now()+leaseMs;return state();}
+ function pulse({token}={}){guard(token,true);session.leaseUntil=now()+leaseMs;return state();}
  function update({token,config}={}){
-  guard(token);const next=validateAutomaticConfig(config);
-  session={...session,config:next};return state();
+  guard(token,true);const next=validateAutomaticConfig(config);
+  session={...session,config:next,updatedAt:now()};return state();
  }
  async function signal(input={}){
-  guard(input.token);const frozen=session;
+  guard(input.token,true);const frozen=session;
   const a=input.alert,p=frozen.config.profiles.find(p=>p.id===a?.profileId);
+  if(a&&typeof a.id==='string'&&a.id.length<=220&&/^[\p{L}\p{N}]{1,40}USDT$/u.test(a.symbol)&&Number.isSafeInteger(a.timestamp)&&a.timestamp>=frozen.armedAt&&a.timestamp<frozen.updatedAt){
+   if(seen.has(a.id))return {status:'DUPLICATE',message:'Alerta ya procesada.'};
+   seen.set(a.id,now());const skipped={id:a.id,symbol:a.symbol,profileId:a.profileId,profileName:p?.name||a.profileName,direction:a.type,at:now(),alertAt:a.timestamp,status:'SKIPPED',message:'La configuración cambió después de esta alerta; se esperan señales nuevas.'};save(skipped);return skipped;
+  }
   if(!a||typeof a.id!=='string'||a.id.length>220||!/^[\p{L}\p{N}]{1,40}USDT$/u.test(a.symbol)||!Number.isSafeInteger(a.timestamp)||a.timestamp<frozen.armedAt||a.timestamp>now()+1000||!p)throw Error('Alerta antigua o de un perfil no habilitado.');
   const change=Number(a.change),price=Number(a.price),volume=Number(a.volume24h);
   if(![change,price,volume].every(Number.isFinite)||price<=0||volume<0||Math.abs(change)<p.threshold||price<p.minPrice||volume<p.minVolume||p.direction==='UP'&&change<0||p.direction==='DOWN'&&change>0||p.whitelist.length&&!p.whitelist.includes(a.symbol)||a.type!==(change>0?'SHORT':'LONG'))throw Error('La alerta no cumple el perfil activado.');
@@ -77,7 +82,7 @@ function createAutomaticTrading({client,orders,store,credentialRevision=()=>0,no
   if(previous)await previous;
   busy=true;
   try{
-   const check=(stage)=>{try{guard(frozen.token);if(stage!=='GRID'&&now()-a.timestamp>15000)throw Error('La señal venció antes de enviar.');}catch(error){if(stage!=='GRID')error.automaticSkip=true;throw error;}};
+   const check=(stage)=>{try{guard(frozen.token,stage==='GRID');if(stage!=='GRID'&&now()-a.timestamp>15000)throw Error('La señal venció antes de enviar.');}catch(error){if(stage!=='GRID')error.automaticSkip=true;throw error;}};
    check.timing=stage=>{if(['preparedAt','sentAt','acknowledgedAt'].includes(stage))record.timings[stage]=now();};
    check();
    const result=await orders.executeAutomatic(frozen.config,{symbol:a.symbol,side:a.type==='LONG'?'BUY':'SELL',id:a.id},check);
