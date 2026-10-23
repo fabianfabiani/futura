@@ -178,3 +178,10 @@ test('close cancels independent levels with bounded concurrency and confirms eve
  await f.grid.control({id:r.id,action:'CANCEL'});
  assert.equal(f.state.deletes,5);assert.equal(maximum,3);assert.equal(f.grid.list()[0].status,'CANCELED');
 });
+
+test('idle native grid sync reuses its fresh snapshot without duplicate account reads',async()=>{
+ const f=fixture();await f.activate(2);let reads=0;
+ const original=f.client.snapshot;f.client.snapshot=async()=>{reads++;return original();};
+ await f.grid.syncNative();assert.equal(reads,1);assert.equal(f.state.posts.length,2);
+ fillLevel(f,0);await f.grid.syncNative();assert.ok(f.state.rebases.length>0);
+});

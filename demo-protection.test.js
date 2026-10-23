@@ -377,3 +377,22 @@ test('background protection maintenance yields between complete groups',async()=
  let checks=0;f.requests.length=0;await f.protection.monitor(undefined,()=>++checks>1);
  assert.equal(checks,2);assert.equal(f.requests.filter(r=>r.path.endsWith('/algoOrder')&&r.method==='GET').length,2);
 });
+
+test('monitor recovers never-sent protection after a pre-dispatch read failure without duplicating SL',async()=>{
+ const f=fixture();const mark=f.client.markPrice;let reads=0;
+ f.client.markPrice=async()=>{if(++reads===2)throw Error('network');return mark();};
+ await assert.rejects(f.protection.install('BTCUSDT',settings),/network/);
+ assert.deepEqual(f.protection.active('BTCUSDT').legs.map(l=>l.status),['NEW','PLANNED']);
+ f.client.markPrice=mark;await f.protection.monitor();await f.protection.monitor();
+ assert.equal(f.requests.filter(r=>r.method==='POST').length,2);
+ assert.ok(f.protection.active('BTCUSDT').legs.every(l=>l.status==='NEW'));
+});
+test('planned protection recovery refuses changed positions and crossed prices',async()=>{
+ for(const changed of [true,false]){
+ const f=fixture();f.client.markPrice=async()=>{throw Error('network');};
+ await assert.rejects(f.protection.install('BTCUSDT',settings));
+ f.client.markPrice=async()=>({markPrice:changed?'100':'90'});
+ if(changed)f.positions([{symbol:'BTCUSDT',quantity:'2',entryPrice:'100'}]);
+ await f.protection.monitor();assert.equal(f.requests.filter(r=>r.method==='POST').length,0);
+ }
+});

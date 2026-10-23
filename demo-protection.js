@@ -341,6 +341,7 @@ function createDemoProtection({ client, store }) {
     for (const group of list().filter(g => !g.closed&&(!symbol||g.symbol===symbol))) {
       if(shouldYield())break;
       try {
+        const recoverPlanned = group.legs.some(l => l.status === 'PLANNED') && group.legs.every(l => ['PLANNED', 'NEW'].includes(l.status));
         if (group.change && !['CONFIRMED', 'FAILED'].includes(group.change.phase)) await advanceMove(group);
         for (const leg of group.legs) await query(group, leg);
         const position = await positionFor(group.symbol);
@@ -351,6 +352,11 @@ function createDemoProtection({ client, store }) {
             const contract = (await client.exchangeInfo()).symbols.find(s => s.symbol === group.symbol);
             group.tickSize = contract?.filters.find(f => f.filterType === 'PRICE_FILTER')?.tickSize;
           }
+          // Recover only never-dispatched legs. Unknown/rejected/canceled legs
+          // remain reviewable, and a new position cycle must not inherit them.
+          if (recoverPlanned && samePosition(group, position) && (!group.positionVersion || String(group.positionVersion) === String(position.updateTime)) &&
+              (!group.change || ['CONFIRMED', 'FAILED'].includes(group.change.phase)) &&
+              group.legs.some(l => l.status === 'PLANNED') && group.legs.every(l => ['PLANNED', 'NEW'].includes(l.status))) await sendPlanned(group);
           group.message = !samePosition(group, position) ? 'La posición cambió; revisá los niveles antes de continuar.' :
             group.legs.every(l => l.status === 'NEW') ? (group.settings.trailing ? 'TP y SL activos; trailing gestionado por Electron.' : 'TP y SL activos.') : 'Protección incompleta o en ejecución: revisá el estado.';
           save(group);

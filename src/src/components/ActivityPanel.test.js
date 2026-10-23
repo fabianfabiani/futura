@@ -15,7 +15,7 @@ test('each position occupies one row with its result bar and selection independe
     act(() => root.render(<ActivityPanel />));
     const rows = host.querySelectorAll('tbody tr');
     expect(rows).toHaveLength(1);
-    expect(rows[0].querySelectorAll('td')).toHaveLength(12);
+    expect(rows[0].querySelectorAll('td')).toHaveLength(13);
     expect(rows[0].textContent).toContain('-1,00 USDT');
     act(() => rows[0].click()); expect(mockSelect).toHaveBeenCalledWith('BTCUSDT');
     expect(host.querySelector('table[aria-label="Órdenes de BTCUSDT"]')).toBeNull();

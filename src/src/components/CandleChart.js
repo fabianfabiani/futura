@@ -3,16 +3,17 @@ import { saveViewport, readViewport } from '../services/chartViewport';
 import { displayPrice } from '../services/displayNumbers';
 import ChartRuler from './ChartRuler';
 import ExecutionMarkers from './ExecutionMarkers';
+import SettingsOutlinedIcon from '@mui/icons-material/SettingsOutlined';
 import ChartOrders, { chartLevels } from './ChartOrders';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Box, Button, Checkbox, FormControlLabel, MenuItem, TextField, Typography } from '@mui/material';
+import { Box, Button, Checkbox, FormControlLabel, MenuItem, TextField, Typography, IconButton, Dialog, DialogTitle, DialogContent, DialogActions, Switch } from '@mui/material';
 import { createChart, CandlestickSeries, HistogramSeries, LineSeries, CrosshairMode, LineStyle } from 'lightweight-charts';
 import { INTERVALS, loadCandles, mergeCandles, subscribeCandles } from '../services/candleFeed';
 import { rsi, stochastic } from '../services/chartIndicators';
 
 const candleViews = new Map();
 const KEY = 'fs-chart-preferences-v1';
-const defaults = { interval: '5m', volume: true, rsi: true, stochastic: true, rsiPeriod: 14, stochPeriod: 14, smooth: 3, signal: 3 };
+const defaults = { interval: '5m', executions: true, volume: true, rsi: true, stochastic: true, rsiPeriod: 14, stochPeriod: 14, smooth: 3, signal: 3 };
 function readPreferences() {
   try {
     const saved = JSON.parse(localStorage.getItem(KEY)) || {};
@@ -145,7 +146,7 @@ function ChartCanvas({ height, symbol, prefs, position, markPrice, markPriceMaxA
     <Box sx={{ position: 'relative' }}>
       <Box ref={container} aria-label={`Velas japonesas de ${symbol}, ${prefs.interval}`} sx={{ cursor: 'crosshair', height: height || { xs: 380, lg: 'clamp(280px, 46vh, 560px)' }, width: '100%' }} />
       <ChartRuler api={api} enabled={ruler} onDone={onRulerDone} candles={candles} />
-      <ExecutionMarkers api={api} symbol={symbol} real={real} candles={candles} simulated={simulatedFills}/>
+      {prefs.executions !== false && <ExecutionMarkers api={api} symbol={symbol} real={real} candles={candles} simulated={simulatedFills}/>}
       <ChartOrders onVisualPrice={setVisualOrder} real={real} readOnly={readOnly} currentPrice={candles[candles.length - 1]?.close} api={api} position={position} onEdit={onEditOrder} onClose={onClosePosition} live={status === 'En vivo'} />
     </Box>
   </>;
@@ -153,6 +154,7 @@ function ChartCanvas({ height, symbol, prefs, position, markPrice, markPriceMaxA
 
 export default function CandleChart(props) {
   const [prefs, setPrefs] = useState(readPreferences), [configure, setConfigure] = useState(false), [ruler, setRuler] = useState(false);
+  const [chartSettings, setChartSettings] = useState(false);
   useEffect(() => { try { localStorage.setItem(KEY, JSON.stringify(prefs)); } catch { /* Chart remains usable without persistence. */ } }, [prefs]);
   const change = (key, value) => setPrefs(old => ({ ...old, [key]: value }));
   return <Box sx={{ minWidth: 0 }}>
@@ -164,6 +166,7 @@ export default function CandleChart(props) {
       {[['volume', 'Volumen'], ['rsi', 'RSI'], ['stochastic', 'Estocástico']].map(([key, label]) => <FormControlLabel key={key} sx={{ mr: 0, '& .MuiCheckbox-root': { p: .5 } }} control={<Checkbox size="small" checked={!!prefs[key]} onChange={e => change(key, e.target.checked)} />} label={<Typography variant="caption">{label}</Typography>} />)}
       <Button size="small" aria-pressed={ruler} variant={ruler ? 'contained' : 'text'} onClick={() => setRuler(!ruler)} title="Clic inicial, mové el mouse y clic final. Clic derecho o Escape cancela.">Regla</Button>
       <Button size="small" onClick={() => setConfigure(!configure)}>Parámetros</Button>
+      <IconButton size="small" aria-label="Configuración del gráfico" onClick={() => setChartSettings(true)}><SettingsOutlinedIcon fontSize="small"/></IconButton>
       {props.quote && <Box sx={{ ml: 'auto', display: 'flex', gap: 1, alignItems: 'center', whiteSpace: 'nowrap' }}>
         <Typography variant="caption">Vol. 24 h: {Number.isFinite(Number(props.quote.volume24h)) ? (Number(props.quote.volume24h) / 1000000).toLocaleString('es-AR', { maximumFractionDigits: 0 }) + ' M USDT' : '—'}</Typography>
         <Typography variant="body2">{price(props.quote.price)}</Typography>
@@ -173,6 +176,11 @@ export default function CandleChart(props) {
     {configure && <Box sx={{ display: 'flex', gap: 1, py: 1, flexWrap: 'wrap' }}>
       {[['rsiPeriod', 'Período RSI'], ['stochPeriod', 'Período estocástico'], ['smooth', 'Suavizado K'], ['signal', 'Período D']].map(([key, label]) => <TextField key={`${key}-${prefs[key]}`} label={label} type="number" size="small" defaultValue={prefs[key]} inputProps={{ min: 2, max: 100 }} sx={{ width: 145 }} onBlur={e => { const n = Number(e.target.value); if (Number.isInteger(n) && n >= 2 && n <= 100) change(key, n); else e.target.value = prefs[key]; }} />)}
     </Box>}
+    <Dialog open={chartSettings} onClose={() => setChartSettings(false)}>
+      <DialogTitle>Configuración del gráfico</DialogTitle>
+      <DialogContent><FormControlLabel control={<Switch checked={prefs.executions !== false} onChange={e => change('executions', e.target.checked)}/>} label="Mostrar flechas de ejecuciones"/><Typography variant="body2">Ocultarlas conserva el registro de las ejecuciones.</Typography></DialogContent>
+      <DialogActions><Button onClick={() => setChartSettings(false)}>Cerrar</Button></DialogActions>
+    </Dialog>
     <ChartCanvas key={`${props.symbol}-${prefs.interval}`} {...props} prefs={prefs} ruler={ruler} onRulerDone={() => setRuler(false)} />
     <Typography variant="caption" color="text.secondary">Velas de operaciones · Binance Futures · Gráficos con TradingView Lightweight Charts™</Typography>
   </Box>;

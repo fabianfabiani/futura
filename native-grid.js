@@ -75,7 +75,9 @@ function createNativeGrid({client,save,list,protection,trailing,n,text,S,identit
   const prior=r.expected;
   for(const l of r.levels.filter(l=>sent(l)&&!terminal.has(l.exchangeStatus)))await query(r,l,true);
   const changed=r.levels.some(l=>n(l.executedQty||'0')!==n(l.appliedQty||'0'));
-  let position=(await client.snapshot()).positions.find(p=>p.symbol===r.symbol);
+  // A fresh account snapshot was already read above. Only re-read after fills
+  // or a pending rebase; idle grids should not duplicate account REST traffic.
+  let position=changed||r.rebasePending?(await client.snapshot()).positions.find(p=>p.symbol===r.symbol):initial;
   if(!position||(Number(position.quantity)>0)!==(r.direction==='LONG'))return cancel(r);
   const expected=n(String(r.basePosition.quantity).replace(/^-/,''))+r.levels.reduce((a,l)=>a+n(l.executedQty||'0'),0n);
   if(n(String(position.quantity).replace(/^-/,''))!==expected){

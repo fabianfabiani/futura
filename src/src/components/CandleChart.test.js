@@ -18,6 +18,10 @@ test('navigating away and back restores horizontal space and manual price scale'
  const host=document.createElement('div'),root=createRoot(host);
  await act(async()=>root.render(<CandleChart symbol="VIEWUSDT" height={400}/>));
  await act(async()=>mockFeed.onData([{time:100,open:100,high:101,low:99,close:100,volume:1},{time:200,open:100,high:101,low:99,close:100,volume:1}],true));
+ await act(async()=>host.querySelector('[aria-label="Configuración del gráfico"]').click());
+ const toggle=Array.from(document.querySelectorAll('input[type="checkbox"]')).find(el=>el.closest('label')?.textContent.includes('Mostrar flechas'));
+ expect(toggle).toBeTruthy();await act(async()=>toggle.click());
+ expect(JSON.parse(localStorage.getItem('fs-chart-preferences-v1')).executions).toBe(false);
  charts[0].timeScale().setVisibleLogicalRange({from:-25,to:30});
  await act(async()=>root.render(null));
  await act(async()=>root.render(<CandleChart symbol="VIEWUSDT" height={400}/>));

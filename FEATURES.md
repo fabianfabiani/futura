@@ -76,3 +76,11 @@ Panel SVG de tres columnas rojas conectado a Web Audio AnalyserNode: negro en si
 
 
 Historial REAL paginado: 15 operaciones por página, carga de detalles solo de esa página y conservación completa de los datos para estadísticas. Se elimina el refresco rápido cuando la caché no tiene consultas pendientes.
+
+## Correcciones 1.1.4 · 23 de octubre de 2026
+
+- Rueda junto a Parámetros: mostrar/ocultar flechas sin borrar ejecuciones. Preferencia persistente.
+- Tamaño USDT junto a Margen: valor absoluto de cantidad × precio de marca, sin órdenes pendientes.
+- Menos consultas de cuenta al conciliar grids sin nuevas ejecuciones.
+- Los rechazos explícitos por límite y la pausa local antes del envío no dejan una modificación incierta bloqueando el motor. Los timeouts siguen requiriendo conciliación.
+- El monitor completa protecciones PLANNED nunca enviadas si la identidad de posición y los niveles siguen válidos. No repite envíos UNKNOWN ni reabre posiciones. El automático detenido requiere activación del usuario después de resolver la causa.

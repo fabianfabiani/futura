@@ -6,7 +6,7 @@ function fixture(extra={}){
  const algos=new Map([['external',old]]),calls=[],state={};
  const client={snapshot:async()=>({positions}),exchangeInfo:async()=>({symbols:[{symbol:'BTCUSDT',status:'TRADING',filters:[{filterType:'PRICE_FILTER',tickSize:'0.1',minPrice:'0.1',maxPrice:'100000'}]}]}),signed:async(path,p,method='GET')=>{
   calls.push({method,p:structuredClone(p)});
-  if(method==='DELETE'){if(state.deleteTimeout)throw Error('timeout');old.algoStatus='CANCELED';if(state.afterCancel)state.afterCancel();return {};}
+  if(method==='DELETE'){if(state.deleteRejected)throw Object.assign(Error('rate limit'),{definitiveRejection:true});if(state.deleteTimeout)throw Error('timeout');old.algoStatus='CANCELED';if(state.afterCancel)state.afterCancel();return {};}
   if(method==='POST'){const row={...p,orderType:p.type,algoStatus:'NEW'};algos.set(p.clientAlgoId,row);if(state.badQuantity)row.quantity='99';if(state.closeImpliesReduce)row.reduceOnly=true;if(state.postTimeout)throw Error('timeout');return row;}
   const row=algos.get(p.clientAlgoId);if(!row)throw Error('unknown order');return structuredClone(row);
  }};
@@ -31,3 +31,11 @@ test('wrong replacement quantity remains unresolved and never retries POST',asyn
 test('different credentials cannot resume an ambiguous edit',async()=>{const f=fixture();f.state.postTimeout=true;await assert.rejects(f.engine.edit(f.input));f.key();const before=f.calls.length;await f.engine.monitor();assert.equal(f.calls.length,before);assert.equal(f.engine.pending(),true);});
 
 test('close-all replacement accepts Binance implicit reduce-only without sending incompatible fields',async()=>{const f=fixture({closePosition:true,quantity:'0'});f.state.closeImpliesReduce=true;await f.engine.edit(f.input);assert.equal(f.engine.pending(),false);assert.equal(f.calls.find(c=>c.method==='POST').p.reduceOnly,undefined);});
+
+test('explicit rejected cancellation releases the edit lock without replacing the live order',async()=>{
+ const f=fixture();f.state.deleteRejected=true;
+ await assert.rejects(f.engine.edit(f.input),/rate limit/);
+ assert.equal(f.engine.pending(),false);assert.equal(f.old.algoStatus,'NEW');
+ await f.engine.monitor();assert.equal(f.calls.filter(c=>c.method==='DELETE').length,1);
+ assert.equal(f.calls.filter(c=>c.method==='POST').length,0);
+});

@@ -62,3 +62,9 @@ React/MUI mantiene los paneles laterales ligados a `layout.top`. La altura `noti
 
 
 Historial 1.1.3: closedHistory acepta limit=15/offset opcionales; historyPage recorta la respuesta IPC, sin borrar la caché. Statistics sigue recibiendo todos los ciclos. getAll informa refreshing solo para lecturas de Binance en curso, no por iniciar un recorrido de caché. RealHistory renderiza 15 filas; respaldo de consulta de 10 s, 2 s al refrescar, y avisos historyUpdated conservados.
+
+## Mantenimiento 1.1.4
+
+La rueda usa Material UI (SettingsOutlined, Dialog, Switch). La preferencia `executions` vive en `fs-chart-preferences-v1` de localStorage; desactivar desmonta ExecutionMarkers y conserva su caché. Tamaño USDT se calcula en PositionCells, para REAL y simulación.
+
+native-grid reutiliza el snapshot fresco inicial cuando no hay fills ni rebase pendiente. Conserva la consulta adicional ante cambios. binance-demo distingue rechazos explícitos -1003/-1015 y bloqueos locales no despachados de respuestas de resultado incierto. No reintenta escrituras automáticamente. demo-protection recupera solamente piernas PLANNED, con identidad de posición y precio vigentes; UNKNOWN, REJECTED y canceladas no se reenvían.

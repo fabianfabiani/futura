@@ -172,3 +172,14 @@ test('exchange rules share one short-lived read and refresh after expiry',async(
  const [a,b]=await Promise.all([client.exchangeInfo(),client.exchangeInfo()]);assert.equal(calls,1);a.symbols[0].symbol='BAD';assert.equal(b.symbols[0].symbol,'BTCUSDT');
  await client.exchangeInfo();assert.equal(calls,1);time+=60001;await client.exchangeInfo();assert.equal(calls,2);
 });
+
+test('explicit rate rejection and local cooldown never leave an uncertain write',async()=>{
+ let calls=0;
+ const client=createDemoClient({credentials,now:()=>1000,fetchImpl:async url=>{
+  if(new URL(url).pathname.endsWith('/time'))return response({serverTime:1000});
+  calls++;return {ok:false,status:429,headers:{get:()=> '60'},json:async()=>({code:-1003})};
+ }});
+ await assert.rejects(client.signed('/fapi/v1/order',{},'POST'),e=>e.code===-1003&&e.definitiveRejection===true);
+ await assert.rejects(client.signed('/fapi/v1/order',{},'POST'),e=>e.notDispatched===true&&e.definitiveRejection===true);
+ assert.equal(calls,1);
+});
