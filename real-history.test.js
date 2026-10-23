@@ -76,3 +76,10 @@ test('all-symbol history reads serially and yields to order priority between sym
  busy=true;release();await cache.refresh();assert.deepEqual(calls,['BTCUSDT']);
  busy=false;const task=cache.refresh(['ETHUSDT']);await new Promise(r=>setImmediate(r));assert.deepEqual(calls,['BTCUSDT','ETHUSDT']);release();await task;
 });
+
+test('history pagination returns fifteen cycles without truncating saved data or statistics',()=>{
+ const {historyPage}=require('./real-history'),data={cycles:Array.from({length:40},(_,i)=>({id:i})),symbol:null};
+ assert.equal(historyPage(data).cycles.length,40);
+ const page=historyPage(data,{limit:15,offset:15});assert.equal(page.total,40);assert.deepEqual(page.cycles.map(r=>r.id),Array.from({length:15},(_,i)=>i+15));
+ assert.equal(data.cycles.length,40);assert.equal(historyPage(data,{limit:15,offset:999}).offset,30);
+});

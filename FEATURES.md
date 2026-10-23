@@ -73,3 +73,6 @@ Panel SVG de tres columnas rojas conectado a Web Audio AnalyserNode: negro en si
 - Flechas: caché de ejecuciones inmediata, coordenadas por tiempo/precio y recuperación al recrear el gráfico.
 - Líneas de órdenes conservan su precio real: las etiquetas con flecha indican niveles fuera de escala; «Ver todas las órdenes» ajusta el gráfico.
 - Trailing: despertar por WebSocket, marcas de tiempo de disparo y envío; cancelación del grid en grupos de hasta tres, confirmando cada resultado antes del cierre.
+
+
+Historial REAL paginado: 15 operaciones por página, carga de detalles solo de esa página y conservación completa de los datos para estadísticas. Se elimina el refresco rápido cuando la caché no tiene consultas pendientes.

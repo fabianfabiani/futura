@@ -59,3 +59,6 @@ Panel SVG de tres columnas rojas conectado a Web Audio AnalyserNode: negro en si
 
 ### Actualización 1.1.2
 React/MUI mantiene los paneles laterales ligados a `layout.top`. La altura `notice` de la franja informativa se valida y guarda en `fs-workspace-layout` (localStorage). NewsTicker repite suficientes filas para cubrir el viewport durante todo el ciclo CSS. El historial recibe `historyUpdated` por IPC después de persistir la caché; ese aviso no dispara otra consulta de cuenta. ExecutionMarkers carga primero `cachedOnly`, después concilia REST y aplica fills del WebSocket, preservando precio y timestamp. El trailing despierta con el flujo de precios y conserva el sondeo de respaldo; la cancelación de reentradas limita la concurrencia a tres y mantiene las verificaciones de identidad y estado terminal.
+
+
+Historial 1.1.3: closedHistory acepta limit=15/offset opcionales; historyPage recorta la respuesta IPC, sin borrar la caché. Statistics sigue recibiendo todos los ciclos. getAll informa refreshing solo para lecturas de Binance en curso, no por iniciar un recorrido de caché. RealHistory renderiza 15 filas; respaldo de consulta de 10 s, 2 s al refrescar, y avisos historyUpdated conservados.

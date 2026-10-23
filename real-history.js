@@ -126,8 +126,14 @@ function createHistoryCache({read,store,scope,now=Date.now,canRead=()=>true}){
   const selected=new Set([...saved,...symbols]);
   void refresh([...selected],force).catch(()=>{});
   const entries=Object.entries(store.get()).filter(([k])=>k.startsWith(prefix)).map(([,v])=>v.data);
-  return {environment,symbol:null,cycles:entries.flatMap(d=>d.cycles||[]).sort((a,b)=>b.closedAt-a.closedAt),limitReached:entries.some(d=>d.limitReached),refreshing:!!refreshTask||[...selected].some(s=>inflight.has(prefix+s))};
+  return {environment,symbol:null,cycles:entries.flatMap(d=>d.cycles||[]).sort((a,b)=>b.closedAt-a.closedAt),limitReached:entries.some(d=>d.limitReached),refreshing:[...selected].some(s=>inflight.has(prefix+s))};
  }
  return {get,getAll,invalidate,refresh};
 }
-module.exports={buildClosedHistory,readClosedHistory,createHistoryCache,externalAnchors,executionRows,openCosts};
+function historyPage(data,input={}){
+ if(input.limit!==15)return data;
+ const total=data.cycles.length,requested=Number.isSafeInteger(input.offset)&&input.offset>=0?input.offset:0;
+ const offset=Math.min(requested,Math.max(0,Math.ceil(total/15)-1)*15);
+ return {...data,total,offset,limit:15,cycles:data.cycles.slice(offset,offset+15)};
+}
+module.exports={historyPage,buildClosedHistory,readClosedHistory,createHistoryCache,externalAnchors,executionRows,openCosts};

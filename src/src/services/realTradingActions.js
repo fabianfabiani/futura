@@ -69,7 +69,7 @@ export function createRealTradingActions({ bridge, isActive, isReady, onChanged,
       try{return await call('submit',{symbol:position.symbol,action:Number(percent)===100?'CLOSE':'REDUCE',percent:String(percent),expectedPosition:{...position.exchangeIdentity}});}finally{onChanged();}
     }),
     cancelChartOrder: input => locked(async()=>{ready();try{return await call('cancelChartOrder',input);}finally{onChanged();}}),
-    closedHistory: async (symbol,force=false) => {const data=await call('closedHistory',{symbol,force});if(data?.environment!=='REAL'||data.symbol!==(symbol??null)||!Array.isArray(data.cycles))throw Error('Historial de otra cuenta o par.');return data;},
+    closedHistory: async (symbol,force=false,page) => {const data=await call('closedHistory',{symbol,force,...(page?{limit:page.limit,offset:page.offset}:{})});if(data?.environment!=='REAL'||data.symbol!==(symbol??null)||!Array.isArray(data.cycles))throw Error('Historial de otra cuenta o par.');return data;},
     symbolSettings: input => call('symbolSettings', input),
     executeManual: input => locked(async()=>{ready();review=null;try{return await call('executeManual',JSON.parse(JSON.stringify(input)));}finally{onChanged();}}),
     previewOrder: input => locked(async () => {
