@@ -1,0 +1,33 @@
+import React,{createContext,useContext,useEffect,useRef,useState} from 'react';
+import {NEWS_DEFAULTS,parseNews} from '../services/news';
+import alertSound from '../services/alertSound';
+import {watchVoice} from '../services/voiceActivity';
+const Context=createContext(null);
+function stored(key,fallback){try{return JSON.parse(localStorage.getItem(key))??fallback;}catch{return fallback;}}
+export function NewsProvider({children}){
+ const [settings,setSettings]=useState(()=>({...NEWS_DEFAULTS,...stored('fs-news-settings',{})})),[items,setItems]=useState([]),[error,setError]=useState(''),[speaking,setSpeaking]=useState(false);
+ const player=useRef({generation:0}),seen=useRef(new Set(stored('fs-news-seen',[]))),initial=useRef(true);
+ const stop=()=>{const p=player.current;p.generation++;try{p.source?.stop();}catch{}p.cleanup?.();p.source=null;p.cleanup=null;setSpeaking(false);};
+ const speak=async(item,mode=settings.voice)=>{if(alertSound.pending.size || Date.now()<(player.current.priorityUntil||0))return;stop();const p=player.current,version=p.generation;setError('');setSpeaking(true);
+ try{if(!window.futuraNews)throw Error('La lectura necesita la aplicación de escritorio.');const text=('Noticias. '+item.title+(mode==='read'&&item.summary?'. '+item.summary:'')).slice(0,1900);
+ const wav=await window.futuraNews.speak(text);if(version!==p.generation)return;
+ const Audio=window.AudioContext||window.webkitAudioContext;p.ctx=p.ctx||new Audio();await p.ctx.resume();const buffer=await p.ctx.decodeAudioData(new Uint8Array(wav).buffer);if(version!==p.generation)return;
+ const gain=p.ctx.createGain();gain.gain.value=Math.max(0,Math.min(100,settings.volume))/100;gain.connect(p.ctx.destination);
+ const source=p.ctx.createBufferSource();source.buffer=buffer;source.connect(gain);p.source=source;const meter=watchVoice(p.ctx,gain);p.cleanup=()=>{meter();source.disconnect();gain.disconnect();};source.onended=()=>{if(version===p.generation)stop();};source.start();
+ }catch(e){if(version===p.generation){setError(e.message);stop();}}};
+ const {enabled,minutes,crypto,fed,voice}=settings;
+ const speakRef=useRef(speak);speakRef.current=speak;
+ useEffect(()=>{const priority=()=>{player.current.priorityUntil=Date.now()+1500;stop();};window.addEventListener('futura-priority-audio',priority);return ()=>{window.removeEventListener('futura-priority-audio',priority);stop();};},[]);
+ useEffect(()=>{try{localStorage.setItem('fs-news-settings',JSON.stringify(settings));}catch{}},[settings]);
+ useEffect(()=>{stop();},[settings.enabled,settings.voice,settings.volume]);
+ useEffect(()=>{if(!enabled||!window.futuraNews)return;let disposed=false,busy=false;
+ const poll=async()=>{if(busy)return;busy=true;try{const rows=await window.futuraNews.read();if(disposed)return;
+ const selected=rows.filter(r=>({crypto,fed})[r.id]),news=parseNews(selected),fresh=news.filter(x=>!seen.current.has(x.id));setItems(old=>news.length?news:old.filter(x=>selected.some(s=>s.name===x.source)));setError(selected.filter(x=>x.error).map(x=>x.name+': sin actualización reciente').join(' · '));
+ news.forEach(x=>seen.current.add(x.id));seen.current=new Set([...seen.current].slice(-500));try{localStorage.setItem('fs-news-seen',JSON.stringify([...seen.current]));}catch{}
+ if(!initial.current&&fresh.length&&voice!=='off')speakRef.current(fresh[0]);initial.current=false;
+ }catch(e){if(!disposed)setError(e.message);}finally{busy=false;}};
+ poll();const timer=setInterval(poll,([2,5,15].includes(Number(minutes))?Number(minutes):5)*60000);return ()=>{disposed=true;clearInterval(timer);};
+ },[enabled,minutes,crypto,fed,voice]);
+ return <Context.Provider value={{settings,setSettings,items,error,speaking,speak,stop}}>{children}</Context.Provider>;
+}
+export const useNews=()=>useContext(Context);

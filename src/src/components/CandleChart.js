@@ -114,7 +114,7 @@ function ChartCanvas({ height, symbol, prefs, position, markPrice, markPriceMaxA
       if (!info || !levels.length) return info;
       return { ...info, priceRange: { minValue: Math.min(info.priceRange.minValue, ...levels.filter(l=>l.kind !== 'LIQ').map(l=>Number(l.price))), maxValue: Math.max(info.priceRange.maxValue, ...levels.filter(l=>l.kind !== 'LIQ').map(l=>Number(l.price))) } };
     } : undefined });
-  }, [position, visualOrder, markPrice, markPriceMaxAge, fitOrders, prefs.volume, prefs.rsi, prefs.stochastic]);
+  }, [position, visualOrder, markPrice, markPriceMaxAge, fitOrders, prefs.volume, prefs.rsi, prefs.stochastic, viewKey]);
 
   async function older() {
     if (olderBusy || !candles.length || end) return;

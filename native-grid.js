@@ -36,7 +36,11 @@ function createNativeGrid({client,save,list,protection,trailing,n,text,S,identit
  async function cancel(r){
   r.stopRequested=true;save(r);
   // Continue cancelling independent levels even if one request fails.
-  const errors=[];for(const l of r.levels){try{await cancelOne(r,l);}catch(e){errors.push(e);}}
+  const errors=[];
+  for(let i=0;i<r.levels.length;i+=3){
+   const results=await Promise.allSettled(r.levels.slice(i,i+3).map(l=>cancelOne(r,l)));
+   errors.push(...results.filter(x=>x.status==='rejected').map(x=>x.reason));
+  }
   if(errors.length){r.status='PAUSED';r.message=errors[0].message;save(r);throw errors[0];}
   r.status='CANCELED';r.remainingBudget='0';r.message='Reentradas canceladas.';save(r);return r;
  }

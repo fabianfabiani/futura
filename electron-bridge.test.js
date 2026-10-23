@@ -44,7 +44,7 @@ test('renderer failure reloads once, then asks instead of looping or submitting 
   class Window extends EventEmitter {
     constructor() { super(); win = this; this.webContents = new EventEmitter(); this.webContents.setWindowOpenHandler = () => {}; }
     isDestroyed() { return false; }
-    async loadFile() { loads++; }
+    async loadURL() { loads++; }
   }
   const f = setup(true, 'DEMO', { BrowserWindow: Window, dialog: { showMessageBox: async () => { prompts++; return { response: 0 }; } } });
   f.createWindow();
@@ -61,7 +61,8 @@ test('renderer failure reloads once, then asks instead of looping or submitting 
 });
 test('IPC rejects foreign origins and subframes for every trading operation', async () => {
   const f = setup();
-  for (const handler of f.handlers.values()) {
+  for (const [channel,handler] of f.handlers) {
+    if(channel.startsWith('futura-news:')){await assert.rejects(handler(f.event('https://example.com/'),{}),/Origen/);await assert.rejects(handler(f.event(f.url,true),{}),/Origen/);continue;}
     assert.equal((await handler(f.event('https://example.com/'), {})).ok, false);
     assert.equal((await handler(f.event(f.url, true), {})).ok, false);
   }
@@ -87,7 +88,7 @@ test('account fingerprint binds only after authentication and refuses a changed 
 test('preload exposes no arbitrary channel, signing function or credentials', async () => {
   let bridge; const calls = [];
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, 'preload.js'), 'utf8'), {
-    require: () => ({ contextBridge: { exposeInMainWorld: (name, value) => { bridge = value; } },
+    require: () => ({ contextBridge: { exposeInMainWorld: (name, value) => { if(name==='binanceDemo')bridge = value; } },
       ipcRenderer: { invoke: async (...args) => { calls.push(args); } } })
   });
   assert.deepEqual(Object.keys(bridge).sort(), ['activateGrid', 'automaticArm', 'automaticPulse', 'automaticSignal', 'automaticState', 'automaticStop', 'automaticUpdate', 'cancelChartOrder', 'cancelDca', 'closedHistory', 'config', 'controlGrid', 'credentialStatus', 'diagnose', 'executeManual', 'executions', 'gridState', 'monitor', 'moveProtection', 'onAccountChanged', 'onGridChanged', 'onMarkPrice', 'onOrderPlan', 'openOrders', 'preview', 'previewDca', 'previewGrid', 'previewStrategy', 'protect', 'reconcile', 'saveCredentials', 'saveDca', 'snapshot', 'stopTrailing', 'submit', 'submitStrategy', 'symbolSettings', 'userStreamState']);
@@ -105,7 +106,7 @@ test('desktop package includes all runtime modules', () => {
 test('preload delivers normalized WebSocket account and order updates and unsubscribes', () => {
   let bridge, listener; const removed=[];
   vm.runInNewContext(fs.readFileSync(path.join(__dirname,'preload.js'),'utf8'), {
-    require:()=>({contextBridge:{exposeInMainWorld:(_,value)=>{bridge=value;}},ipcRenderer:{
+    require:()=>({contextBridge:{exposeInMainWorld:(name,value)=>{if(name==='binanceDemo')bridge=value;}},ipcRenderer:{
       on:(channel,fn)=>{assert.equal(channel,'binance-demo:accountChanged');listener=fn;},
       removeListener:(...args)=>removed.push(args)
     }})
@@ -125,7 +126,8 @@ test('REAL uses its own journal and credentials and never accepts dev-server IPC
   const config = await f.handlers.get('binance-demo:config')(f.event());
   assert.equal(config.data.environment, 'REAL');
   assert.equal(Object.keys(config.data).length, 1);
-  for (const handler of f.handlers.values()) {
+  for (const [channel,handler] of f.handlers) {
+    if(channel.startsWith('futura-news:')){await assert.rejects(handler(f.event('https://example.com/'),{}),/Origen/);await assert.rejects(handler(f.event(f.url,true),{}),/Origen/);continue;}
     assert.equal((await handler(f.event('http://localhost:3000/'), {})).ok, false);
   }
   delete f.processMock.env.FUTURASIGNALS_REAL_API_KEY;

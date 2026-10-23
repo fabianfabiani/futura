@@ -87,7 +87,7 @@ export function RealAccountProvider({ children }) {
       finally { loading=false;if (!stopped) { setBusy(false);const delay=dirty?1000:10000;scheduledAt=Date.now()+delay;timer = setTimeout(load,delay); } }
     };
     const receive=state=>{
-      if(stopped||state?.environment!=='REAL')return;setStream(state);
+      if(stopped||state?.environment!=='REAL'||state.historyUpdated)return;setStream(state);
       if(state.state&&state.state!=='LIVE'){resync=true;streamEpoch++;entrySounds.current.suspend();}
       if(projection.current.accept(state.delta))setAccount(old=>{
         const next=projection.current.apply(old);if(!next)return old;

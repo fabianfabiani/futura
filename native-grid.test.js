@@ -171,3 +171,10 @@ test('fresh stream fills reconcile without querying every grid order; amendments
  await f.grid.tick();assert.equal(reads,0);assert.equal(f.grid.list()[0].levels[0].status,'FILLED');assert.equal(f.state.rebases.length,1);
  await f.grid.control({id:r.id,action:'MOVE_LEVEL',clientOrderId:r.levels[1].clientOrderId,price:'95'});assert.ok(reads>0);assert.equal(f.state.puts[0].quantity,r.levels[1].quantity);
 });
+
+test('close cancels independent levels with bounded concurrency and confirms every result',async()=>{
+ const f=fixture();const r=await f.activate(5),signed=f.client.signed;let active=0,maximum=0;
+ f.client.signed=async(...args)=>{active++;maximum=Math.max(maximum,active);try{await new Promise(resolve=>setTimeout(resolve,2));return await signed(...args);}finally{active--;}};
+ await f.grid.control({id:r.id,action:'CANCEL'});
+ assert.equal(f.state.deletes,5);assert.equal(maximum,3);assert.equal(f.grid.list()[0].status,'CANCELED');
+});

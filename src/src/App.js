@@ -3,6 +3,7 @@ import { HashRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { createTheme, CssBaseline, ThemeProvider } from '@mui/material';
 import {AutomaticTradingProvider} from './context/AutomaticTradingContext';
 
+import {NewsProvider} from './context/NewsContext';
 import Navigation from './components/Navigation';
 import Trading from './components/Trading';
 import Volatility from './components/Volatility';
@@ -24,8 +25,8 @@ function Workspace() {
       primary: { main: real ? '#57c7b1' : '#f0b90b' }, success: { main: '#0ecb81' }, error: { main: '#f6465d' }, info: { main: '#29b6f6' } },
     shape: { borderRadius: 8 }, typography: { fontFamily: 'Inter, Segoe UI, Roboto, Arial, sans-serif' }
   }), [real]);
-  return <ThemeProvider theme={theme}><CssBaseline /><HashRouter><Navigation />
-    <main style={{ padding: 12 }}><Routes>
+  return <ThemeProvider theme={theme}><CssBaseline /><HashRouter><NewsProvider><Navigation />
+    <main style={{ padding: '3px 12px 12px' }}><Routes>
       <Route path="/" element={real ? <RealWorkspace /> : <Trading />} />
       <Route path="/missed-alerts" element={<MissedAlerts />} />
       <Route path="/statistics" element={<Statistics />} />
@@ -37,7 +38,7 @@ function Workspace() {
       <Route path="/volatility" element={<Volatility />} />
       <Route path="/settings" element={<Navigate to="/alert-settings" replace />} />
     </Routes></main>
-  </HashRouter></ThemeProvider>;
+  </NewsProvider></HashRouter></ThemeProvider>;
 }
 export default function App() {
   return <MarketProvider><TradingProvider><RealAccountProvider><AutomaticTradingProvider><Workspace /></AutomaticTradingProvider></RealAccountProvider></TradingProvider></MarketProvider>;

@@ -1,0 +1,5 @@
+const {test}=require('node:test'),assert=require('node:assert/strict');
+const {createNewsService,allowedLink}=require('./news-service');
+test('news deduplicates concurrent reads, caches and isolates source failure',async()=>{let calls=0;const api=createNewsService(async url=>{calls++;if(url.includes('federalreserve'))throw Error('offline');return new Response('<rss/>');});const [a,b]=await Promise.all([api.read(),api.read()]);assert.deepEqual(a,b);assert.equal(calls,2);assert.equal(a[0].xml,'<rss/>');assert.match(a[1].error,/offline/);await api.read();assert.equal(calls,2);});
+test('news rejects arbitrary links and overlong speech before starting a process',async()=>{assert.equal(allowedLink('https://www.criptonoticias.com/news/'),true);for(const url of ['file:///secret','https://evil.com','https://www.criptonoticias.com.evil.org','https://user@www.criptonoticias.com/'])assert.equal(allowedLink(url),false);await assert.rejects(createNewsService().synthesize('a'.repeat(2001)),/inválido/);});
+test('news limits feed sizes',async()=>{const api=createNewsService(async()=>new Response('x'.repeat(1000001)));assert.match((await api.read())[0].error,/grande/);});

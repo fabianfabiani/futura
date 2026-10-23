@@ -1,11 +1,11 @@
-const SCALE = 10n ** 18n;
+const SCALE = 10n ** 36n;
 function decimal(value) {
-  if (!/^\d+(\.\d{1,18})?$/.test(String(value))) throw Error('Datos de riesgo inválidos o incompletos.');
+  if (!/^\d+(\.\d{1,36})?$/.test(String(value))) throw Error('Datos de riesgo inválidos o incompletos.');
   const [whole, fraction = ''] = String(value).split('.');
-  return BigInt(whole) * SCALE + BigInt(fraction.padEnd(18, '0'));
+  return BigInt(whole) * SCALE + BigInt(fraction.padEnd(36, '0'));
 }
 function format(value) {
-  return `${value / SCALE}.${String(value % SCALE).padStart(18, '0')}`.replace(/\.?0+$/, '');
+  return `${value / SCALE}.${String(value % SCALE).padStart(36, '0')}`.replace(/\.?0+$/, '');
 }
 const ceil = (n, d) => (n + d - 1n) / d;
 async function notionalLimit(client, config) {

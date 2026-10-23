@@ -1,3 +1,4 @@
+import {interruptNews} from './voiceActivity';
 import alertSound from './alertSound';
 
 class TradeSound {
@@ -19,6 +20,7 @@ class TradeSound {
   }
 
   async playGrid(volume=55) {
+    interruptNews();
     if(!(Number(volume)>0))return;
     await alertSound.whenQuiet();
     const ctx=this.context();
@@ -35,6 +37,7 @@ class TradeSound {
   }
 
   async playClose(volume = 35, choice = 1) {
+    interruptNews();
     if (!(Number(volume) > 0)) return;
     const ctx = this.context();
     if (ctx.state === 'suspended') await ctx.resume();

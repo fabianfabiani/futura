@@ -12,6 +12,14 @@ test('REAL history shows verified close prices and expands executions, without e
 test('all-pair history displays different symbols together',async()=>{
  global.IS_REACT_ACT_ENVIRONMENT=true;const host=document.createElement('div'),root=createRoot(host);
  const row={side:'SHORT',openedAt:1,closedAt:2,entryPrice:100,exitPrice:99,exitQuantity:1,fees:{},distancePercent:1,net:1,fills:[]};
- const read=jest.fn().mockResolvedValue({symbol:null,cycles:[{...row,id:'btc',symbol:'BTCUSDT'},{...row,id:'eth',symbol:'ETHUSDT'}]});
- try{await act(async()=>root.render(<RealHistory readHistory={read}/>));expect(read).toHaveBeenCalledWith(undefined);expect(host.textContent).not.toContain('Todos los pares');expect(host.textContent).toContain('BTCUSDT');expect(host.textContent).toContain('ETHUSDT');}finally{act(()=>root.unmount());}
+ const select=jest.fn();const read=jest.fn().mockResolvedValue({symbol:null,cycles:[{...row,id:'btc',symbol:'BTCUSDT'},{...row,id:'eth',symbol:'ETHUSDT'}]});
+ try{await act(async()=>root.render(<RealHistory readHistory={read} onSelectSymbol={select}/>));expect(read).toHaveBeenCalledWith(undefined);expect(host.textContent).not.toContain('Todos los pares');expect(host.textContent).toContain('BTCUSDT');expect(host.textContent).toContain('ETHUSDT');act(()=>host.querySelector('[aria-label="Ver gráfico de ETHUSDT"]').click());expect(select).toHaveBeenCalledWith('ETHUSDT');}finally{act(()=>root.unmount());}
+});
+
+test('persisted history notification updates without waiting for polling',async()=>{
+ jest.useFakeTimers();let receive;window.binanceDemo={onAccountChanged:fn=>{receive=fn;return jest.fn();}};
+ const host=document.createElement('div'),root=createRoot(host),read=jest.fn().mockResolvedValue({symbol:null,cycles:[]});
+ try{await act(async()=>root.render(<RealHistory readHistory={read}/>));expect(read).toHaveBeenCalledTimes(1);
+ await act(async()=>{receive({environment:'REAL',historyUpdated:true});jest.advanceTimersByTime(100);});expect(read).toHaveBeenCalledTimes(2);
+ }finally{act(()=>root.unmount());delete window.binanceDemo;jest.useRealTimers();}
 });

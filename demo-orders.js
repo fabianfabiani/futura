@@ -23,12 +23,12 @@ function validateQuantity(quantity, filters) {
   if (!filters.some(f => f.filterType === 'LOT_SIZE')) throw Error('Faltan reglas de cantidad.');
   return text;
 }
-const SCALE = 10n ** 18n;
+const SCALE = 10n ** 36n;
 function decimal(value) {
-  if (!/^\d+(\.\d{1,18})?$/.test(String(value))) throw Error('Cantidad o porcentaje inválido.');
-  const [a,b='']=String(value).split('.'); return BigInt(a)*SCALE+BigInt(b.padEnd(18,'0'));
+  if (!/^\d+(\.\d{1,36})?$/.test(String(value))) throw Error('Cantidad o porcentaje inválido.');
+  const [a,b='']=String(value).split('.'); return BigInt(a)*SCALE+BigInt(b.padEnd(36,'0'));
 }
-function format(value) { return `${value/SCALE}.${String(value%SCALE).padStart(18,'0')}`.replace(/\.?0+$/,'') || '0'; }
+function format(value) { return `${value/SCALE}.${String(value%SCALE).padStart(36,'0')}`.replace(/\.?0+$/,'') || '0'; }
 function reductionQuantity(position, percent, filters) {
   const pct=decimal(percent), original=decimal(String(position.quantity).replace(/^-/,''));
   if(!pct || pct>=100n*SCALE)throw Error('Reducir requiere más de 0% y menos de 100%. Para todo, usá Cerrar posición.');
@@ -221,7 +221,7 @@ function createDemoOrders({ client, journal, protection, trailing, dca, gridStor
         const base=decimal(String(g.basePosition.quantity).replace(/^-/,'')),quantity=base+g.levels.reduce((a,l)=>a+decimal(l.executedQty||'0'),0n);
         if(quantity!==decimal(String(position.quantity).replace(/^-/,'')))return false;
         const quote=base*decimal(g.basePosition.entryPrice)/SCALE+g.levels.reduce((a,l)=>a+decimal(l.cumQuote||'0'),0n);
-        const delta=quote*SCALE/quantity-decimal(position.entryPrice);return (delta<0n?-delta:delta)<=10000000000n;
+        const delta=quote*SCALE/quantity-decimal(position.entryPrice);return (delta<0n?-delta:delta)<=SCALE/100000000n;
       });
       if (['CLOSE','REDUCE','ADD'].includes(action) && input.expectedPosition && !ownFillsDuringCancel && ['quantity','entryPrice','updateTime'].some(key => String(position[key]) !== String(input.expectedPosition[key]))) throw Error('La posición cambió; actualizá la cuenta antes de cerrarla.');
       if (trailingRow && !samePosition(trailingRow, position)) throw Error('La posición cambió antes del cierre trailing. Revisala.');
@@ -269,7 +269,7 @@ function createDemoOrders({ client, journal, protection, trailing, dca, gridStor
         ...(['CLOSE','REDUCE','ADD'].includes(action)?{previousPosition:{...position},protectionGroupId:reductionGroup?.id,...(action==='ADD'?{lastTradeId}: {})}:{}),
         ...(trailingRow ? { trailingId: trailingRow.id } : {}) };
       journal.set(entry);
-      if (trailingRow) trailing.update(trailingRow.id, { status: 'CLOSING', closeId: id, message: 'Cierre enviado; esperando confirmación.' });
+      if (trailingRow) trailing.update(trailingRow.id, { closePreparedAt: Date.now(), status: 'CLOSING', closeId: id, message: 'Cierre enviado; esperando confirmación.' });
       journal.record?.({ ...entry, status: 'SENDING', executedQty: '0' });
       try {
         beforeDispatch?.onSend?.();

@@ -1,5 +1,5 @@
+import {NewsSettings} from './News';
 import BinanceConnection from './BinanceConnection';
-import { TicketSection } from './TerminalPresentation';
 import EditableField from './EditableField';
 import { migrateSizing } from '../services/tradeSizing';
 import { gridBudget } from '../services/simulationAccounting';
@@ -117,10 +117,11 @@ export default function OperationsSettings() {
 
       <Box>
         <Typography variant="h6">Sonido de cierre</Typography>
-        <FormControlLabel control={<Switch checked={!!settings.closeVoiceEnabled} onChange={(_,checked)=>update('closeVoiceEnabled',checked)}/>} label="Voz: par cerrado"/>
-        <FormControlLabel control={<Switch checked={!!settings.closeSoundEnabled} onChange={(_, checked) => update('closeSoundEnabled', checked)} />} label="Sonido al cerrarse una operación" />
+        <TextField select label="Aviso de cierre" value={!settings.closeSoundEnabled?'OFF':settings.closeVoiceEnabled?'VOICE':'SOUND'} onChange={e=>{const mode=e.target.value;setSettings({...settings,closeSoundEnabled:mode!=='OFF',closeVoiceEnabled:mode==='VOICE'});setSaved(Date.now());}}>
+          <MenuItem value="OFF">Silencio</MenuItem><MenuItem value="VOICE">Voz: par cerrado</MenuItem><MenuItem value="SOUND">Sonido</MenuItem>
+        </TextField>
         <Box sx={{ display: 'flex', gap: 2, alignItems: 'center', flexWrap: 'wrap' }}>
-          <TextField select disabled={!!settings.closeVoiceEnabled} sx={{width:{xs:'100%',sm:190}}} label="Sonido de cierre" value={settings.closeSoundChoice} onChange={e => update('closeSoundChoice', Number(e.target.value))}>
+          <TextField select disabled={!settings.closeSoundEnabled||!!settings.closeVoiceEnabled} sx={{width:{xs:'100%',sm:190}}} label="Sonido de cierre" value={settings.closeSoundChoice} onChange={e => update('closeSoundChoice', Number(e.target.value))}>
             {['Descenso suave', 'Ascenso suave', 'Toque breve', 'Doble tono', 'Tres notas'].map((name, index) => <MenuItem key={name} value={index + 1}>{index + 1} · {name}</MenuItem>)}
           </TextField>
           <Box sx={{ flex: 1, minWidth: 160 }}><Typography variant="body2">Volumen cierre · {settings.closeSoundVolume}%</Typography><Slider aria-label="Volumen de cierre" value={settings.closeSoundVolume} min={0} max={100} onChange={(_, value) => update('closeSoundVolume', value)} /></Box>
@@ -143,7 +144,8 @@ export default function OperationsSettings() {
         {soundMessage && <Typography variant="caption">{soundMessage}</Typography>}
       </Box>
     </Box>
-  {isReal&&<Box sx={{mt:1.5}}><TicketSection title="Conexión Binance"><BinanceConnection onConnected={reset}/></TicketSection></Box>}</Paper>;
+  <NewsSettings/>
+  {isReal&&<Box sx={{mt:1.5}}><Typography variant="h6" sx={{mb:1}}>Conexión Binance</Typography><BinanceConnection onConnected={reset}/></Box>}</Paper>;
 }
 
 

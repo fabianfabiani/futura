@@ -1,3 +1,4 @@
+import {interruptNews} from './voiceActivity';
 import {playRobot} from './robotVoice';
 export const SOUND_OPTIONS = [
   { id: 'ascenso', name: '1 · Ascenso' }, { id: 'descenso', name: '2 · Descenso' },
@@ -10,6 +11,7 @@ export class AlertSound {
   constructor() { this.context = null; this.buffers = new Map(); this.nextStart = 0; this.pending = new Set(); }
 
   announce(side,symbol,volume=70) {
+    interruptNews();
     if((this.voiceCount||0)>=20)return Promise.reject(Error('Hay demasiados avisos de voz pendientes.'));
     this.voiceCount=(this.voiceCount||0)+1;
     const task=(this.voiceQueue||Promise.resolve()).catch(()=>{}).then(()=>playRobot(this,side,symbol,volume));
@@ -19,6 +21,7 @@ export class AlertSound {
   }
 
   play(id, volume = 70) {
+    interruptNews();
     const task=this.playBuffer(id,volume);
     this.pending.add(task);
     const release=()=>this.pending.delete(task);

@@ -4,7 +4,7 @@ contextBridge.exposeInMainWorld('binanceDemo', Object.freeze({
   onMarkPrice: callback => { if(typeof callback!=='function')throw Error('Callback inválido.');const listener=(_event,data)=>callback({symbol:data.symbol,price:data.price,eventTime:data.eventTime,environment:data.environment});ipcRenderer.on('binance-demo:markPrice',listener);return ()=>ipcRenderer.removeListener('binance-demo:markPrice',listener); },
   onOrderPlan: callback => { if(typeof callback!=='function')throw Error('Callback inválido.');const listener=(_event,data)=>callback(data);ipcRenderer.on('binance-demo:orderPlan',listener);return ()=>ipcRenderer.removeListener('binance-demo:orderPlan',listener); },
   onGridChanged: callback => { if(typeof callback!=='function')throw Error('Callback inválido.');const listener=(_event,data)=>callback(data);ipcRenderer.on('binance-demo:gridChanged',listener);return ()=>ipcRenderer.removeListener('binance-demo:gridChanged',listener); },
-  onAccountChanged: callback => { if(typeof callback!=='function')throw Error('Callback inválido.');const listener=(_event,data)=>callback({environment:data.environment,state:data.state,sequence:data.sequence,lastEventAt:data.lastEventAt,symbol:data.symbol,eventType:data.eventType,delta:data.delta});ipcRenderer.on('binance-demo:accountChanged',listener);return ()=>ipcRenderer.removeListener('binance-demo:accountChanged',listener); },
+  onAccountChanged: callback => { if(typeof callback!=='function')throw Error('Callback inválido.');const listener=(_event,data)=>callback({environment:data.environment,historyUpdated:data.historyUpdated,state:data.state,sequence:data.sequence,lastEventAt:data.lastEventAt,symbol:data.symbol,eventType:data.eventType,delta:data.delta});ipcRenderer.on('binance-demo:accountChanged',listener);return ()=>ipcRenderer.removeListener('binance-demo:accountChanged',listener); },
   closedHistory: input => ipcRenderer.invoke('binance-demo:closedHistory', input),
   executeManual: input => ipcRenderer.invoke('binance-demo:executeManual', input),
   symbolSettings: input => ipcRenderer.invoke('binance-demo:symbolSettings', input),
@@ -39,3 +39,7 @@ contextBridge.exposeInMainWorld('binanceDemo', Object.freeze({
   submit: input => ipcRenderer.invoke('binance-demo:submit', input),
   reconcile: () => ipcRenderer.invoke('binance-demo:reconcile')
 }));
+
+contextBridge.exposeInMainWorld('futuraNews',Object.freeze({read:()=>ipcRenderer.invoke('futura-news:read'),speak:text=>ipcRenderer.invoke('futura-news:speak',text),open:url=>ipcRenderer.invoke('futura-news:open',url)}));
+
+contextBridge.exposeInMainWorld('futuraSupport',Object.freeze({diagnose:()=>ipcRenderer.invoke('futura-support:diagnose')}));

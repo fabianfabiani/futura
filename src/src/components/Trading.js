@@ -2,6 +2,7 @@ import { displayPrice } from '../services/displayNumbers';
 import TextField from './EditableField';
 
 import React, { useMemo, useState, useEffect } from 'react';
+import {NewsTicker} from './News';
 import CandleChart from './CandleChart';
 import {AutomaticNotice} from './MissedAlerts';
 import ManualTicket from './ManualTicket';
@@ -39,8 +40,8 @@ export default function Trading({ engine: suppliedEngine, orderPanel }) {
   const [layout, setLayout] = useState(() => { try { return normalizeLayout(JSON.parse(localStorage.getItem('fs-workspace-layout') || '{}')); } catch { return DEFAULT_LAYOUT; } });
   useEffect(() => { try { localStorage.setItem('fs-workspace-layout', JSON.stringify(layout)); } catch {} }, [layout]);
   const resize = key => value => setLayout(old => normalizeLayout({ ...old, [key]: value }));
-  const panelHeight = key => key==='chart'?layout.top:Math.min(layout.top, layout[key]);
-  const panelGrip = (key, label, min) => <ResizeGrip label={label} value={panelHeight(key)} min={min} max={layout.top} onChange={resize(key)} />;
+  const panelHeight = () => layout.top;
+  const panelGrip = (key, label, min) => <ResizeGrip label={label} value={panelHeight(key)} min={min} max={layout.top} onChange={resize('top')} />;
 
 
   const [period, setPeriod] = useState('24');
@@ -66,23 +67,24 @@ export default function Trading({ engine: suppliedEngine, orderPanel }) {
 
   return <Box sx={{ display: 'grid', gap: .75 }}>
 
-    <Paper sx={{ px: 1, py: .35, display: 'flex', flexWrap: 'nowrap', gap: 1.25, alignItems: 'center', overflowX: 'auto', whiteSpace: 'nowrap', '& .MuiTypography-root': { fontSize: 12 }, '& button': { fontSize: 10, flexShrink: 0 } }}>
-      
-      
-      <Box sx={{ display: 'flex', gap: 1.25, alignItems: 'center', flexShrink:0 }}>
-      <Button size="small" onClick={() => setScannerOpen(!scannerOpen)}>{scannerOpen ? 'Ocultar mercado' : 'Mostrar mercado'}</Button>
-      <Typography><b>Margen ocupado:</b> {display(account.margin)} USDT</Typography>
-      <Typography><b>Disponible:</b> {display(account.available)} USDT</Typography>
-      <Button size="small" onClick={() => setLayout({ ...DEFAULT_LAYOUT })}>Restablecer distribución</Button>
+    <Paper sx={{px:1,py:.5,minHeight:layout.notice+8,display:'grid',gridTemplateColumns:{xs:'repeat(2,minmax(0,1fr))',lg:'155px 190px minmax(170px,.8fr) minmax(250px,1.4fr) auto'},gap:1,alignItems:'center'}}>
+      <Box sx={{display:'grid',justifyItems:'start','& button':{fontSize:10,whiteSpace:'nowrap',p:.5}}}>
+        <Button size="small" onClick={()=>setLayout({...DEFAULT_LAYOUT})}>Restablecer distribución</Button>
+        <Button size="small" onClick={()=>setScannerOpen(!scannerOpen)}>{scannerOpen?'Ocultar mercado':'Mostrar mercado'}</Button>
       </Box>
-      {real&&<AutomaticNotice />}
-      <Box sx={{ ml: 'auto', pl: 2, display: 'flex', gap: 1.5, alignItems: 'center', flexShrink: 0, borderLeft: '1px solid', borderColor: 'divider' }}>
-        {capabilities.reset && <Button size="small" onClick={() => setResetOpen(true)}>Reiniciar SIM</Button>}
-        {real && <Typography><b>Saldo:</b> {display(account.balance)} USDT</Typography>}
-        {real && <Typography title={engine.error || 'La conexión se mantiene automáticamente'} color={engine.connection === 'BLOCKED' ? 'error.main' : 'primary.main'}>{engine.connection === 'BLOCKED' ? 'Revisar acceso Binance' : engine.connection === 'RECOVERING' ? 'Restableciendo conexión' : account.receivedAt ? 'Conectado a Binance' : 'Conectando a Binance'}</Typography>}
+      <Box sx={{display:'grid',gap:.5,'& .MuiTypography-root':{fontSize:12}}}>
+        <Typography><b>Margen ocupado:</b> {display(account.margin)} USDT</Typography>
+        <Typography><b>Disponible:</b> {display(account.available)} USDT</Typography>
       </Box>
-      {status !== 'connected' && <Chip size="small" color="warning" label="Reconectando precios" />}
+      <Box sx={{minWidth:0,'& [role="status"]':{minWidth:0,fontSize:12,px:0}}}>{real&&<AutomaticNotice/>}{status!=='connected'&&<Chip size="small" color="warning" label="Reconectando precios"/>}</Box>
+      <Box sx={{minWidth:0,gridColumn:{xs:'1 / -1',lg:'auto'},gridRow:{xs:3,lg:'auto'}}}><NewsTicker height={layout.notice}/></Box>
+      <Box sx={{pl:1,borderLeft:'1px solid',borderColor:'divider',display:'grid',gap:.5,'& .MuiTypography-root':{fontSize:12}}}>
+        {capabilities.reset&&<Button size="small" onClick={()=>setResetOpen(true)}>Reiniciar SIM</Button>}
+        {real&&<Typography><b>Saldo:</b> {display(account.balance)} USDT</Typography>}
+        {real&&<Typography title={engine.error||'La conexión se mantiene automáticamente'} color={engine.connection==='BLOCKED'?'error.main':'primary.main'}>{engine.connection==='BLOCKED'?'Revisar acceso Binance':engine.connection==='RECOVERING'?'Restableciendo conexión':account.receivedAt?'Conectado a Binance':'Conectando a Binance'}</Typography>}
+      </Box>
     </Paper>
+    <ResizeGrip label="Altura de noticias e información" value={layout.notice} min={56} max={220} onChange={resize('notice')} />
 
     <Dialog open={resetOpen && capabilities.reset} onClose={() => setResetOpen(false)}>
       <DialogTitle>Reiniciar simulación</DialogTitle>

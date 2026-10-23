@@ -77,7 +77,7 @@ function createTrailing({ store, now = Date.now }) {
       if (updated.status === row.status && updated.bestPrice === row.bestPrice && updated.stopPrice === row.stopPrice) {
         observed.set(row.id, eventTime); continue;
       }
-      save({ ...updated, lastEvent: eventTime, message: updated.status === 'TRIGGERED' ? 'Retroceso alcanzado; cierre pendiente.' : '' });
+      save({ ...updated, lastEvent: eventTime, ...(updated.status==='TRIGGERED'?{triggeredAt:eventTime,triggerObservedAt:now(),triggerPrice:price}:{}), message: updated.status === 'TRIGGERED' ? 'Retroceso alcanzado; cierre pendiente.' : '' });
       observed.set(row.id, eventTime);
     }
   }

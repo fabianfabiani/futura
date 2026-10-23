@@ -28,8 +28,8 @@ function fixture(native=false,symbol='BTCUSDT',onOrderPlan=()=>{}){
   if(path.endsWith('/order')&&method==='POST'){
    assert.ok(pending);posts.push(p);
    const qty=state.fill?p.quantity:String(Number(p.quantity)/2);
-   positions=[{symbol:p.symbol,quantity:p.side==='BUY'?qty:'-'+qty,entryPrice:'100',markPrice:'100',updateTime:1,positionSide:'BOTH'}];
-   state.available=String(Number(state.available)-Number(qty)*10.08);
+   positions=[{symbol:p.symbol,quantity:p.side==='BUY'?qty:'-'+qty,entryPrice:state.entryPrice||'100',markPrice:state.markPrice||'100',updateTime:1,positionSide:'BOTH'}];
+   state.available=String(Number(state.available)-Number(qty)*Number(state.markPrice||100)*.1008);
    const r={symbol:p.symbol,clientOrderId:p.newClientOrderId,side:p.side,type:p.type,price:p.price,orderId:1,origQty:p.quantity,executedQty:state.limitStatus==='NEW'?'0':qty,status:state.limitStatus||(state.fill?'FILLED':'EXPIRED')};
    if(native&&p.reduceOnly==='true'){r.reduceOnly=true;positions=[];}lastOrder=r;if(state.limitStatus==='NEW')positions=[];if(state.timeout)throw Error('timeout');return r;
   }
@@ -40,12 +40,24 @@ function fixture(native=false,symbol='BTCUSDT',onOrderPlan=()=>{}){
  const protection=createDemoProtection({client,store:{get:()=>clone(groups),set:g=>groups=clone(g)}});
  const orders=createDemoOrders({onOrderPlan,gridExecutionMode:native?"EXCHANGE":"LOCAL",client,protection,gridStore:{get:()=>clone(grids),set:g=>grids=clone(g)},journal:{get:()=>pending,set:p=>pending=p,history:()=>history,record:r=>{const i=history.findIndex(h=>h.id===r.id);if(i<0)history.push(r);else history[i]=r;}}});
  const config={entryType:'MARKET',firstPricePercent:0,maxOpenPositions:2,leverage:10,marginType:'CROSSED',budget:{unit:'USDT',amount:'100'},protection:{tpPercent:'1',slPercent:'10'},grid:{count:2,stepPercent:'2',factor:'1'}};
- return {flatten:()=>{positions=[];},algos,fillNative:index=>{const o=state.normal[index],q=Number(o.origQty),old=positions[0];Object.assign(o,{executedQty:o.origQty,avgPrice:o.price,cumQuote:String(q*Number(o.price)),status:'FILLED'});positions=[{...old,quantity:(Math.sign(Number(old.quantity))*(Math.abs(Number(old.quantity))+q)).toFixed(3),entryPrice:((Math.abs(Number(old.quantity))*Number(old.entryPrice)+q*Number(o.price))/(Math.abs(Number(old.quantity))+q)).toFixed(8),updateTime:old.updateTime+1}];},externalClose:()=>{positions=[];for(const g of groups)g.closed=true;for(const o of algos.values())o.algoStatus='FINISHED';},fillLimit:()=>{lastOrder={...lastOrder,status:'FILLED',executedQty:lastOrder.origQty};positions=[{symbol:lastOrder.symbol,quantity:lastOrder.side==='BUY'?lastOrder.origQty:'-'+lastOrder.origQty,entryPrice:'100',markPrice:'100',updateTime:1,positionSide:'BOTH'}];},client,orders,config,state,posts,protection,contract,grids:()=>grids,pending:()=>pending,history:()=>history,signal:{id:'alert1',symbol:symbol,side:'BUY'}};
+ return {flatten:()=>{positions=[];},algos,fillNative:index=>{const o=state.normal[index],q=Number(o.origQty),old=positions[0];Object.assign(o,{executedQty:o.origQty,avgPrice:o.price,cumQuote:String(q*Number(o.price)),status:'FILLED'});positions=[{...old,quantity:(Math.sign(Number(old.quantity))*(Math.abs(Number(old.quantity))+q)).toFixed(3),entryPrice:((Math.abs(Number(old.quantity))*Number(old.entryPrice)+q*Number(o.price))/(Math.abs(Number(old.quantity))+q)).toFixed(8),updateTime:old.updateTime+1}];},externalClose:()=>{positions=[];for(const g of groups)g.closed=true;for(const o of algos.values())o.algoStatus='FINISHED';},fillLimit:()=>{lastOrder={...lastOrder,status:'FILLED',executedQty:lastOrder.origQty};positions=[{symbol:lastOrder.symbol,quantity:lastOrder.side==='BUY'?lastOrder.origQty:'-'+lastOrder.origQty,entryPrice:state.entryPrice||'100',markPrice:state.markPrice||'100',updateTime:1,positionSide:'BOTH'}];},client,orders,config,state,posts,protection,contract,grids:()=>grids,pending:()=>pending,history:()=>history,signal:{id:'alert1',symbol:symbol,side:'BUY'}};
 }
 test('automatic entry installs protective legs then reserves remaining budget in executable grid',async()=>{
  const f=fixture();const r=await f.orders.executeAutomatic(f.config,f.signal,()=>{});
  assert.equal(f.posts.length,1);assert.equal(f.posts[0].type,'MARKET');assert.ok(f.protection.active('BTCUSDT').legs.every(l=>l.status==='NEW'));assert.equal(f.grids()[0].status,'ACTIVE');assert.equal(f.grids()[0].levels.length,2);
  assert.ok(Number(r.grid.remainingBudget)+Number(f.posts[0].quantity)*10.08<=100);assert.equal(f.pending(),null);assert.equal(f.history()[0].autoSignalId,'alert1');
+});
+test('JCTUSDT reported 19-decimal average installs TP/SL and all native reentries',async()=>{
+ for(const side of ['SELL','BUY']){
+  const f=fixture(true,'JCTUSDT');f.state.entryPrice='0.0048389999999999996';f.state.markPrice='0.004839';f.signal.side=side;
+  Object.assign(f.contract.filters[0],{stepSize:'1',minQty:'1',maxQty:'100000000'});
+  Object.assign(f.contract.filters[1],{tickSize:'0.000001',minPrice:'0.000001'});
+  f.config.grid={count:5,stepPercent:'2.3',factor:'1.8'};f.config.protection={tpPercent:'8',slPercent:'40'};
+  const result=await f.orders.executeAutomatic(f.config,f.signal,()=>{});
+  assert.equal(f.posts.length,6);assert.ok(f.protection.active('JCTUSDT').legs.every(l=>l.status==='NEW'));
+  assert.equal(result.grid.levels.length,5);assert.equal(f.grids()[0].status,'ACTIVE');
+  assert.equal(f.protection.active('JCTUSDT').entryPrice,f.state.entryPrice);
+ }
 });
 test('no-grid automatic uses whole reviewed budget and preserves SHORT direction',async()=>{const f=fixture();f.config.grid=null;f.signal.side='SELL';const r=await f.orders.executeAutomatic(f.config,f.signal,()=>{});assert.equal(r.grid,null);assert.equal(f.posts[0].side,'SELL');assert.equal(f.protection.active('BTCUSDT').direction,'SHORT');});
 test('existing pair or max concurrent positions skips before POST',async()=>{for(const existing of [[{symbol:'BTCUSDT'}],[{symbol:'ETHUSDT'},{symbol:'SOLUSDT'}]]){const f=fixture();f.state.other=existing;await assert.rejects(f.orders.executeAutomatic(f.config,f.signal,()=>{}),e=>e.automaticSkip===true);assert.equal(f.posts.length,0);}});

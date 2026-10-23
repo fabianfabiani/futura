@@ -9,5 +9,5 @@ export default function ResizeGrip({ label, value, min, max, onChange, horizonta
     onPointerDown={e => { if(e.button !== 0) return; e.preventDefault(); drag.current = { start: horizontal ? e.clientX : e.clientY, value }; e.currentTarget.setPointerCapture(e.pointerId); }}
     onPointerMove={e => { if(drag.current) update(drag.current.value + ((horizontal ? e.clientX : e.clientY) - drag.current.start) * (reverse ? -1 : 1)); }}
     onPointerUp={() => { drag.current = null; }} onPointerCancel={() => { drag.current = null; }} onLostPointerCapture={() => { drag.current = null; }}
-    sx={{ flexShrink: 0, height: horizontal ? '100%' : 10, width: horizontal ? 10 : '100%', cursor: horizontal ? 'col-resize' : 'row-resize', touchAction: 'none', bgcolor: 'action.hover', borderRadius: 1, '&:hover, &:focus': { bgcolor: 'primary.main' } }} />;
+    sx={{ flexShrink: 0, height: horizontal ? '100%' : 4, width: horizontal ? 10 : '100%', cursor: horizontal ? 'col-resize' : 'row-resize', touchAction: 'none', bgcolor: 'action.hover', borderRadius: 1, '&:hover, &:focus': { bgcolor: 'primary.main' } }} />;
 }

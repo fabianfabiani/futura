@@ -2,6 +2,8 @@
 
 Actualizado: 20 de octubre de 2026.
 
+Corrección posterior: promedios de Binance con más de 18 decimales ya no interrumpen TP/SL y grid. Selección explícita Voz/Sonido por perfil, audio habilitado en la ventana de escritorio y recuperación de flechas guardadas aunque falle la consulta de respaldo.
+
 ## Ejecuciones y avisos
 
 - Flechas pequeñas en el gráfico: BUY verde hacia arriba y SELL roja hacia abajo, en el tiempo y precio de ejecución. Incluyen entradas, reentradas y cierres; las órdenes pendientes no generan flechas.
@@ -50,3 +52,24 @@ Actualizado: 20 de octubre de 2026.
 `npm test` ejecuta las pruebas del motor; `cd src && npm test -- --watchAll=false --runInBand` ejecuta las de interfaz. `npm run release:win` verifica fuentes, ejecuta ambas suites, compila y genera un portable Windows x64 y un ZIP con documentación y hashes.
 
 Las pruebas automatizadas y las comprobaciones visuales usan datos sintéticos. No implican validación autenticada de operaciones ni garantizan ejecuciones, precios o latencias. No se incluyen credenciales, perfiles locales, capturas privadas ni registros de cuenta en el repositorio.
+
+## Voz KITT y noticias RSS
+
+Panel SVG de tres columnas rojas conectado a Web Audio AnalyserNode: negro en silencio. RSS públicos de CriptoNoticias (https://www.criptonoticias.com/feed/) y Reserva Federal (https://www.federalreserve.gov/feeds/press_monetary.xml), consulta cada 5 minutos configurable a 2/15. Lectura opcional de título o resumen RSS, sin traducir; no reproduce el archivo antiguo al iniciar. Windows SAPI Pablo genera WAV local por IPC restringido, con texto JSON por stdin, sin ejecutar contenido externo. Preferencias y noticias ya vistas en localStorage; feeds en memoria, sin API key. Alertas y ejecuciones interrumpen noticias. No interviene en locks ni envíos del motor de trading.
+
+## 1.1.1 · Portabilidad y noticias (2026-10-22)
+- La interfaz se carga con loadURL(pathToFileURL(...).href), sin la recodificación de loadFile que se reprodujo con rutas Windows que contienen [] o %. trusted-interface compara rutas file: normalizadas, ignora solo el hash de HashRouter y conserva la comprobación de frame principal. Misma regla para IPC, noticias, eventos de cuenta/precios y navegación; no se permite otro documento, query, protocolo ni subframe.
+- Diagnóstico del portable accesible sin claves: comunicación, ruta, escritura/lectura, cifrado, hora/red pública Binance. Informe copiable con versión y huella de build; no incluye rutas personales, claves ni datos de cuenta. Nunca envía órdenes. Canal de diagnóstico limitado al webContents de la ventana principal.
+- Conexión Binance siempre expandida, campos API en dos columnas en pantallas amplias. Aviso de cierre exclusivo: Voz / Sonido / Silencio, conservando preferencias previas.
+- Noticias modelo ventana de dos titulares: desplazamiento vertical lento, letra16, círculo accesible tipo checkbox en esquina que recuerda títulos/resúmenes en localStorage. Sin selector ni botón Pausar externo. Hover/foco/diálogo pausan; reduced-motion detiene animación. Click conserva la lista completa. Barra distribuye acciones, margen/disponible, mensajes, noticias y saldo/conexión.
+- Prueba Electron scripts/smoke-portability.cjs cubre seis rutas trasladadas, Unicode, corchetes y porcentajes, con IPC real y sin claves. Validación autenticada en la otra computadora sigue pendiente.
+
+
+## 1.1.2 — Distribución, historial y cierres
+- Mercado y ticket acompañan la altura del gráfico y del divisor de posiciones.
+- Franja de noticias e información ajustable (56–220 px), persistida en localStorage; divisores finos.
+- Noticias en bucle con contenido suficiente para cubrir la altura y conservación ante respuestas vacías temporales.
+- Historial: par seleccionable y aviso inmediato al terminar de guardar cierres; consultas deduplicadas.
+- Flechas: caché de ejecuciones inmediata, coordenadas por tiempo/precio y recuperación al recrear el gráfico.
+- Líneas de órdenes conservan su precio real: las etiquetas con flecha indican niveles fuera de escala; «Ver todas las órdenes» ajusta el gráfico.
+- Trailing: despertar por WebSocket, marcas de tiempo de disparo y envío; cancelación del grid en grupos de hasta tres, confirmando cada resultado antes del cierre.

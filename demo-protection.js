@@ -1,15 +1,15 @@
 const { randomUUID } = require('node:crypto');
 const { validateTrailing } = require('./futures-trailing');
 const DONE = new Set(['CANCELED', 'EXPIRED', 'REJECTED', 'FINISHED', 'SKIPPED']);
-const SCALE = 10n ** 18n;
+const SCALE = 10n ** 36n;
 function decimal(value) {
   const text = String(value);
-  if (!/^\d+(\.\d{1,18})?$/.test(text)) throw Error('Valor decimal inválido.');
+  if (!/^\d+(\.\d{1,36})?$/.test(text)) throw Error('Valor decimal inválido.');
   const [whole, fraction = ''] = text.split('.');
-  return BigInt(whole) * SCALE + BigInt(fraction.padEnd(18, '0'));
+  return BigInt(whole) * SCALE + BigInt(fraction.padEnd(36, '0'));
 }
 function format(value) {
-  const fraction = (value % SCALE).toString().padStart(18, '0').replace(/0+$/, '');
+  const fraction = (value % SCALE).toString().padStart(36, '0').replace(/0+$/, '');
   return String(value / SCALE) + (fraction ? '.' + fraction : '');
 }
 function validateProtection(input) {

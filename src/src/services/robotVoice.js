@@ -1,3 +1,4 @@
+import {watchVoice} from './voiceActivity';
 // Local recordings: Microsoft Pablo + the approved Androide digital processing.
 // Tickers are spelled to avoid ambiguous pronunciations of exchange symbols.
 export function robotTokens(side,symbol) {
@@ -22,7 +23,7 @@ export async function playRobot(player,side,symbol,volume) {
   const ctx=player.context,gain=ctx.createGain();
   gain.gain.value=Math.max(0,Math.min(100,Number(volume)||0))/100;
   gain.connect(ctx.destination);
-  const sources=[];
+  const sources=[];const stopMeter=watchVoice(ctx,gain);
   try{
     let at=Math.max(ctx.currentTime+.02,player.nextStart);
     const completed=buffers.map((buffer,index)=>new Promise((resolve,reject)=>{
@@ -33,5 +34,5 @@ export async function playRobot(player,side,symbol,volume) {
     player.nextStart=at;
     await Promise.all(completed);
   }catch(e){sources.forEach(s=>{try{s.stop();}catch{}});throw e;}
-  finally{sources.forEach(s=>s.disconnect());gain.disconnect();}
+  finally{stopMeter();sources.forEach(s=>s.disconnect());gain.disconnect();}
 }

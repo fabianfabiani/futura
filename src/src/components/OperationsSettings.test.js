@@ -36,3 +36,12 @@ test('a committed setting shows Guardado for three seconds', () => {
   act(() => jest.advanceTimersByTime(500));
   expect(document.body.textContent).not.toContain('Guardado');
 });
+
+test('close notice is exclusive and Binance connection stays expanded',()=>{
+ mockSettings.mode='REAL';mockSettings.closeSoundEnabled=true;mockSettings.closeVoiceEnabled=true;act(()=>root.render(<OperationsSettings/>));
+ const select=field('Aviso de cierre');expect(select.textContent).toContain('Voz');
+ const choose=value=>{act(()=>Simulate.mouseDown(select,{button:0}));act(()=>document.querySelector(`[role="option"][data-value="${value}"]`).click());};
+ choose('SOUND');expect(mockSave).toHaveBeenLastCalledWith(expect.objectContaining({closeSoundEnabled:true,closeVoiceEnabled:false}));
+ choose('OFF');expect(mockSave).toHaveBeenLastCalledWith(expect.objectContaining({closeSoundEnabled:false,closeVoiceEnabled:false}));
+ expect(host.textContent).toContain('Cuenta Binance');expect(host.querySelector('details')).toBe(null);
+});

@@ -22,3 +22,11 @@ test('diagnostic is read-only and shows the selected symbol results',async()=>{
  await act(async()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Diagnóstico de conexión').click());
  expect(window.binanceDemo.diagnose).toHaveBeenCalledWith({symbol:'ETHUSDT'});expect(window.binanceDemo.saveCredentials).not.toHaveBeenCalled();expect(host.textContent).toContain('Clave rechazada');
 });
+
+test('portable diagnostic works independently from API credentials and copies only its report',async()=>{
+ window.binanceDemo={credentialStatus:jest.fn().mockResolvedValue({ok:false,error:'Origen no autorizado.'}),saveCredentials:jest.fn()};
+ window.futuraSupport={diagnose:jest.fn().mockResolvedValue({ok:true,data:{version:'1.1.0',environment:'REAL',architecture:'x64',checks:[{name:'Ruta de la interfaz',ok:true,detail:'Reconocida'}]}})};
+ const writeText=jest.fn().mockResolvedValue();Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText}});
+ try{await act(async()=>root.render(<BinanceConnection/>));await act(async()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Diagnóstico del portable').click());
+ expect(host.textContent).toContain('Reconocida');await act(async()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Copiar informe').click());expect(writeText).toHaveBeenCalledTimes(1);expect(writeText.mock.calls[0][0]).not.toContain('API Secret');expect(window.binanceDemo.saveCredentials).not.toHaveBeenCalled();}finally{delete window.futuraSupport;}
+});

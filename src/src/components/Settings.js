@@ -43,7 +43,9 @@ export default function Settings() {
     </Box>
     <Box sx={{ display: 'grid', gap: 1.5, minWidth: 0 }}>
       <Typography variant="subtitle1">Sonidos de alerta</Typography>
-      <FormControlLabel label="Voz masculina · Androide digital" control={<Switch checked={draft.voiceEnabled!==false} onChange={(_,checked)=>update('voiceEnabled',checked)}/>}/>
+      <TextField size="small" select label="Tipo de aviso" SelectProps={{native:true}} value={draft.voiceEnabled!==false?'VOICE':'SOUND'} onChange={e=>update('voiceEnabled',e.target.value==='VOICE')}>
+        <option value="VOICE">Voz masculina · Androide digital</option><option value="SOUND">Sonido elegido para LONG / SHORT</option>
+      </TextField>
       {draft.voiceEnabled!==false&&<Typography variant="caption">Dice solamente long o short y el par deletreado. Voz local, sin conexión adicional.</Typography>}
       <FormControlLabel label="Activar sonidos de alertas" control={<Switch
         checked={draft.soundEnabled !== false}

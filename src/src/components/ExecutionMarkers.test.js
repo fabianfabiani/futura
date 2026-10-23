@@ -25,3 +25,17 @@ test('marker tracks exact intrabar time and fill price without intercepting char
   expect(host.querySelector('svg').style.pointerEvents).toBe('none');
  }finally{act(()=>root.unmount());global.requestAnimationFrame=raf;global.cancelAnimationFrame=cancel;}
 });
+
+test('saved real entry and exit render while REST is pending, then survive chart recreation',async()=>{
+ global.IS_REACT_ACT_ENVIRONMENT=true;let frame,broken=false;
+ const raf=global.requestAnimationFrame,cancel=global.cancelAnimationFrame;
+ global.requestAnimationFrame=fn=>{frame=fn;return 1;};global.cancelAnimationFrame=()=>{};
+ const host=document.createElement('div'),root=createRoot(host);
+ const api={current:{chart:{panes:()=>{if(broken)throw Error('disposed');return [{getHeight:()=>200}];},timeScale:()=>({getVisibleLogicalRange:()=>({from:0,to:1}),logicalToCoordinate:n=>n*100})},candle:{priceToCoordinate:p=>p}}};
+ window.binanceDemo={executions:jest.fn(input=>input.cachedOnly?Promise.resolve({ok:true,data:{environment:'REAL',symbol:'BTCUSDT',executions:[{id:'entry',symbol:'BTCUSDT',side:'SELL',price:80,time:101000},{id:'exit',symbol:'BTCUSDT',side:'BUY',price:75,time:105000}]}}):new Promise(()=>{}))};
+ try{await act(async()=>root.render(<ExecutionMarkers api={api} symbol="BTCUSDT" real candles={[{time:100},{time:110}]}/>));
+ act(()=>frame(200));expect(host.querySelectorAll('path')).toHaveLength(2);
+ expect(host.querySelectorAll('path')[1].getAttribute('transform')).toBe('translate(50,75)');
+ broken=true;act(()=>frame(400));broken=false;act(()=>frame(600));expect(host.querySelectorAll('path')).toHaveLength(2);
+ }finally{act(()=>root.unmount());delete window.binanceDemo;global.requestAnimationFrame=raf;global.cancelAnimationFrame=cancel;}
+});

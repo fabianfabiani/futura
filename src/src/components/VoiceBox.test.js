@@ -1,0 +1,5 @@
+import React,{act} from 'react';
+import {createRoot} from 'react-dom/client';
+import VoiceBox from './VoiceBox';
+import {watchVoice} from '../services/voiceActivity';
+test('voicebox stays black while silent and reacts to real samples',()=>{let frame;const old=window.requestAnimationFrame;window.requestAnimationFrame=fn=>{frame=fn;return 1;};const node={connect:jest.fn(),disconnect:jest.fn()},analyser={getByteTimeDomainData:a=>a.fill(150),disconnect:jest.fn()};global.IS_REACT_ACT_ENVIRONMENT=true;const host=document.createElement('div'),root=createRoot(host);act(()=>root.render(<VoiceBox/>));expect(host.querySelector('svg').getAttribute('aria-label')).toBe('Voz en silencio');let stop;act(()=>{stop=watchVoice({createAnalyser:()=>analyser},node);frame();});expect(host.querySelector('svg').getAttribute('aria-label')).toBe('Voz activa');act(()=>stop());expect(host.querySelector('svg').getAttribute('aria-label')).toBe('Voz en silencio');act(()=>root.unmount());window.requestAnimationFrame=old;});

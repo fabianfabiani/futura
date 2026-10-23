@@ -21,6 +21,10 @@ El identificador de trade evita repetir flechas cuando la misma ejecución llega
 
 ## Cambios de protecciones
 
+Corrección JCTUSDT (20/10): el promedio confirmado `0.0048389999999999996` tiene 19 decimales. Los cálculos de protecciones, presupuesto y grid usan ahora BigInt con escala de 36 decimales, conservando el promedio recibido. Los precios y cantidades enviados siguen ajustándose al tickSize y stepSize del contrato. No se elimina la parada del automático ante una entrada con protecciones fallidas.
+
+El selector «Tipo de aviso» elige voz o sonido por perfil. La ventana Electron permite audio sin otro gesto de activación, pero la aplicación sigue respetando el interruptor y volumen configurados. El historial de flechas se vacía a disco al salir y puede leerse desde caché si REST falla, sin depender de una posición abierta.
+
 Mover una orden conserva su cantidad. Una orden condicional puede necesitar cancelación y reemplazo, por lo que cambia su identificador en Binance. La interfaz conserva la representación pendiente y luego sigue la identidad confirmada del reemplazo. Si Binance rechaza o deja incierto el envío, se informa; no se presenta como protección confirmada.
 
 El SL debe quedar después de las reentradas pendientes del grid. La configuración valida precio y porcentaje con la misma regla. «Actualizar datos» adopta el estado nuevo y conserva los campos editados para revisión. No hay reintento financiero automático desde el diálogo. El usuario puede desplazarlo mediante Pointer Events en el título.
@@ -40,3 +44,18 @@ Propuesta: mostrar fuente, fecha y enlace; deduplicar por URL; actualizar con ba
 `npm test` valida Node y el motor con datos de prueba. Las pruebas React se ejecutan con react-scripts, en serie. `npm run release:win` repite pruebas, compila el renderer y empaqueta un portable único con electron-builder, manifiesto y ZIP con SHA-256. Estas pruebas no envían operaciones reales.
 
 Concepto útil: **idempotencia** significa que procesar varias veces el mismo evento no produce varias veces su efecto. Por ejemplo, recibir una ejecución por dos canales debe producir una sola marca y no duplicar una orden.
+
+## Voz KITT y noticias RSS
+
+Panel SVG de tres columnas rojas conectado a Web Audio AnalyserNode: negro en silencio. RSS públicos de CriptoNoticias (https://www.criptonoticias.com/feed/) y Reserva Federal (https://www.federalreserve.gov/feeds/press_monetary.xml), consulta cada 5 minutos configurable a 2/15. Lectura opcional de título o resumen RSS, sin traducir; no reproduce el archivo antiguo al iniciar. Windows SAPI Pablo genera WAV local por IPC restringido, con texto JSON por stdin, sin ejecutar contenido externo. Preferencias y noticias ya vistas en localStorage; feeds en memoria, sin API key. Alertas y ejecuciones interrumpen noticias. No interviene en locks ni envíos del motor de trading.
+
+## 1.1.1 · Portabilidad y noticias (2026-10-22)
+- La interfaz se carga con loadURL(pathToFileURL(...).href), sin la recodificación de loadFile que se reprodujo con rutas Windows que contienen [] o %. trusted-interface compara rutas file: normalizadas, ignora solo el hash de HashRouter y conserva la comprobación de frame principal. Misma regla para IPC, noticias, eventos de cuenta/precios y navegación; no se permite otro documento, query, protocolo ni subframe.
+- Diagnóstico del portable accesible sin claves: comunicación, ruta, escritura/lectura, cifrado, hora/red pública Binance. Informe copiable con versión y huella de build; no incluye rutas personales, claves ni datos de cuenta. Nunca envía órdenes. Canal de diagnóstico limitado al webContents de la ventana principal.
+- Conexión Binance siempre expandida, campos API en dos columnas en pantallas amplias. Aviso de cierre exclusivo: Voz / Sonido / Silencio, conservando preferencias previas.
+- Noticias modelo ventana de dos titulares: desplazamiento vertical lento, letra16, círculo accesible tipo checkbox en esquina que recuerda títulos/resúmenes en localStorage. Sin selector ni botón Pausar externo. Hover/foco/diálogo pausan; reduced-motion detiene animación. Click conserva la lista completa. Barra distribuye acciones, margen/disponible, mensajes, noticias y saldo/conexión.
+- Prueba Electron scripts/smoke-portability.cjs cubre seis rutas trasladadas, Unicode, corchetes y porcentajes, con IPC real y sin claves. Validación autenticada en la otra computadora sigue pendiente.
+
+
+### Actualización 1.1.2
+React/MUI mantiene los paneles laterales ligados a `layout.top`. La altura `notice` de la franja informativa se valida y guarda en `fs-workspace-layout` (localStorage). NewsTicker repite suficientes filas para cubrir el viewport durante todo el ciclo CSS. El historial recibe `historyUpdated` por IPC después de persistir la caché; ese aviso no dispara otra consulta de cuenta. ExecutionMarkers carga primero `cachedOnly`, después concilia REST y aplica fills del WebSocket, preservando precio y timestamp. El trailing despierta con el flujo de precios y conserva el sondeo de respaldo; la cancelación de reentradas limita la concurrencia a tres y mantiene las verificaciones de identidad y estado terminal.

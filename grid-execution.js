@@ -3,19 +3,19 @@ const { buildDcaPlan, addDcaCosts } = require('./dca-plan');
 const { validateProtection } = require('./demo-protection');
 const { assessEntry, sizeBudget } = require('./demo-risk');
 const END = new Set(['FILLED','EXPIRED','CANCELED','REJECTED','EXPIRED_IN_MATCH']);
-const S = 10n ** 18n;
+const S = 10n ** 36n;
 function n(v) {
  const m=String(v).match(/^(\d+)(?:\.(\d+))?(?:[eE]([+-]?\d+))?$/);
  if(!m||String(v).length>120)throw Error('Decimal de grid inválido.');
  const exponent=Number(m[3]||0),fraction=m[2]||'';
  if(!Number.isSafeInteger(exponent)||Math.abs(exponent)>100)throw Error('Decimal de grid inválido.');
- const digits=BigInt(m[1]+fraction),shift=18+exponent-fraction.length;
+ const digits=BigInt(m[1]+fraction),shift=36+exponent-fraction.length;
  if(shift>=0)return digits*10n**BigInt(shift);
  const divisor=10n**BigInt(-shift);
  if(digits%divisor)throw Error('Decimal de grid excede la precisión admitida.');
  return digits/divisor;
 }
-function text(v) {return `${v/S}.${String(v%S).padStart(18,'0')}`.replace(/\.?0+$/,'') || '0';}
+function text(v) {return `${v/S}.${String(v%S).padStart(36,'0')}`.replace(/\.?0+$/,'') || '0';}
 const identity = p => ({symbol:p.symbol,quantity:String(p.quantity),entryPrice:String(p.entryPrice),updateTime:p.updateTime});
 const same = (a,b) => !!a && !!b && a.symbol===b.symbol && ['quantity','entryPrice','updateTime'].every(k=>String(a[k])===String(b[k]));
 function createGridExecution({client,store,protection,trailing,validateQuantity,credentialRevision=()=>0,now=Date.now,executionMode="EXCHANGE",shouldYield=()=>false}) {

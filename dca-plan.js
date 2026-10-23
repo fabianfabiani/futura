@@ -1,11 +1,11 @@
-const S = 10n ** 18n;
+const S = 10n ** 36n;
 function number(value) {
-  if (!/^\d+(\.\d{1,18})?$/.test(String(value))) throw Error('Parámetro decimal DCA inválido.');
+  if (!/^\d+(\.\d{1,36})?$/.test(String(value))) throw Error('Parámetro decimal DCA inválido.');
   const [whole, fraction = ''] = String(value).split('.');
-  return BigInt(whole) * S + BigInt(fraction.padEnd(18, '0'));
+  return BigInt(whole) * S + BigInt(fraction.padEnd(36, '0'));
 }
 function text(value) {
-  return `${value / S}.${String(value % S).padStart(18, '0')}`.replace(/\.?0+$/, '');
+  return `${value / S}.${String(value % S).padStart(36, '0')}`.replace(/\.?0+$/, '');
 }
 function gcd(a, b) { while (b) { const remainder = a % b; a = b; b = remainder; } return a; }
 function buildDcaPlan({ position, contract, count, stepPercent, factor, firstNotional, slPrice, validateQuantity }) {
