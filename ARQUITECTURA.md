@@ -68,3 +68,7 @@ Historial 1.1.3: closedHistory acepta limit=15/offset opcionales; historyPage re
 La rueda usa Material UI (SettingsOutlined, Dialog, Switch). La preferencia `executions` vive en `fs-chart-preferences-v1` de localStorage; desactivar desmonta ExecutionMarkers y conserva su caché. Tamaño USDT se calcula en PositionCells, para REAL y simulación.
 
 native-grid reutiliza el snapshot fresco inicial cuando no hay fills ni rebase pendiente. Conserva la consulta adicional ante cambios. binance-demo distingue rechazos explícitos -1003/-1015 y bloqueos locales no despachados de respuestas de resultado incierto. No reintenta escrituras automáticamente. demo-protection recupera solamente piernas PLANNED, con identidad de posición y precio vigentes; UNKNOWN, REJECTED y canceladas no se reenvían.
+
+## Conciliación de ausencia 1.1.5
+
+`demo-orders.reconcileEntry` comparte recuperación entre monitor y verificación manual. Conserva `notFoundAt/notFoundRevision` en el journal y vincula nuevas entradas a `credentialRevision`. Solo libera una entrada OPEN con -2013 reiterado tras expirar su ventana de envío, historial allOrders de menos de 1000 filas sin el clientOrderId, cero órdenes abiertas y ausencia de posición del símbolo. Guarda REJECTED con motivo `resolution`; no borra el historial ni vuelve a enviar la entrada. Timeouts, respuestas parciales, cambio de cuenta, cierres y entradas antiguas permanecen bloqueados.

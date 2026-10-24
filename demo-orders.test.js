@@ -216,3 +216,30 @@ test('external LIMIT drag preserves total quantity and reduce-only while cancell
  await engine.cancelChartOrder({symbol:'BTCUSDT',kind:'LIMIT',orderId:'order:42',expectedPrice:'111'});assert.equal(calls.filter(c=>c.m==='DELETE').length,1);
  await assert.rejects(engine.moveProtection({symbol:'BTCUSDT',kind:'LIMIT',orderId:'order:42',price:'112'}),/pendiente/);assert.equal(calls.filter(c=>c.m==='PUT').length,1);
 });
+
+test('missing OPEN is released only after separated absence checks and complete exchange evidence',async()=>{
+ for(const obstruction of ['', 'history', 'truncated', 'position', 'open', 'network','credentials']){
+ let pending={id:'absent',symbol:'BTCUSDT',action:'OPEN',createdAt:Date.now()-120000,quantity:'1',credentialRevision:1};const records=[],calls=[];
+ const client={snapshot:async()=>({positions:obstruction==='position'?[{symbol:'BTCUSDT'}]:[]}),signed:async(path,p,method)=>{
+  calls.push({path,method});assert.notEqual(method,'POST');
+  if(path.endsWith('/order'))throw Object.assign(Error('not found'),{code:-2013});
+  if(obstruction==='network')throw Error('network');
+  if(path.endsWith('/allOrders'))return obstruction==='history'?[{symbol:'BTCUSDT',clientOrderId:'absent'}]:obstruction==='truncated'?Array(1000).fill({symbol:'BTCUSDT',clientOrderId:'other'}):[];
+  return obstruction==='open'?[{symbol:'BTCUSDT'}]:[];
+ }};
+ const engine=createDemoOrders({client,credentialRevision:()=>obstruction==='credentials'?2:1,journal:{get:()=>pending,set:r=>pending=r,record:r=>records.push(r)}});
+ await assert.rejects(engine.reconcile());assert.ok(pending);
+ if(obstruction==='credentials'){assert.equal(pending.notFoundAt,undefined);continue;}
+ await assert.rejects(engine.reconcile());assert.equal(calls.filter(c=>c.path.endsWith('/allOrders')).length,0);
+ pending.notFoundAt-=6000;
+ if(obstruction) {await assert.rejects(engine.reconcile());assert.ok(pending);}
+ else {const result=await engine.reconcile();assert.equal(result.status,'REJECTED');assert.equal(pending,null);assert.match(result.resolution,/ausencia/);}
+ }
+});
+test('recent missing order and missing close are never discarded',async()=>{
+ for(const action of ['OPEN','CLOSE']){
+ let pending={id:'absent',symbol:'BTCUSDT',action,createdAt:Date.now()-(action==='CLOSE'?120000:0)};
+ const engine=createDemoOrders({client:{signed:async()=>{throw Object.assign(Error('not found'),{code:-2013});}},journal:{get:()=>pending,set:r=>pending=r}});
+ await assert.rejects(engine.reconcile());assert.ok(pending);assert.equal(pending.notFoundAt,undefined);
+ }
+});

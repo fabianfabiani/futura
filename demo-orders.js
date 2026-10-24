@@ -168,14 +168,41 @@ function createDemoOrders({ client, journal, protection, trailing, dca, gridStor
     }
     return record;
   }
+  async function reconcileEntry(entry) {
+    try {
+      const order = await client.signed('/fapi/v1/order', {symbol:entry.symbol,origClientOrderId:entry.id});
+      return await remember(entry,order);
+    } catch(error) {
+      // A single not-found response is insufficient after a timed-out POST.
+      // Require an expired send window, two separated observations and complete
+      // exchange history plus an empty position/order set. Never resend the entry.
+      const now=Date.now(),revision=credentialRevision?.()??0;
+      if(error.code!==-2013 || entry.action!=='OPEN' || !Number.isSafeInteger(entry.createdAt) ||
+          now-entry.createdAt<60000 || now-entry.createdAt>6*86400000 ||
+          entry.credentialRevision!==undefined&&entry.credentialRevision!==revision)throw error;
+      if(!entry.notFoundAt || entry.notFoundRevision!==revision){
+        journal.set({...entry,notFoundAt:now,notFoundRevision:revision});
+        throw Error('Binance no encuentra el envío; se verificará nuevamente antes de liberar el bloqueo.');
+      }
+      if(now-entry.notFoundAt<5000)throw error;
+      const [history,open,account]=await Promise.all([
+        client.signed('/fapi/v1/allOrders',{symbol:entry.symbol,startTime:entry.createdAt-60000,endTime:now,limit:1000}),
+        client.signed('/fapi/v1/openOrders',{symbol:entry.symbol}),client.snapshot()
+      ]);
+      if(!Array.isArray(history)||history.length>=1000||history.some(o=>o.symbol!==entry.symbol||typeof o.clientOrderId!=='string')||
+          history.some(o=>o.clientOrderId===entry.id)||!Array.isArray(open)||open.length||
+          !Array.isArray(account.positions)||account.positions.some(p=>p.symbol===entry.symbol)||
+          revision!==(credentialRevision?.()??0)||journal.get()?.id!==entry.id)throw Error('No se pudo confirmar la ausencia del envío; se conserva el bloqueo para evitar duplicados.');
+      return await remember({...entry,resolution:'Binance confirmó ausencia: consultas separadas, historial completo y sin posición ni órdenes pendientes.'},{status:'REJECTED',executedQty:'0'},true);
+    }
+  }
   async function reconcile() {
     if (busy) throw Error('Hay una operación en curso.');
     busy = true;
     try {
       const entry = journal.get();
       if (!entry) return null;
-      const order = await client.signed('/fapi/v1/order', { symbol: entry.symbol, origClientOrderId: entry.id });
-      return await remember(entry, order);
+      return await reconcileEntry(entry);
     } finally { busy = false; }
   }
   async function submit(input = {}, previewOnly = false, trailingRow = null, held = false, beforeDispatch = null) {
@@ -265,7 +292,7 @@ function createDemoOrders({ client, journal, protection, trailing, dca, gridStor
         type: entryType, quantity, ...(entryType==='LIMIT'?{price:String(input.limitPrice),timeInForce:'GTC'}:{}),newClientOrderId: id, newOrderRespType: 'RESULT',
         ...(['CLOSE','REDUCE'].includes(action) ? { reduceOnly: 'true' } : {}) };
       // Persist BEFORE dispatch. Ambiguous responses never cause an automatic resend.
-      const entry = { id, symbol, action, entryType, takerCommissionRate:estimate?.takerCommissionRate, side: params.side, quantity, protection: requestedProtection, createdAt: Date.now(), ...(input.gridIntent?{gridIntent:input.gridIntent}:{}), ...(input.autoSignalId?{autoSignalId:input.autoSignalId}:{}),...(input.strategyId?{strategyId:input.strategyId}:{}),
+      const entry = { id, symbol, action, entryType, credentialRevision:credentialRevision?.()??0, takerCommissionRate:estimate?.takerCommissionRate, side: params.side, quantity, protection: requestedProtection, createdAt: Date.now(), ...(input.gridIntent?{gridIntent:input.gridIntent}:{}), ...(input.autoSignalId?{autoSignalId:input.autoSignalId}:{}),...(input.strategyId?{strategyId:input.strategyId}:{}),
         ...(['CLOSE','REDUCE','ADD'].includes(action)?{previousPosition:{...position},protectionGroupId:reductionGroup?.id,...(action==='ADD'?{lastTradeId}: {})}:{}),
         ...(trailingRow ? { trailingId: trailingRow.id } : {}) };
       journal.set(entry);
@@ -295,8 +322,7 @@ function createDemoOrders({ client, journal, protection, trailing, dca, gridStor
     if (journal.get()) {
       try {
         const entry = journal.get();
-        const order = await client.signed('/fapi/v1/order', { symbol: entry.symbol, origClientOrderId: entry.id });
-        await remember(entry, order);
+        await reconcileEntry(entry);
       }
       catch (error) { warning = error.message; }
     }

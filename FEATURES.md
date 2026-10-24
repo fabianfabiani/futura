@@ -84,3 +84,7 @@ Historial REAL paginado: 15 operaciones por página, carga de detalles solo de e
 - Menos consultas de cuenta al conciliar grids sin nuevas ejecuciones.
 - Los rechazos explícitos por límite y la pausa local antes del envío no dejan una modificación incierta bloqueando el motor. Los timeouts siguen requiriendo conciliación.
 - El monitor completa protecciones PLANNED nunca enviadas si la identidad de posición y los niveles siguen válidos. No repite envíos UNKNOWN ni reabre posiciones. El automático detenido requiere activación del usuario después de resolver la causa.
+
+## Corrección 1.1.5 · envíos inexistentes
+
+El monitor y Verificar última orden concilian entradas OPEN inexistentes (-2013) sin repetirlas: esperan al menos un minuto desde el envío, dos consultas separadas y verifican historial completo del período, órdenes abiertas y posición. Ante cualquier evidencia incompleta se conserva el bloqueo. No aplica a cierres ni a envíos de más de seis días. El automático detenido se vuelve a activar manualmente.
