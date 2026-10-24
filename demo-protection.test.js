@@ -396,3 +396,16 @@ test('planned protection recovery refuses changed positions and crossed prices',
  await f.protection.monitor();assert.equal(f.requests.filter(r=>r.method==='POST').length,0);
  }
 });
+
+test('monitor adopts an externally moved TP only with matching full-position identity',async()=>{
+ const f=fixture();await f.protection.install('BTCUSDT',settings);const g=f.protection.active('BTCUSDT'),tp=g.legs.find(l=>l.kind==='TP');
+ Object.assign(f.remote.get(tp.params.clientAlgoId),{triggerPrice:'102',orderType:tp.params.type,side:tp.params.side,positionSide:'BOTH',closePosition:true});
+ await f.protection.monitor();assert.equal(f.protection.active('BTCUSDT').legs.find(l=>l.kind==='TP').params.triggerPrice,'102');assert.equal(f.requests.filter(r=>r.method==='POST').length,2);
+});
+test('missing replacement is resolved only after separated queries and no open match, without resend',async()=>{
+ const f=fixture();await f.protection.install('BTCUSDT',settings);const g=f.store.get()[0],sl=g.legs[0];sl.status='CANCELED';f.remote.get(sl.params.clientAlgoId).algoStatus='CANCELED';
+ g.change={kind:sl.kind,oldId:sl.params.clientAlgoId,params:{...sl.params,clientAlgoId:'missing'},phase:'UNKNOWN'};f.store.set([g]);
+ const signed=f.client.signed;f.client.signed=async(path,p,m)=>{if(p.clientAlgoId==='missing')throw Object.assign(Error('not found'),{code:-2013});return signed(path,p,m);};
+ await f.protection.monitor();let next=f.store.get()[0];assert.equal(next.change.phase,'UNKNOWN');assert.ok(next.change.absentSince);
+ next.change.absentSince-=61000;f.store.set([next]);await f.protection.monitor();assert.equal(f.store.get()[0].change.phase,'FAILED');assert.equal(f.requests.filter(r=>r.method==='POST').length,2);
+});

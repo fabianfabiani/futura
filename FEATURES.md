@@ -88,3 +88,10 @@ Historial REAL paginado: 15 operaciones por página, carga de detalles solo de e
 ## Corrección 1.1.5 · envíos inexistentes
 
 El monitor y Verificar última orden concilian entradas OPEN inexistentes (-2013) sin repetirlas: esperan al menos un minuto desde el envío, dos consultas separadas y verifican historial completo del período, órdenes abiertas y posición. Ante cualquier evidencia incompleta se conserva el bloqueo. No aplica a cierres ni a envíos de más de seis días. El automático detenido se vuelve a activar manualmente.
+
+## Correcciones 1.1.6 · 24 de octubre de 2026
+
+- Los grids aceptan precios modificados desde Binance tras verificar identidad, cantidad y estado. Las cancelaciones externas ya no quedan ocultas por un precio local antiguo.
+- Antes de reutilizar un par cerrado, se concilian/cancelan sus reentradas nativas pendientes y se retira el grid solo con confirmación.
+- TP/SL sincronizan cambios de precio externos cuando Binance confirma sus atributos. Un reemplazo inexistente se marca fallido tras consultas separadas y ausencia entre órdenes abiertas; no se vuelve a enviar.
+- Error -2027 explica el límite de tamaño por apalancamiento y no se confunde con un envío incierto. No se cambia el apalancamiento de una posición activa automáticamente.

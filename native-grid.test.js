@@ -185,3 +185,19 @@ test('idle native grid sync reuses its fresh snapshot without duplicate account 
  await f.grid.syncNative();assert.equal(reads,1);assert.equal(f.state.posts.length,2);
  fillLevel(f,0);await f.grid.syncNative();assert.ok(f.state.rebases.length>0);
 });
+
+test('external amended prices and cancellations reconcile without ghost levels',async()=>{
+ const f=fixture();await f.activate(2);
+ for(const o of f.state.remote.values()){o.price=String(Number(o.price)+1);o.status='CANCELED';}
+ await f.grid.syncNative();const row=f.grid.list()[0];assert.equal(row.status,'FINISHED');assert.ok(row.levels.every(l=>l.exchangeStatus==='CANCELED'));assert.equal(f.state.posts.length,2);
+});
+test('externally closed native grid is retired before a fresh entry after external amendments',async()=>{
+ const f=fixture();await f.activate(2);for(const o of f.state.remote.values()){o.price=String(Number(o.price)+1);o.status='CANCELED';}
+ await f.grid.reconcileClosed({positions:[]});assert.equal(f.grid.hasActive('BTCUSDT'),false);assert.equal(f.state.posts.length,2);
+});
+test('external price adoption still refuses changed order identity or quantity',async()=>{
+ for(const field of ['symbol','origQty','side']){
+ const f=fixture();await f.activate(1);const o=[...f.state.remote.values()][0];o.price='123';o[field]=field==='origQty'?'999':field==='side'?'SELL':'OTHERUSDT';
+ await f.grid.syncNative();assert.notEqual(f.grid.list()[0].levels[0].price,'123');assert.match(f.grid.list()[0].message,/no coincide/);
+ }
+});

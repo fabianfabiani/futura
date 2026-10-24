@@ -184,8 +184,11 @@ function createGridExecution({client,store,protection,trailing,validateQuantity,
   await settle(r,l);
  }
  // Retire a local cycle only with authenticated proof that nothing remains.
- // This never cancels/replays an exchange order or discards an unknown send.
+ // Native ladders confirm/cancel their own remaining orders before retiring.
+ // Local ladders are retired read-only; unknown sends are never discarded.
  async function reconcileClosed(account) {
+  const nativeRows=list().filter(r=>!terminal(r)&&r.executionMode==='EXCHANGE');
+  if(nativeRows.length){account=account||await client.snapshot();for(const r of nativeRows.filter(r=>!account.positions.some(p=>p.symbol===r.symbol)))await native.cancel(r);}
   if(!list().some(r=>!terminal(r)&&r.executionMode!=='EXCHANGE'))return;
   account=account||await client.snapshot();
   if(!Array.isArray(account?.positions))throw Error('No se pudo verificar el cierre del grid.');

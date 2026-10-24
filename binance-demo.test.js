@@ -28,7 +28,7 @@ test('signs testnet-only GET requests and projects account data', async () => {
 });
 
 test('explicit validation errors are definitive but timeouts and duplicates are not', async () => {
-  for (const [code, status, definitive] of [[-2021, 400, true], [-1007, 504, false], [-4116, 400, false]]) {
+  for (const [code, status, definitive] of [[-2027, 400, true], [-2021, 400, true], [-1007, 504, false], [-4116, 400, false]]) {
     const client = createDemoClient({ credentials, fetchImpl: async () => ({ ok: false, status,
       json: async () => ({ code, msg: 'potential sensitive diagnostic' }) }) });
     await assert.rejects(client.snapshot(), error => error.code === code &&

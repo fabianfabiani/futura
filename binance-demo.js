@@ -46,14 +46,14 @@ function createFuturesClient({ environment = 'DEMO', fetchImpl = globalThis.fetc
       let body;
       try { body = await response.json(); } catch { body = {}; }
       const code = Number.isInteger(body.code) ? body.code : null;
-      const detail = response.status === 429 || response.status === 418 ? 'Binance limitó las consultas. Se respeta la pausa indicada por el servidor; no reintentes envíos repetidamente.' : code === -2015 ? 'Binance rechazó la clave, la IP autorizada o los permisos de Futures. El saldo anterior no confirma la conexión actual.' : code === -1021 ? 'La hora de la solicitud quedó fuera de la ventana de Binance; se requiere resincronización.' : code === -1022 ? 'La firma no coincide: revisá que API Key y Secret pertenezcan al mismo par HMAC.' : 'Revisá conexión, permisos y parámetros.';
+      const detail = code === -2027 ? 'El tamaño de la posición y sus órdenes supera el máximo permitido para este apalancamiento. Revisá cantidades y reentradas en Binance.' : response.status === 429 || response.status === 418 ? 'Binance limitó las consultas. Se respeta la pausa indicada por el servidor; no reintentes envíos repetidamente.' : code === -2015 ? 'Binance rechazó la clave, la IP autorizada o los permisos de Futures. El saldo anterior no confirma la conexión actual.' : code === -1021 ? 'La hora de la solicitud quedó fuera de la ventana de Binance; se requiere resincronización.' : code === -1022 ? 'La firma no coincide: revisá que API Key y Secret pertenezcan al mismo par HMAC.' : 'Revisá conexión, permisos y parámetros.';
       const error = new Error(`Binance ${environment} HTTP ${response.status}${code === null ? '' : ' · código ' + code}. ${detail}`);
       error.code = code;
       error.httpStatus = response.status;
       // Only explicit validation/authentication rejections are definitive. Timeouts,
       // generic 5xx, duplicate IDs and "order not found" remain ambiguous.
       error.definitiveRejection = response.status >= 400 && response.status < 500 &&
-        [-1003, -1015, -1021, -1022, -1100, -1102, -1111, -1121, -2014, -2015, -2019, -2021].includes(code);
+        [-1003, -1015, -1021, -1022, -1100, -1102, -1111, -1121, -2014, -2015, -2019, -2021, -2027].includes(code);
       throw error;
     }
     try { return await response.json(); }

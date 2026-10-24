@@ -82,7 +82,10 @@ function createDemoProtection({ client, store }) {
     if (order.clientAlgoId !== leg.params.clientAlgoId || order.symbol !== group.symbol || typeof order.algoStatus !== 'string') {
       throw Error('Respuesta de protección no coincide con la orden registrada.');
     }
-    if(order.triggerPrice!==undefined&&decimal(order.triggerPrice)!==decimal(leg.params.triggerPrice))throw Error('La protección fue modificada fuera de la aplicación. Revisá la orden en Binance.');
+    if(order.triggerPrice!==undefined&&decimal(order.triggerPrice)!==decimal(leg.params.triggerPrice)){
+      if((order.orderType||order.type)!==leg.params.type||order.side!==leg.params.side||order.positionSide!=='BOTH'||![true,'true'].includes(order.closePosition)||decimal(order.triggerPrice)<=0n)throw Error('La protección fue modificada fuera de la aplicación; su identidad no coincide.');
+      leg.params.triggerPrice=order.triggerPrice;
+    }
     leg.status = order.algoStatus;
     leg.actualOrderId = order.actualOrderId || null;
     save(group);
@@ -182,7 +185,17 @@ function createDemoProtection({ client, store }) {
       }
     }
     if (['VERIFY', 'UNKNOWN', 'SENDING'].includes(change.phase)) {
-      const result = await client.signed('/fapi/v1/algoOrder', { clientAlgoId: change.params.clientAlgoId });
+      let result;
+      try { result = await client.signed('/fapi/v1/algoOrder', { clientAlgoId: change.params.clientAlgoId }); }
+      catch(error) {
+        if(error.code!==-2013)throw error;
+        const now=Date.now();
+        if(!change.absentSince){change.absentSince=now;save(group);throw error;}
+        if(now-change.absentSince<60000)throw error;
+        const open=await client.signed('/fapi/v1/openAlgoOrders',{symbol:group.symbol});
+        if(!Array.isArray(open)||open.some(o=>o.symbol!==group.symbol||typeof o.clientAlgoId!=='string')||open.some(o=>o.clientAlgoId===change.params.clientAlgoId))throw error;
+        change.phase='FAILED';change.error='Binance no encuentra el reemplazo y confirma que no está abierto. No se reenvía; revisá el nivel actual.';save(group);return;
+      }
       if (result.clientAlgoId !== change.params.clientAlgoId || result.symbol !== group.symbol || decimal(result.triggerPrice) !== decimal(change.params.triggerPrice)) throw Error('El nuevo nivel aún no tiene confirmación verificable.');
       if (result.algoStatus !== 'NEW') {
         if (DONE.has(result.algoStatus)) { change.phase = 'FAILED'; change.error = 'La nueva protección finalizó; revisá la posición.'; save(group); }
@@ -202,6 +215,7 @@ function createDemoProtection({ client, store }) {
     if (!old || old.params.clientAlgoId !== input.clientAlgoId) throw Error('El nivel cambió desde la última consulta. Actualizá el gráfico.');
     if(input.expectedTriggerPrice!==undefined&&decimal(old.params.triggerPrice)!==decimal(input.expectedTriggerPrice))throw Error('El precio anterior cambió; revisá nuevamente.');
     await query(group, old);
+    if(input.expectedTriggerPrice!==undefined&&decimal(old.params.triggerPrice)!==decimal(input.expectedTriggerPrice))throw Error('El precio cambió en Binance; usá el nivel actualizado.');
     if (old.status !== 'NEW' && !(old.status === 'CANCELED' && group.change?.phase === 'FAILED')) throw Error('La protección no está activa para moverla.');
     const params = { ...old.params, triggerPrice: format(decimal(input.price)), clientAlgoId: 'fs-' + randomUUID().replace(/-/g, '') };
     await validateMove(group, params);

@@ -18,12 +18,12 @@ function createNativeGrid({client,save,list,protection,trailing,n,text,S,identit
   const input={symbol:r.symbol,origClientOrderId:l.clientOrderId};
   const observed=preferStream&&!l.amendment&&client.observedOrder?.(input);
   const o=(observed&&n(observed.executedQty)>=n(l.executedQty||'0')&&n(observed.price)===n(l.price)?observed:null)||await client.signed('/fapi/v1/order',input);
-  if(l.amendment){
-   // Both prices are admissible until the exchange resolves the amendment.
-   if(n(o.price)===n(l.amendment.price))l.price=l.amendment.price;
-   else if(n(o.price)!==n(l.price))throw Error('Precio de reentrada sin conciliar.');
-   delete l.amendment;
-  }
+  // REST is authoritative for price amendments made in Binance. Validate
+  // immutable identity and quantity before adopting the changed limit price.
+  const candidate={...l,price:o.price};
+  validateOrder(r,candidate,o);
+  l.price=o.price;
+  delete l.amendment;
   return remember(r,l,o);
  }
  async function cancelOne(r,l){

@@ -72,3 +72,9 @@ native-grid reutiliza el snapshot fresco inicial cuando no hay fills ni rebase p
 ## Conciliación de ausencia 1.1.5
 
 `demo-orders.reconcileEntry` comparte recuperación entre monitor y verificación manual. Conserva `notFoundAt/notFoundRevision` en el journal y vincula nuevas entradas a `credentialRevision`. Solo libera una entrada OPEN con -2013 reiterado tras expirar su ventana de envío, historial allOrders de menos de 1000 filas sin el clientOrderId, cero órdenes abiertas y ausencia de posición del símbolo. Guarda REJECTED con motivo `resolution`; no borra el historial ni vuelve a enviar la entrada. Timeouts, respuestas parciales, cambio de cuenta, cierres y entradas antiguas permanecen bloqueados.
+
+## Sincronización externa 1.1.6
+
+native-grid.query valida una copia candidata con el precio devuelto por Binance antes de adoptar una modificación. Conserva validación de clientOrderId, orderId, símbolo, cantidad, lado, tipo y ejecuciones. reconcileClosed incluye grids EXCHANGE: confirmar posición cerrada y cancelar/conciliar sus niveles antes de liberar el par.
+
+demo-protection.query acepta triggerPrice externo solo con identidad y closePosition verificados; move revalida expectedTriggerPrice después de consultar para evitar sobrescribir cambios concurrentes. Un reemplazo UNKNOWN con -2013 reiterado durante al menos60s y sin coincidencia en openAlgoOrders termina FAILED sin nuevo POST. No se considera prueba de ejecución; únicamente deja de tratar ese reemplazo como abierto. Las reglas de Binance siguen aplicando a arrastres.
