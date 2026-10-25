@@ -259,3 +259,10 @@ test('grid cooldown honors stop and does not retry network ambiguity or a long b
   await assert.rejects(prepareGridWithCooldown(async()=>{throw error;},{guard:()=>{},canRetry:()=>true,now:()=>0,sleep:()=>assert.fail('must not wait')}),e=>e===error);
  }
 });
+
+
+test('automatic activation identifies the locally pending symbol without sending or deleting it',async()=>{
+ const pending={id:'pending',symbol:'ORDERUSDT',action:'OPEN'};
+ const engine=createDemoOrders({client:{signed:()=>assert.fail('no exchange mutation'),snapshot:()=>assert.fail('no snapshot needed')},journal:{get:()=>pending,set:()=>assert.fail('do not clear pending')}});
+ await assert.rejects(engine.reconcileFlat(),/ORDERUSDT.*Verificar última orden/);
+});

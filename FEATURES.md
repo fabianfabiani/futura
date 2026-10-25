@@ -108,3 +108,9 @@ Si un reemplazo SL/TP resultó inexistente y el usuario restauró una única pro
 - La espera libera el motor para cierres manuales y trailing urgente. Los límites de Binance también pueden impedir temporalmente esas solicitudes.
 - Los pares antiguos del historial se revisan como respaldo diario, no cada cinco minutos. Los eventos de operaciones siguen invalidando su caché inmediatamente; no se borra el historial.
 - Paginación de Historial en la misma fila de las pestañas, a la derecha.
+
+
+## 1.1.9 · Historial y diagnóstico de activación (25/10/2026)
+- LONG verde y SHORT rojo en el historial, conservando el par blanco.
+- El bloqueo al activar Automático identifica el par del envío pendiente y dónde verificarlo. Una tarea en curso se informa por separado; no se elimina el registro ni se repite una orden para desbloquear.
+- El problema de la PC del trabajo todavía requiere su diagnóstico local; los datos y pendientes de distintas computadoras no se sincronizan entre sí. Backtesting continúa en diseño, sin implementación.
