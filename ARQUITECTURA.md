@@ -84,3 +84,9 @@ demo-protection.query acepta triggerPrice externo solo con identidad y closePosi
 AutomaticTradingContext expone activationError; AutomaticNotice prioriza el rechazo sobre el mensaje genérico de automático apagado. La cuenta se verifica en backend en vez de rechazar por una copia antigua del renderer. verifyAutomaticReady usa foreground para esperar mantenimiento y validar un snapshot fresco con el motor ocupado durante la comprobación.
 
 Tras resolver -2013 de un reemplazo, demo-protection admite una única orden externa NEW, de mismo símbolo/tipo/lado/BOTH/closePosition, workingType válido y trigger positivo. Preserva ese trigger en gridRebase; cero o múltiples candidatos no se adoptan. No se modifica el backtesting en esta entrega.
+
+
+### 1.1.8: recuperación limitada y caché de historial
+`binance-demo` propaga `retryAt` de HTTP 429/418. `demo-orders.prepareGridWithCooldown` admite únicamente 429/RATE_LIMIT durante preparación sin grid persistido; conserva el identificador de entrada y rehace preview/validación antes de activar. Máximo dos reintentos, deadline de 180 segundos, guard de sesión/cuenta en cada espera. No reintenta POST ambiguos ni grids registrados. Durante sleep libera busy y lo readquiere después de tareas urgentes/manuales; automaticWaiting mantiene diferidas las lecturas de fondo.
+`real-history` diferencia TTL de pares activos (5 minutos) y archivos sin actividad (24 horas), con invalidación por eventos. `main` usa entradas recientes y posiciones actuales para refresco frecuente e invalida solo grids cambiados. Persistencia existente electron-store; sin nueva base de datos.
+React `createPortal` coloca los controles de paginación de RealHistory en el contenedor de pestañas de RealActivity, manteniendo estado y handlers del componente. Sin nueva librería.

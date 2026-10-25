@@ -93,12 +93,12 @@ async function readClosedHistory(client,records,{symbol}={},grids=[]){
 function createHistoryCache({read,store,scope,now=Date.now,canRead=()=>true}){
  const inflight=new Map(),attempts=new Map(),watched=new Set(),revisions=new Map();let generation=0;
  function invalidate(symbols){if(symbols?.length){for(const symbol of symbols){revisions.set(symbol,(revisions.get(symbol)||0)+1);attempts.delete(scope()+':'+symbol);}}else{generation++;attempts.clear();}}
- async function get({symbol,force=false}={}){
+ async function get({symbol,force=false,maxAge=300000}={}){
   if(typeof symbol!=='string'||!/^[\p{L}\p{N}]{1,40}USDT$/u.test(symbol))throw Error('Par inválido.');
   watched.add(symbol);
   const owner=scope(),key=owner+':'+symbol,all=store.get(),cached=all[key];
-  const stale=!cached||cached.generation!==generation||(cached.revision||0)!==(revisions.get(symbol)||0)||now()-cached.savedAt>300000;
-  if(canRead()&&(force||stale)&&!inflight.has(key)&&(!cached||force||now()-(attempts.get(key)||0)>15000)){
+  const stale=!cached||cached.generation!==generation||(cached.revision||0)!==(revisions.get(symbol)||0)||now()-cached.savedAt>maxAge;
+  if(canRead()&&(force||stale)&&!inflight.has(key)&&(force||!attempts.has(key)||now()-attempts.get(key)>15000)){
    attempts.set(key,now());const version=generation,revision=revisions.get(symbol)||0;
    const task=Promise.resolve().then(()=>read({symbol})).then(data=>{
     if(scope()!==owner)throw Error('Cambió la cuenta del historial.');
@@ -118,13 +118,14 @@ function createHistoryCache({read,store,scope,now=Date.now,canRead=()=>true}){
  }
  async function refreshSerial(symbols=[],force=false){
   const owner=scope();const saved=Object.keys(store.get()).filter(k=>k.startsWith(owner+':')).map(k=>k.slice(owner.length+1));
-  for(const symbol of new Set([...symbols,...watched,...saved])){if(!canRead()||scope()!==owner)break;try{await get({symbol,force});await inflight.get(scope()+':'+symbol);}catch{/* Background retry leaves persistent data intact. */}}
+  const active=new Set(symbols);
+  for(const symbol of new Set([...revisions.keys(),...symbols,...watched,...saved])){if(!canRead()||scope()!==owner)break;try{await get({symbol,force,maxAge:active.has(symbol)?300000:86400000});await inflight.get(scope()+':'+symbol);}catch{/* Background retry leaves persistent data intact. */}}
  }
  function getAll({symbols=[],force=false,environment='REAL'}={}){
   const owner=scope(),prefix=owner+':';
   const saved=Object.keys(store.get()).filter(k=>k.startsWith(prefix)).map(k=>k.slice(prefix.length));
   const selected=new Set([...saved,...symbols]);
-  void refresh([...selected],force).catch(()=>{});
+  void refresh(symbols,force).catch(()=>{});
   const entries=Object.entries(store.get()).filter(([k])=>k.startsWith(prefix)).map(([,v])=>v.data);
   return {environment,symbol:null,cycles:entries.flatMap(d=>d.cycles||[]).sort((a,b)=>b.closedAt-a.closedAt),limitReached:entries.some(d=>d.limitReached),refreshing:[...selected].some(s=>inflight.has(prefix+s))};
  }

@@ -1,8 +1,9 @@
 import React,{useState,useEffect} from 'react';
+import {createPortal} from 'react-dom';
 import {Alert,Box,Button,IconButton,Table,TableHead,TableBody,TableRow,TableCell,Typography} from '@mui/material';
 import {displayMoney,displayPrice} from '../services/displayNumbers';
 import OrderDetails from './OrderDetails';
-export default function RealHistory({symbol,readHistory,onSelectSymbol}){
+export default function RealHistory({symbol,readHistory,onSelectSymbol,paginationTarget}){
  const [data,setData]=useState(null),[error,setError]=useState(''),[busy,setBusy]=useState(false),[expanded,setExpanded]=useState({}),[page,setPage]=useState(0);
  useEffect(()=>{setPage(0);setExpanded({});},[symbol]);
  useEffect(()=>{
@@ -24,12 +25,13 @@ export default function RealHistory({symbol,readHistory,onSelectSymbol}){
  const total=visible?.total??visible?.cycles?.length??0,offset=visible?.offset??page*15;
  const rows=visible?.limit===15?visible.cycles:(visible?.cycles||[]).slice(page*15,page*15+15);
  const changePage=value=>{setExpanded({});setPage(value);};
- return <Box>
- <Box sx={{display:'flex',justifyContent:'flex-end',alignItems:'center',gap:1,py:.25}}>
+ const pagination=<Box aria-label="Paginación del historial" sx={{display:'flex',justifyContent:'flex-end',alignItems:'center',gap:1,py:.25,whiteSpace:'nowrap',flexShrink:0}}>
  <Typography variant="caption">{total?`${offset+1}–${Math.min(offset+15,total)} de ${total}`:'0 operaciones'}</Typography>
  <Button size="small" disabled={busy||offset===0} onClick={()=>changePage(Math.max(0,Math.floor(offset/15)-1))}>Anteriores</Button>
  <Button size="small" disabled={busy||offset+15>=total} onClick={()=>changePage(Math.floor(offset/15)+1)}>Siguientes</Button>
- </Box>
+ </Box>;
+ return <Box>
+ {paginationTarget?createPortal(pagination,paginationTarget):pagination}
  {error&&<Alert severity="error">{error}</Alert>}{visible?.limitReached&&<Alert severity="info">El período supera 1.000 ejecuciones. No se muestran cierres incompletos.</Alert>}
  <Table stickyHeader size="small"><TableHead><TableRow>{['Par / lado','Apertura','Cierre','Cantidad','Entrada','Salida','Comisiones','Distancia %','PnL neto'].map(h=><TableCell key={h}>{h}</TableCell>)}</TableRow></TableHead><TableBody>
  {rows.map(p=><React.Fragment key={p.id}><TableRow><TableCell><IconButton size="small" aria-label={`Ejecuciones de ${p.symbol}`} onClick={()=>setExpanded(old=>({...old,[p.id]:!old[p.id]}))}>{expanded[p.id]?'▾':'▸'}</IconButton><Button size="small" sx={{color:'text.primary',p:0,minWidth:0}} onClick={()=>onSelectSymbol?.(p.symbol)} aria-label={`Ver gráfico de ${p.symbol}`}>{p.symbol}</Button> · {p.side}</TableCell><TableCell>{new Date(p.openedAt).toLocaleString('es-AR')}</TableCell><TableCell>{new Date(p.closedAt).toLocaleString('es-AR')}</TableCell><TableCell>{p.exitQuantity.toLocaleString('es-AR',{maximumFractionDigits:8})}</TableCell><TableCell>{displayPrice(p.entryPrice)}</TableCell><TableCell>{displayPrice(p.exitPrice)}</TableCell><TableCell>{Object.entries(p.fees).map(([asset,fee])=>`${displayMoney(fee)} ${asset}`).join(' · ')}</TableCell><TableCell sx={{color:p.distancePercent>=0?'success.main':'error.main'}}>{displayMoney(p.distancePercent)}%</TableCell><TableCell sx={{color:p.net>=0?'success.main':'error.main'}}>{p.net==null?'—':displayMoney(p.net)+' USDT'}</TableCell></TableRow>

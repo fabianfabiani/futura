@@ -69,7 +69,7 @@ let historyTimer,historyRunning=false,lastIncomeCheck=0,lastHistoryPoll=0;
 async function refreshHistory(){
  if(historyRunning||orders.isPriorityBusy())return;historyRunning=true;
  try{
-  const symbols=new Set([...accountSymbols,...orderStore.get('history',[]).map(r=>r.symbol)]);
+  const symbols=new Set([...accountSymbols,...orderStore.get('history',[]).filter(r=>Date.now()-r.createdAt<300000).map(r=>r.symbol)]);
   if(Date.now()-lastIncomeCheck>60000){
    const endTime=Date.now(),startTime=lastIncomeCheck?lastIncomeCheck-60000:endTime-7*86400000;
    try{const income=await credentialGate.run(()=>demo.signed('/fapi/v1/income',{incomeType:'REALIZED_PNL',startTime,endTime,limit:1000}));if(Array.isArray(income)){for(const row of income)if(row.symbol)symbols.add(row.symbol);lastIncomeCheck=endTime;}}catch{}
@@ -82,10 +82,11 @@ function scheduleHistory(){clearTimeout(historyTimer);historyTimer=setTimeout(()
 let gridMonitorInFlight=null;
 function runGridMonitor() {
  if(gridMonitorInFlight)return gridMonitorInFlight;
- const before=JSON.stringify(orders.gridState());
+ const previous=orders.gridState();
+ const before=JSON.stringify(previous);
  gridMonitorInFlight=credentialGate.run(()=>orders.runGrid()).then(()=>{
    if(before!==JSON.stringify(orders.gridState())) {
-     historyCache.invalidate(orders.gridState().map(g=>g.symbol));scheduleHistory();
+     historyCache.invalidate(orders.gridState().filter(g=>JSON.stringify(g)!==JSON.stringify(previous.find(p=>p.id===g.id))).map(g=>g.symbol));scheduleHistory();
      const win=mainWindow;
      if(win&&!win.isDestroyed()&&sameInterface(win.webContents.getURL?.(),allowedURL))win.webContents.send('binance-demo:accountChanged',{environment:runtime.environment});
    }
@@ -126,7 +127,7 @@ for (const [channel, handler] of [['credentialStatus', () => vault.status()], ['
   const pending = await verification.openOrders();
   return { positions: account.positions, orders: pending.orders };
  }));
-}], ['cancelChartOrder',input=>orders.cancelChartOrder(input)], ['closedHistory',async input=>{const data=input?.symbol?await historyCache.get(input):historyCache.getAll({symbols:[...accountSymbols,...orderStore.get('history',[]).map(r=>r.symbol)],force:input?.force===true,environment:runtime.environment});return require('./real-history').historyPage(data,input); }], ['executeManual',input=>orders.executeManual(input)], ['symbolSettings',input=>orders.symbolSettings(input)], ['userStreamState',()=>userStream.status()], ['previewStrategy',input=>orders.previewStrategy(input)], ['submitStrategy',input=>orders.submitStrategy(input)], ['automaticUpdate',input=>automatic.update(input)], ['automaticArm',input=>automatic.arm(input)], ['automaticStop',()=>automatic.stop()], ['automaticState',()=>automatic.state()], ['automaticPulse',input=>automatic.pulse(input)], ['automaticSignal',input=>automatic.signal(input)], ['gridState', () => orders.gridState()], ['previewGrid', input => orders.previewGrid(input)], ['activateGrid', input => orders.activateGrid(input)], ['controlGrid', input => orders.controlGrid(input)], ['executions', input => chartExecutions.read(input)], ['openOrders', async () => {
+}], ['cancelChartOrder',input=>orders.cancelChartOrder(input)], ['closedHistory',async input=>{const data=input?.symbol?await historyCache.get(input):historyCache.getAll({symbols:[...accountSymbols,...orderStore.get('history',[]).filter(r=>Date.now()-r.createdAt<300000).map(r=>r.symbol)],force:input?.force===true,environment:runtime.environment});return require('./real-history').historyPage(data,input); }], ['executeManual',input=>orders.executeManual(input)], ['symbolSettings',input=>orders.symbolSettings(input)], ['userStreamState',()=>userStream.status()], ['previewStrategy',input=>orders.previewStrategy(input)], ['submitStrategy',input=>orders.submitStrategy(input)], ['automaticUpdate',input=>automatic.update(input)], ['automaticArm',input=>automatic.arm(input)], ['automaticStop',()=>automatic.stop()], ['automaticState',()=>automatic.state()], ['automaticPulse',input=>automatic.pulse(input)], ['automaticSignal',input=>automatic.signal(input)], ['gridState', () => orders.gridState()], ['previewGrid', input => orders.previewGrid(input)], ['activateGrid', input => orders.activateGrid(input)], ['controlGrid', input => orders.controlGrid(input)], ['executions', input => chartExecutions.read(input)], ['openOrders', async () => {
  const result = await demo.openOrders();
  if(!chartContracts||Date.now()-chartContracts.at>3600000)chartContracts={at:Date.now(),data:await demo.exchangeInfo()};
  const contracts=chartContracts.data;

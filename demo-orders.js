@@ -8,6 +8,20 @@ const { samePosition, validateTrailing } = require('./futures-trailing');
 const { matches: matchesDcaPosition } = require('./dca-state');
 const { buildDcaPlan, addDcaCosts } = require('./dca-plan');
 const terminal = new Set(['FILLED', 'CANCELED', 'EXPIRED', 'EXPIRED_IN_MATCH', 'REJECTED']);
+// Retry only preparation before a grid has been persisted/dispatched. Never replay
+// an entry or an uncertain grid POST. A fresh preview revalidates the position.
+async function prepareGridWithCooldown(run,{guard,canRetry,now=Date.now,sleep=ms=>new Promise(r=>setTimeout(r,ms))}) {
+ const deadline=now()+180000;
+ for(let attempt=0;;attempt++){
+  guard();
+  try{return await run();}catch(error){
+   const rateLimited=error.httpStatus===429||error.code==='RATE_LIMIT';
+   if(!rateLimited||attempt>=2||!canRetry()||!Number.isFinite(error.retryAt)||error.retryAt>deadline)throw error;
+   while(now()<error.retryAt){guard();await sleep(Math.min(1000,error.retryAt-now()));}
+   guard();
+  }
+ }
+}
 function validateQuantity(quantity, filters) {
   const text = String(quantity);
   if (!/^\d+(\.\d{1,18})?$/.test(text) || !(Number(text) > 0)) throw Error('Cantidad inválida. Usá unidades del activo.');
@@ -590,8 +604,19 @@ function createDemoOrders({ client, journal, protection, trailing, dca, gridStor
         const rest=format(decimal(total.budgetCap)-decimal(entryCap));
         try {
           check('GRID');
-          const review=await grid.preview({symbol:signal.symbol,budget:{unit:'USDT',amount:rest},...config.grid});
-          check('GRID');plan=await grid.activate(review.token,()=>check('GRID'),entry.id);
+          const revision=credentialRevision?.()??0;
+          const guard=()=>{check('GRID');if(revision!==(credentialRevision?.()??0))throw Error('Cambió la cuenta del grid.');};
+          plan=await prepareGridWithCooldown(async()=>{
+            const review=await grid.preview({symbol:signal.symbol,budget:{unit:'USDT',amount:rest},...config.grid});
+            guard();return grid.activate(review.token,guard,entry.id);
+          },{guard,canRetry:()=>!grid.list().some(g=>g.sourceEntryId===entry.id||g.symbol===signal.symbol&&!['FINISHED','CANCELED'].includes(g.status)),sleep:async ms=>{
+            // Keep manual exits and urgent trailing available during the server pause.
+            // Reacquire ownership before the next guard/preview or outer finally.
+            busy=false;
+            await new Promise(resolve=>setTimeout(resolve,ms));
+            while(busy||manualWaiting||background)await new Promise(resolve=>setTimeout(resolve,25));
+            busy=true;
+          }});
         }catch(error){throw Error('Entrada ejecutada; grid no activado. Revisá la posición protegida: '+error.message);}
       }
       if(plan?.executionMode==='EXCHANGE'&&!['ACTIVE','FINISHED'].includes(plan.status))throw Error('Entrada confirmada; no se completó el grid en Binance: '+plan.message);
@@ -679,4 +704,4 @@ function createDemoOrders({ client, journal, protection, trailing, dca, gridStor
     }), diagnose, runTrailing:()=>maintenance(runTrailing,true), stopTrailing, moveProtection:input=>foreground(()=>moveProtection(input)), previewDca, priceTick: tick => {trailing?.accept(tick);return grid?.accept(tick);}, trailingSymbols: () => trailing?.symbols() || [],
     submit: input => foreground(()=>submit(input)), preview: input => foreground(()=>submit({ ...input, action: ['REDUCE','ADD'].includes(input.action)?input.action:'OPEN' }, true)), reconcile:()=>foreground(reconcile), monitor:()=>maintenance(monitor), protect:input=>foreground(()=>protect(input)) };
 }
-module.exports = { createDemoOrders, validateQuantity, reductionQuantity };
+module.exports = { prepareGridWithCooldown, createDemoOrders, validateQuantity, reductionQuantity };

@@ -243,3 +243,19 @@ test('recent missing order and missing close are never discarded',async()=>{
  await assert.rejects(engine.reconcile());assert.ok(pending);assert.equal(pending.notFoundAt,undefined);
  }
 });
+
+
+test('grid preparation waits out 429, rechecks guard and never retries a dispatched grid',async()=>{
+ const {prepareGridWithCooldown}=require('./demo-orders');let now=0,calls=0,checks=0;
+ const limited=()=>Object.assign(Error('rate limit'),{httpStatus:429,retryAt:2500});
+ const result=await prepareGridWithCooldown(async()=>{calls++;if(calls===1)throw limited();return 'ready';},{guard:()=>checks++,canRetry:()=>true,now:()=>now,sleep:async ms=>{now+=ms;}});
+ assert.equal(result,'ready');assert.equal(now,2500);assert.equal(calls,2);assert.ok(checks>=4);
+ calls=0;await assert.rejects(prepareGridWithCooldown(async()=>{calls++;throw limited();},{guard:()=>{},canRetry:()=>false}),/rate limit/);assert.equal(calls,1);
+});
+test('grid cooldown honors stop and does not retry network ambiguity or a long ban',async()=>{
+ const {prepareGridWithCooldown}=require('./demo-orders');let now=0,calls=0,stopped=false;
+ await assert.rejects(prepareGridWithCooldown(async()=>{calls++;throw Object.assign(Error('rate'),{code:'RATE_LIMIT',retryAt:2000});},{guard:()=>{if(stopped)throw Error('stopped');},canRetry:()=>true,now:()=>now,sleep:async ms=>{now+=ms;stopped=true;}}),/stopped/);assert.equal(calls,1);
+ for(const error of [Object.assign(Error('network'),{code:'NETWORK'}),Object.assign(Error('long ban'),{httpStatus:429,retryAt:200000})]){
+  await assert.rejects(prepareGridWithCooldown(async()=>{throw error;},{guard:()=>{},canRetry:()=>true,now:()=>0,sleep:()=>assert.fail('must not wait')}),e=>e===error);
+ }
+});

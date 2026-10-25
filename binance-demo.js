@@ -50,6 +50,7 @@ function createFuturesClient({ environment = 'DEMO', fetchImpl = globalThis.fetc
       const error = new Error(`Binance ${environment} HTTP ${response.status}${code === null ? '' : ' · código ' + code}. ${detail}`);
       error.code = code;
       error.httpStatus = response.status;
+      if(response.status===429||response.status===418)error.retryAt=blockedUntil;
       // Only explicit validation/authentication rejections are definitive. Timeouts,
       // generic 5xx, duplicate IDs and "order not found" remain ambiguous.
       error.definitiveRejection = response.status >= 400 && response.status < 500 &&

@@ -321,3 +321,14 @@ test('entry timings distinguish preparation, POST dispatch and exchange response
  await f.orders.executeAutomatic({...f.config,grid:null},f.signal,check);
  assert.deepEqual(stages,['preparedAt','sentAt','acknowledgedAt']);assert.equal(f.posts.length,1);
 });
+
+
+test('automatic grid recovers a rate-limited preparation without duplicating initial entry',async()=>{
+ const f=fixture(true),signed=f.client.signed;let limited=false;
+ f.client.signed=async(path,params,method)=>{
+  if(path.endsWith('/userTrades')&&f.posts.length===1&&!limited){limited=true;throw Object.assign(Error('429'),{httpStatus:429,retryAt:Date.now()});}
+  return signed(path,params,method);
+ };
+ const result=await f.orders.executeAutomatic(f.config,f.signal,()=>{});
+ assert.ok(limited);assert.equal(result.grid.status,'ACTIVE');assert.equal(f.posts.filter(p=>p.type==='MARKET').length,1);assert.equal(f.posts.filter(p=>p.type==='LIMIT').length,2);
+});

@@ -101,3 +101,10 @@ El monitor y Verificar última orden concilian entradas OPEN inexistentes (-2013
 La activación muestra su rechazo en el aviso operativo, consulta una cuenta fresca en el motor y espera el mantenimiento antes de la comprobación final. Un aviso antiguo de cuenta en pantalla no impide esa verificación. Los bloqueos reales por órdenes inciertas se conservan.
 
 Si un reemplazo SL/TP resultó inexistente y el usuario restauró una única protección equivalente en Binance, se adopta esa orden de cierre completo tras verificar identidad. Se conserva su precio al finalizar el ajuste del grid, evitando recrear el reemplazo antiguo.
+
+
+## 1.1.8 · Grid y consultas (24/10/2026)
+- Si Binance limita la preparación del grid antes de registrar/enviar reentradas, se respeta Retry-After y se vuelve a revisar la posición. Hasta dos reintentos y tres minutos; apagar Automático cancela la continuación. No repite la entrada ni grids ya registrados, ni respuestas ambiguas.
+- La espera libera el motor para cierres manuales y trailing urgente. Los límites de Binance también pueden impedir temporalmente esas solicitudes.
+- Los pares antiguos del historial se revisan como respaldo diario, no cada cinco minutos. Los eventos de operaciones siguen invalidando su caché inmediatamente; no se borra el historial.
+- Paginación de Historial en la misma fila de las pestañas, a la derecha.

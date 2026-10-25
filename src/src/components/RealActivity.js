@@ -15,6 +15,7 @@ const qty = n => n == null ? '—' : Number(n).toLocaleString('es-AR', { maximum
 export default function RealActivity({ engine }) {
  const [tab,setTab]=useState(0),[expanded,setExpanded]=useState({}),[closing,setClosing]=useState(null),[closeError,setCloseError]=useState('');
  const closeLock=useRef(false);
+ const [paginationTarget,setPaginationTarget]=useState(null);
  const [configuration,setConfiguration]=useState(null);
  const close=async p=>{if(closeLock.current)return;closeLock.current=true;setClosing(p.id);setCloseError('');try{await engine.actions.closePosition(p);}catch(e){setCloseError(e.message);}finally{closeLock.current=false;setClosing(null);}};
  const {positions,orders=[]}=engine;
@@ -23,10 +24,10 @@ export default function RealActivity({ engine }) {
  const pendingCount=orders.length+positions.reduce((sum,p)=>sum+(p.grid||[]).length,0);
  const arrow=(p,key)=><IconButton size="small" aria-label={`Órdenes de ${p.symbol}`} aria-expanded={!!expanded[key]} onClick={e=>{e.stopPropagation();setExpanded(old=>({...old,[key]:!old[key]}));}} sx={{width:28,height:28,mr:.5}}>{expanded[key]?'▾':'▸'}</IconButton>;
  return <Paper sx={{overflow:'hidden'}}>
-  <Tabs value={tab} onChange={(_,v)=>setTab(v)} variant="scrollable" sx={activityTabsSx}><Tab label={`Posiciones (${positions.length})`}/><Tab label={`Pendientes (${pendingCount})`}/><Tab label="Ejecuciones"/><Tab label="Historial"/></Tabs>
+  <Box sx={{display:'flex',alignItems:'center',justifyContent:'space-between',overflowX:'auto'}}><Tabs value={tab} onChange={(_,v)=>setTab(v)} variant="scrollable" sx={{...activityTabsSx,minWidth:0,flex:1}}><Tab label={`Posiciones (${positions.length})`}/><Tab label={`Pendientes (${pendingCount})`}/><Tab label="Ejecuciones"/><Tab label="Historial"/></Tabs><Box ref={setPaginationTarget}/></Box>
   {closeError&&<Typography color="error" sx={{px:2}}>{closeError}</Typography>}
   <Box sx={activityBodySx}>
-   {tab===2?<RealExecutions symbol={engine.selectedSymbol} readExecutions={engine.queries.executions}/>:tab===3?<RealHistory readHistory={engine.queries.closedHistory} onSelectSymbol={engine.selectSymbol}/>:tab===0?<Table stickyHeader size="small" sx={openPositionsSx}><TableHead><TableRow>{positionHeaders.map((t,i)=><TableCell key={i}>{t}</TableCell>)}</TableRow></TableHead><TableBody>
+   {tab===2?<RealExecutions symbol={engine.selectedSymbol} readExecutions={engine.queries.executions}/>:tab===3?<RealHistory paginationTarget={paginationTarget} readHistory={engine.queries.closedHistory} onSelectSymbol={engine.selectSymbol}/>:tab===0?<Table stickyHeader size="small" sx={openPositionsSx}><TableHead><TableRow>{positionHeaders.map((t,i)=><TableCell key={i}>{t}</TableCell>)}</TableRow></TableHead><TableBody>
     {positions.map(p=><React.Fragment key={p.id}><TableRow hover tabIndex={0} onClick={()=>engine.selectPosition(p)} onKeyDown={e=>{if(e.key==='Enter'&&e.target===e.currentTarget)engine.selectPosition(p);}} sx={{cursor:'pointer'}}>
      <PositionCells real position={p} expandControl={arrow(p,p.id)} symbolControl={<Button size="small" sx={{color:'white',px:0}} onClick={e=>{e.stopPropagation();engine.selectPosition(p);}}><PairLabel symbol={p.symbol}/></Button>}
       configure={<Button size="small" variant="outlined" sx={{borderColor:'divider',color:'text.primary',borderRadius:1}} aria-label={`Configurar ${p.symbol}`} onClick={e=>{e.stopPropagation();setConfiguration(p);}}>Configurar</Button>}

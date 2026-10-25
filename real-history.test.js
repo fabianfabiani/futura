@@ -83,3 +83,12 @@ test('history pagination returns fifteen cycles without truncating saved data or
  const page=historyPage(data,{limit:15,offset:15});assert.equal(page.total,40);assert.deepEqual(page.cycles.map(r=>r.id),Array.from({length:15},(_,i)=>i+15));
  assert.equal(data.cycles.length,40);assert.equal(historyPage(data,{limit:15,offset:999}).offset,30);
 });
+
+
+test('idle archived pairs are not scanned every five minutes; events refresh them immediately',async()=>{
+ const {createHistoryCache}=require('./real-history');let now=1000000,saved={},calls=[];
+ const cache=createHistoryCache({scope:()=> 'a',now:()=>now,store:{get:()=>saved,set:v=>saved=v},read:async({symbol})=>{calls.push(symbol);return {symbol,cycles:[]};}});
+ await cache.get({symbol:'BTCUSDT'});await cache.get({symbol:'ETHUSDT'});calls=[];now+=400000;
+ cache.getAll({symbols:['BTCUSDT']});await cache.refresh();assert.deepEqual(calls,['BTCUSDT']);
+ calls=[];cache.invalidate(['ETHUSDT']);await cache.refresh();assert.deepEqual(calls,['ETHUSDT']);
+});

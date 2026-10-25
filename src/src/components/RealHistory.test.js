@@ -32,3 +32,15 @@ test('history renders only fifteen operations and requests older pages on demand
  await act(async()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Siguientes').click());expect(read).toHaveBeenLastCalledWith(undefined,false,{limit:15,offset:15});expect(host.textContent).toContain('PAIR15USDT');expect(host.querySelectorAll('tbody > tr')).toHaveLength(15);
  }finally{act(()=>root.unmount());}
 });
+
+
+test('pagination lives in the supplied tabs header and retains working page controls',async()=>{
+ global.IS_REACT_ACT_ENVIRONMENT=true;const host=document.createElement('div'),header=document.createElement('div'),root=createRoot(host);
+ const read=jest.fn().mockImplementation((symbol,force,page)=>Promise.resolve({symbol:null,total:30,offset:page.offset,limit:15,cycles:[]}));
+ try{
+  await act(async()=>root.render(<RealHistory paginationTarget={header} readHistory={read}/>));
+  expect(host.textContent).not.toContain('Siguientes');expect(header.textContent).toContain('1–15 de 30');
+  await act(async()=>[...header.querySelectorAll('button')].find(b=>b.textContent==='Siguientes').click());
+  expect(read).toHaveBeenLastCalledWith(undefined,false,{limit:15,offset:15});expect(header.textContent).toContain('16–30 de 30');
+ }finally{act(()=>root.unmount());expect(header.textContent).toBe('');}
+});
