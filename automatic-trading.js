@@ -50,7 +50,7 @@ function createAutomaticTrading({client,orders,store,credentialRevision=()=>0,no
   if(orders.reconcileFlat)account=await orders.reconcileFlat(account);
   if(!Array.isArray(account.positions)||!account.assets?.some(a=>a.asset==='USDT'))throw Error('No se pudo verificar la cuenta Futures.');
   if((await client.signed('/fapi/v1/positionSide/dual')).dualSidePosition!==false||(await client.signed('/fapi/v1/multiAssetsMargin')).multiAssetsMargin!==false)throw Error('Automático requiere One-way y Single-Asset.');
-  orders.checkAutomaticReady?.(account);
+  if(orders.verifyAutomaticReady)account=await orders.verifyAutomaticReady();else orders.checkAutomaticReady?.(account);
   if(epoch!==generation)throw Error('La activación fue cancelada.');
   session={token:randomUUID(),config,armedAt:now(),leaseUntil:now()+leaseMs,revision:credentialRevision()};
   return state();

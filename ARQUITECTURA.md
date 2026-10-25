@@ -78,3 +78,9 @@ native-grid reutiliza el snapshot fresco inicial cuando no hay fills ni rebase p
 native-grid.query valida una copia candidata con el precio devuelto por Binance antes de adoptar una modificación. Conserva validación de clientOrderId, orderId, símbolo, cantidad, lado, tipo y ejecuciones. reconcileClosed incluye grids EXCHANGE: confirmar posición cerrada y cancelar/conciliar sus niveles antes de liberar el par.
 
 demo-protection.query acepta triggerPrice externo solo con identidad y closePosition verificados; move revalida expectedTriggerPrice después de consultar para evitar sobrescribir cambios concurrentes. Un reemplazo UNKNOWN con -2013 reiterado durante al menos60s y sin coincidencia en openAlgoOrders termina FAILED sin nuevo POST. No se considera prueba de ejecución; únicamente deja de tratar ese reemplazo como abierto. Las reglas de Binance siguen aplicando a arrastres.
+
+## Activación 1.1.7
+
+AutomaticTradingContext expone activationError; AutomaticNotice prioriza el rechazo sobre el mensaje genérico de automático apagado. La cuenta se verifica en backend en vez de rechazar por una copia antigua del renderer. verifyAutomaticReady usa foreground para esperar mantenimiento y validar un snapshot fresco con el motor ocupado durante la comprobación.
+
+Tras resolver -2013 de un reemplazo, demo-protection admite una única orden externa NEW, de mismo símbolo/tipo/lado/BOTH/closePosition, workingType válido y trigger positivo. Preserva ese trigger en gridRebase; cero o múltiples candidatos no se adoptan. No se modifica el backtesting en esta entrega.

@@ -409,3 +409,18 @@ test('missing replacement is resolved only after separated queries and no open m
  await f.protection.monitor();let next=f.store.get()[0];assert.equal(next.change.phase,'UNKNOWN');assert.ok(next.change.absentSince);
  next.change.absentSince-=61000;f.store.set([next]);await f.protection.monitor();assert.equal(f.store.get()[0].change.phase,'FAILED');assert.equal(f.requests.filter(r=>r.method==='POST').length,2);
 });
+
+test('failed absent SL replacement adopts unique verified external SL and preserves its rebase price',async()=>{
+ for(const count of [1,2]){
+ const f=fixture();await f.protection.install('BTCUSDT',settings);const g=f.store.get()[0],sl=g.legs[0];sl.status='CANCELED';f.remote.get(sl.params.clientAlgoId).algoStatus='CANCELED';
+ g.gridRebase={fillId:'fill',targets:[{kind:sl.kind,price:'98'}],done:false};
+ g.change={kind:sl.kind,oldId:sl.params.clientAlgoId,params:{...sl.params,clientAlgoId:'missing'},phase:'UNKNOWN',absentSince:Date.now()-61000};f.store.set([g]);
+ const signed=f.client.signed;f.client.signed=async(path,p,m)=>{
+ if(p.clientAlgoId==='missing')throw Object.assign(Error('not found'),{code:-2013});
+ if(path.endsWith('/openAlgoOrders'))return Array.from({length:count},(_,i)=>({symbol:'BTCUSDT',clientAlgoId:'external'+i,algoStatus:'NEW',orderType:sl.params.type,side:sl.params.side,positionSide:'BOTH',closePosition:true,triggerPrice:'96',workingType:'MARK_PRICE'}));
+ if(p.clientAlgoId==='external0')return {symbol:'BTCUSDT',clientAlgoId:'external0',algoStatus:'NEW',triggerPrice:'96'};
+ return signed(path,p,m);};
+ await f.protection.monitor();const updated=f.store.get()[0];assert.equal(updated.change.phase,'FAILED');
+ assert.equal(updated.legs[0].status,count===1?'NEW':'CANCELED');assert.equal(updated.gridRebase.targets[0].price,count===1?'96':'98');assert.equal(f.requests.filter(r=>r.method==='POST').length,2);
+ }
+});

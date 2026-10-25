@@ -31,3 +31,8 @@ test('startup and clear cutoff hide old notices but allow later alerts',()=>{
  const host=document.createElement('div'),root=createRoot(host);mockAuto={noticeSince:100,enabled:true,records:[{id:'old',at:90,status:'SKIPPED',symbol:'AGTUSDT',message:'Anterior'}]};mockMarket={alerts:[{id:'old',timestamp:90,symbol:'AGTUSDT'}]};
  try{act(()=>root.render(<AutomaticNotice/>));expect(host.textContent).toBe('');mockMarket.alerts.unshift({id:'new',timestamp:101,symbol:'ETHUSDT'});act(()=>root.render(<AutomaticNotice/>));expect(host.textContent).toContain('ETHUSDT');mockAuto.noticeSince=102;act(()=>root.render(<AutomaticNotice/>));expect(host.textContent).toBe('');}finally{act(()=>root.unmount());}
 });
+
+test('activation rejection takes priority over the generic disabled alert',()=>{
+ const host=document.createElement('div'),root=createRoot(host);mockAuto={activationError:'SL pendiente JCTUSDT',enabled:false,records:[]};mockMarket={alerts:[{id:'new',timestamp:200,symbol:'BTCUSDT'}]};
+ try{act(()=>root.render(<AutomaticNotice/>));expect(host.textContent).toContain('SL pendiente JCTUSDT');expect(host.textContent).not.toContain('no se envió');}finally{act(()=>root.unmount());}
+});

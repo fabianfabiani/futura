@@ -92,3 +92,9 @@ test('diagnostic disk failure cannot prevent an explicit stop',async()=>{
  const f=fixture(()=>{throw Error('disk full');}),s=await f.engine.arm(config());
  f.engine.stop();assert.equal(f.engine.state().enabled,false);await assert.rejects(f.engine.signal({token:s.token,alert:f.alert()}));assert.equal(f.calls.length,0);
 });
+
+test('arming awaits serialized fresh readiness and never enables on failed verification',async()=>{
+ const f=fixture();let finish;f.orders.verifyAutomaticReady=()=>new Promise((resolve,reject)=>finish=reject);
+ const task=f.engine.arm(config());await new Promise(r=>setImmediate(r));assert.equal(f.engine.state().enabled,false);
+ finish(Error('pending protection'));await assert.rejects(task,/pending/);assert.equal(f.engine.state().enabled,false);
+});

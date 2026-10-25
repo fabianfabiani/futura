@@ -95,3 +95,9 @@ El monitor y Verificar última orden concilian entradas OPEN inexistentes (-2013
 - Antes de reutilizar un par cerrado, se concilian/cancelan sus reentradas nativas pendientes y se retira el grid solo con confirmación.
 - TP/SL sincronizan cambios de precio externos cuando Binance confirma sus atributos. Un reemplazo inexistente se marca fallido tras consultas separadas y ausencia entre órdenes abiertas; no se vuelve a enviar.
 - Error -2027 explica el límite de tamaño por apalancamiento y no se confunde con un envío incierto. No se cambia el apalancamiento de una posición activa automáticamente.
+
+## Corrección 1.1.7 · activación automática
+
+La activación muestra su rechazo en el aviso operativo, consulta una cuenta fresca en el motor y espera el mantenimiento antes de la comprobación final. Un aviso antiguo de cuenta en pantalla no impide esa verificación. Los bloqueos reales por órdenes inciertas se conservan.
+
+Si un reemplazo SL/TP resultó inexistente y el usuario restauró una única protección equivalente en Binance, se adopta esa orden de cierre completo tras verificar identidad. Se conserva su precio al finalizar el ajuste del grid, evitando recrear el reemplazo antiguo.

@@ -7,8 +7,9 @@ const C=createContext({enabled:false,stop:()=>{},records:[]});
 export function AutomaticTradingProvider({children}){
  const {settings}=useTrading(),market=useMarket(),account=useRealAccount();
  const [enabled,setEnabled]=useState(false),[busy,setBusy]=useState(false),[message,setMessage]=useState(''),[records,setRecords]=useState([]);
+ const [activationError,setActivationError]=useState('');
  const [noticeSince,setNoticeSince]=useState(()=>Date.now());
- const clearNotice=()=>{setNoticeSince(Date.now());setMessage('');};
+ const clearNotice=()=>{setNoticeSince(Date.now());setMessage('');setActivationError('');};
  const token=useRef(null),mounted=useRef(true),arming=useRef(false),generation=useRef(0),queue=useRef([]),processing=useRef(false),seen=useRef(new Set());
  let config,error='';try{config=automaticConfig(settings,market.profiles);}catch(e){error=e.message;}
  const signature=JSON.stringify(config||error),current=useRef(null);
@@ -20,15 +21,17 @@ export function AutomaticTradingProvider({children}){
   try{await call('automaticStop');}catch(e){if(mounted.current)setMessage(reason+' No se confirmó la comunicación; no se enviarán señales nuevas.');}
  }
  async function arm(){
-  if(arming.current)return;arming.current=true;setBusy(true);setMessage('');const attempt=++generation.current,snapshot=current.current;
+  if(arming.current)return;arming.current=true;setBusy(true);setMessage('');setActivationError('');const attempt=++generation.current,snapshot=current.current;
   try{
-   if(snapshot.mode!=='REAL'||!snapshot.scanning||!snapshot.connected||!snapshot.account.account||snapshot.account.error||Date.now()-snapshot.account.account.receivedAt>30000)throw Error('Actualizá la cuenta e iniciá Escanear antes de activar.');
+   if(snapshot.mode!=='REAL'||!snapshot.scanning||!snapshot.connected)throw Error('Seleccioná REAL e iniciá Escanear con conexión antes de activar.');
+   // The backend verifies a fresh authenticated snapshot. A stale UI warning
+   // must not prevent that authoritative check.
    if(!snapshot.config)throw Error(error);
    const result=await call('automaticArm',snapshot.config);
    if(!mounted.current||attempt!==generation.current||snapshot.signature!==current.current.signature||current.current.mode!=='REAL'||!current.current.scanning||!current.current.connected){await call('automaticStop');return;}
    token.current={value:result.token,at:result.armedAt,signature:snapshot.signature};seen.current=new Set((market.alerts||[]).map(a=>a.id));
    setEnabled(true);setRecords(result.records||[]);setMessage('Automático REAL activo. Solo alertas nuevas de los perfiles confirmados.');
-  }catch(e){if(mounted.current)setMessage(e.message);}finally{arming.current=false;if(mounted.current)setBusy(false);}
+  }catch(e){if(mounted.current){setMessage(e.message);setActivationError(e.message);}}finally{arming.current=false;if(mounted.current)setBusy(false);}
  }
  useEffect(()=>{mounted.current=true;call('automaticStop').then(s=>{if(mounted.current)setRecords(s.records||[]);}).catch(()=>{});return()=>{mounted.current=false;generation.current++;token.current=null;queue.current=[];call('automaticStop').catch(()=>{});};},[]); // eslint-disable-line react-hooks/exhaustive-deps
  useEffect(()=>{
@@ -75,7 +78,7 @@ export function AutomaticTradingProvider({children}){
   if(seen.current.size>2000)seen.current=new Set((market.alerts||[]).map(a=>a.id));
   process();
  },[market.alerts,enabled]); // eslint-disable-line react-hooks/exhaustive-deps
- const value=useMemo(()=>({enabled,paused:enabled&&(!current.current.connected||!config||token.current?.signature!==signature),busy,message,records,config,error,arm,stop,noticeSince,clearNotice}),[enabled,busy,message,records,signature,error,noticeSince,market.status]); // eslint-disable-line react-hooks/exhaustive-deps
+ const value=useMemo(()=>({enabled,paused:enabled&&(!current.current.connected||!config||token.current?.signature!==signature),busy,message,activationError,records,config,error,arm,stop,noticeSince,clearNotice}),[enabled,busy,message,activationError,records,signature,error,noticeSince,market.status]); // eslint-disable-line react-hooks/exhaustive-deps
  return <C.Provider value={value}>{children}</C.Provider>;
 }
 export const useAutomaticTrading=()=>useContext(C);

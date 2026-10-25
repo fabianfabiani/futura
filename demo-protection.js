@@ -194,7 +194,21 @@ function createDemoProtection({ client, store }) {
         if(now-change.absentSince<60000)throw error;
         const open=await client.signed('/fapi/v1/openAlgoOrders',{symbol:group.symbol});
         if(!Array.isArray(open)||open.some(o=>o.symbol!==group.symbol||typeof o.clientAlgoId!=='string')||open.some(o=>o.clientAlgoId===change.params.clientAlgoId))throw error;
-        change.phase='FAILED';change.error='Binance no encuentra el reemplazo y confirma que no está abierto. No se reenvía; revisá el nivel actual.';save(group);return;
+        change.phase='FAILED';change.error='Binance no encuentra el reemplazo y confirma que no está abierto. No se reenvía; revisá el nivel actual.';
+        // A user may have restored this protection directly in Binance. Adopt
+        // only one verified full-position replacement, never create a duplicate.
+        const matches=open.filter(o=>o.clientAlgoId!==old.params.clientAlgoId&&o.algoStatus==='NEW'&&
+          (o.orderType||o.type)===old.params.type&&o.side===old.params.side&&o.positionSide==='BOTH'&&
+          [true,'true'].includes(o.closePosition)&&['MARK_PRICE','CONTRACT_PRICE'].includes(o.workingType)&&
+          /^\d+(\.\d+)?$/.test(String(o.triggerPrice))&&decimal(o.triggerPrice)>0n);
+        if(matches.length===1&&samePosition(group,current)){
+          const external=matches[0];group.retired=[...(group.retired||[]),{...old}].slice(-100);
+          old.params={...old.params,clientAlgoId:external.clientAlgoId,triggerPrice:external.triggerPrice,workingType:external.workingType};old.status='NEW';
+          // Keep the user's external price when completing the interrupted rebase.
+          const target=group.gridRebase?.targets.find(t=>t.kind===old.kind);if(target)target.price=external.triggerPrice;
+          change.error='Protección externa confirmada y sincronizada; no se repite el reemplazo anterior.';
+        }
+        save(group);return;
       }
       if (result.clientAlgoId !== change.params.clientAlgoId || result.symbol !== group.symbol || decimal(result.triggerPrice) !== decimal(change.params.triggerPrice)) throw Error('El nuevo nivel aún no tiene confirmación verificable.');
       if (result.algoStatus !== 'NEW') {
