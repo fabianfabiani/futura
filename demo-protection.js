@@ -364,6 +364,26 @@ function createDemoProtection({ client, store }) {
     group.direction=Number(position.quantity)>0?'LONG':'SHORT';
     save(group);
   }
+  async function adoptCanceledReplacements(group,position) {
+    const canceled=group.legs.filter(l=>l.status==='CANCELED');
+    const stable=p=>samePosition(group,p)&&String(group.positionVersion??'')===String(p?.updateTime??'');
+    if(!canceled.length||!stable(position)||group.change&&!['CONFIRMED','FAILED'].includes(group.change.phase))return;
+    const open=await client.signed('/fapi/v1/openAlgoOrders',{symbol:group.symbol});
+    if(!Array.isArray(open)||open.some(o=>o.symbol!==group.symbol||typeof o.clientAlgoId!=='string')||new Set(open.map(o=>o.clientAlgoId)).size!==open.length)throw Error('No se pudo verificar el reemplazo externo de la protección.');
+    const replacements=canceled.map(leg=>({leg,matches:open.filter(o=>o.clientAlgoId!==leg.params.clientAlgoId&&o.algoStatus==='NEW'&&
+      (o.orderType||o.type)===leg.params.type&&o.side===leg.params.side&&o.positionSide==='BOTH'&&
+      [true,'true'].includes(o.closePosition)&&['MARK_PRICE','CONTRACT_PRICE'].includes(o.workingType)&&
+      /^\d+(\.\d+)?$/.test(String(o.triggerPrice))&&decimal(o.triggerPrice)>0n)})).filter(r=>r.matches.length===1);
+    if(!replacements.length||!stable(await positionFor(group.symbol)))return;
+    for(const {leg,matches:[external]} of replacements){
+      group.retired=[...(group.retired||[]),structuredClone(leg)].slice(-100);
+      leg.params={...leg.params,clientAlgoId:external.clientAlgoId,triggerPrice:external.triggerPrice,workingType:external.workingType};
+      leg.status='NEW';leg.actualOrderId=external.actualOrderId||null;
+      const target=group.gridRebase?.targets.find(t=>t.kind===leg.kind);if(target)target.price=external.triggerPrice;
+      if(group.change?.kind===leg.kind)group.change.error='Reemplazo externo verificado y sincronizado; no se reenvía la protección anterior.';
+    }
+    save(group);
+  }
   async function monitor(symbol,shouldYield=()=>false) {
     const warnings = [];
     for (const group of list().filter(g => !g.closed&&(!symbol||g.symbol===symbol))) {
@@ -385,6 +405,7 @@ function createDemoProtection({ client, store }) {
           if (recoverPlanned && samePosition(group, position) && (!group.positionVersion || String(group.positionVersion) === String(position.updateTime)) &&
               (!group.change || ['CONFIRMED', 'FAILED'].includes(group.change.phase)) &&
               group.legs.some(l => l.status === 'PLANNED') && group.legs.every(l => ['PLANNED', 'NEW'].includes(l.status))) await sendPlanned(group);
+          await adoptCanceledReplacements(group,position);
           group.message = !samePosition(group, position) ? 'La posición cambió; revisá los niveles antes de continuar.' :
             group.legs.every(l => l.status === 'NEW') ? (group.settings.trailing ? 'TP y SL activos; trailing gestionado por Electron.' : 'TP y SL activos.') : 'Protección incompleta o en ejecución: revisá el estado.';
           save(group);

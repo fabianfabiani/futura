@@ -114,3 +114,8 @@ Si un reemplazo SL/TP resultó inexistente y el usuario restauró una única pro
 - LONG verde y SHORT rojo en el historial, conservando el par blanco.
 - El bloqueo al activar Automático identifica el par del envío pendiente y dónde verificarlo. Una tarea en curso se informa por separado; no se elimina el registro ni se repite una orden para desbloquear.
 - El problema de la PC del trabajo todavía requiere su diagnóstico local; los datos y pendientes de distintas computadoras no se sincronizan entre sí. Backtesting continúa en diseño, sin implementación.
+
+
+## 1.1.10 · Conciliación de SL/TP reemplazados (26/10/2026)
+- El monitor reconoce un único SL/TP externo activo que reemplaza un nivel cancelado, incluso si una modificación anterior terminó FAILED. Verifica símbolo, lado, cierre completo, tipo, precio y posición estable antes/después de consultar.
+- Conserva el precio externo y el objetivo del grid; no crea ni cancela órdenes para resolver el registro. Reemplazos ambiguos o posiciones cambiadas continúan en revisión.

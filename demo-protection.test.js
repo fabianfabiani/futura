@@ -424,3 +424,27 @@ test('failed absent SL replacement adopts unique verified external SL and preser
  assert.equal(updated.legs[0].status,count===1?'NEW':'CANCELED');assert.equal(updated.gridRebase.targets[0].price,count===1?'96':'98');assert.equal(f.requests.filter(r=>r.method==='POST').length,2);
  }
 });
+
+
+test('canceled replacement with FAILED change adopts the current full-position SL without writes',async()=>{
+ for(const scenario of ['valid','ambiguous','partial','changed','version','wrongSide']){
+  const f=fixture();await f.protection.install('BTCUSDT',settings);const g=f.store.get()[0],sl=g.legs[0];
+  sl.status='CANCELED';f.remote.get(sl.params.clientAlgoId).algoStatus='CANCELED';g.change={kind:'SL',phase:'FAILED',params:{...sl.params,clientAlgoId:'canceled-replacement'}};
+  g.gridRebase={targets:[{kind:'SL',price:'97'}],done:true};f.store.set([g]);
+  const external={symbol:'BTCUSDT',clientAlgoId:'latest-external',algoStatus:'NEW',orderType:sl.params.type,side:scenario==='wrongSide'?'BUY':sl.params.side,positionSide:'BOTH',closePosition:scenario!=='partial',triggerPrice:'90',workingType:'MARK_PRICE'};
+  const signed=f.client.signed;f.client.signed=async(path,p,m='GET')=>{
+   assert.equal(m,'GET','reconciliation must not submit or cancel');
+   if(path.endsWith('/openAlgoOrders')){
+    if(scenario==='changed')f.positions([{symbol:'BTCUSDT',quantity:'2',entryPrice:'100'}]);
+    if(scenario==='version')f.positions([{symbol:'BTCUSDT',quantity:'1',entryPrice:'100',updateTime:2}]);
+    return scenario==='ambiguous'?[external,{...external,clientAlgoId:'second'}]:[external];
+   }
+   if(p.clientAlgoId==='latest-external')return external;
+   return signed(path,p,m);
+  };
+  await f.protection.monitor();const result=f.store.get()[0];
+  assert.equal(result.legs[0].status,scenario==='valid'?'NEW':'CANCELED');
+  assert.equal(result.gridRebase.targets[0].price,scenario==='valid'?'90':'97');
+  if(scenario==='valid'){await f.protection.monitor();assert.equal(f.store.get()[0].retired.length,1);}
+ }
+});
