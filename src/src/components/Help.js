@@ -1,7 +1,9 @@
 import React from 'react';
+import BacktestingHelp from './BacktestingHelp';
 import { Paper, Typography } from '@mui/material';
 export default function Help() {
   return <Paper sx={{ p: 2, maxWidth: 850, mx: 'auto', '& p': { mb: 2 } }}>
+    <BacktestingHelp/>
     <Typography variant="h6">Cuenta e importes</Typography>
     <Typography>Saldo es el dinero de la cuenta; margen es la garantía inicial para operar; disponible descuenta el margen utilizado y las reservas. Nominal es el tamaño de posición: 50 USDT de margen a 20x equivalen aproximadamente a 1.000 USDT nominales. Comisiones, pérdidas y otras órdenes reducen el disponible. Margen no significa pérdida máxima, especialmente en CROSS.</Typography>
     <Typography variant="h6">Manual y automático</Typography>

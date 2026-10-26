@@ -119,3 +119,11 @@ Si un reemplazo SL/TP resultó inexistente y el usuario restauró una única pro
 ## 1.1.10 · Conciliación de SL/TP reemplazados (26/10/2026)
 - El monitor reconoce un único SL/TP externo activo que reemplaza un nivel cancelado, incluso si una modificación anterior terminó FAILED. Verifica símbolo, lado, cierre completo, tipo, precio y posición estable antes/después de consultar.
 - Conserva el precio externo y el objetivo del grid; no crea ni cancela órdenes para resolver el registro. Reemplazos ambiguos o posiciones cambiadas continúan en revisión.
+
+## 1.2.0 · Backtesting de investigación (26/10/2026)
+
+Primera etapa del laboratorio: configuración fija, un par por prueba y hasta 366 días completos UTC. Selector de contratos USDT perpetuos activos, candidatos iniciales y botón para agregar siguientes diez por volumen actual (no un ranking de estabilidad). Volumen absoluto USDT, variación en 30 minutos, ventanas rápida/lenta, presupuesto fijo total y parámetros de grid/salidas/costos configurables.
+
+Compara regímenes rápidos y lentos independientemente con dos recorridos intravela OHLC/OLHC; usa archivos públicos mensuales de Binance de velas de un minuto y funding, verifica SHA-256 y reutiliza caché. No atraviesa huecos ni inventa históricos. Señales al cierre y entrada al minuto siguiente, episodios sin repetición continua, comisiones, funding y deslizamiento explícitos.
+
+Dashboard con resultado neto, tasa histórica de aciertos, drawdown con PnL flotante, pérdidas, gráficos y tabla de operaciones seleccionables. Modelo exploratorio de colateral virtual: no reproduce liquidación Binance/CROSS, ticks, mínimos, colas ni llenados parciales. Los recorridos no son límites garantizados de rentabilidad. Se guardan ocho resultados y varios perfiles por par; no se envían órdenes ni se generan alertas reales. Optimización automática, validación fuera de muestra y estrategia lateral quedan para etapas posteriores. Ayuda explica estas diferencias y el procedimiento completo.

@@ -43,3 +43,5 @@ contextBridge.exposeInMainWorld('binanceDemo', Object.freeze({
 contextBridge.exposeInMainWorld('futuraNews',Object.freeze({read:()=>ipcRenderer.invoke('futura-news:read'),speak:text=>ipcRenderer.invoke('futura-news:speak',text),open:url=>ipcRenderer.invoke('futura-news:open',url)}));
 
 contextBridge.exposeInMainWorld('futuraSupport',Object.freeze({diagnose:()=>ipcRenderer.invoke('futura-support:diagnose')}));
+
+contextBridge.exposeInMainWorld('futuraBacktest',Object.freeze(Object.fromEntries(['catalog','start','cancel','state','results','result','profiles','saveProfile','deleteProfile'].map(method=>[method,input=>ipcRenderer.invoke('futura-backtest:'+method,input)]))));

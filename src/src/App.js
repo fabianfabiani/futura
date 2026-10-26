@@ -12,6 +12,7 @@ import Settings from './components/Settings';
 import OperationsSettings from './components/OperationsSettings';
 import RealWorkspace from './components/RealWorkspace';
 import Help from './components/Help';
+import Backtesting from './components/Backtesting';
 import Statistics from './components/Statistics';
 import MissedAlerts from './components/MissedAlerts';
 import { RealAccountProvider } from './context/RealAccountContext';
@@ -32,6 +33,7 @@ function Workspace() {
       <Route path="/statistics" element={<Statistics />} />
       <Route path="/alerts" element={<Alerts />} />
       <Route path="/help" element={<Help />} />
+      <Route path="/backtesting" element={<Backtesting />} />
       <Route path="/alert-settings" element={<Settings />} />
       <Route path="/operation-settings" element={<OperationsSettings />} />
       <Route path="/binance-demo" element={<Navigate to="/" replace />} />

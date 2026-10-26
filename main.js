@@ -48,6 +48,7 @@ const demo = createFuturesClient({ environment: runtime.environment, credentials
 } });
 const allowedURL = isDev ? 'http://localhost:3000/' : pathToFileURL(path.join(__dirname,'src','build','index.html')).href;
 require('./news-ipc').registerNews(ipcMain,allowedURL);
+require('./backtest-service').registerBacktesting(ipcMain,allowedURL,app);
 const protection = createDemoProtection({ client: demo, store: {
  get: () => orderStore.get('protections', []), set: value => orderStore.set('protections', value)
 } });

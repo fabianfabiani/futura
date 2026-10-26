@@ -511,3 +511,6 @@ Pendientes vigentes: historial completo y contabilidad (comisiones/funding/cierr
 ## Actualizacion del 20 de octubre de 2026
 
 Ver [FEATURES.md](FEATURES.md) para funciones actuales y [ARQUITECTURA.md](ARQUITECTURA.md) para tecnologia, persistencia, limites del historial visual y propuesta de fuentes informativas. Esta entrega incorpora flechas de ejecuciones, voz de cierre y configuracion de protecciones desplazable con actualizacion de datos.
+
+### Laboratorio de backtesting (1.2.0)
+Abrí **Backtesting** y consultá la guía completa en **Ayuda**. Esta primera etapa prueba una configuración fija con archivos históricos públicos; permite comparar regímenes rápido/lento y guardar perfiles de investigación. No crea alertas reales ni modifica el automático. Lateralización y optimización automática requieren las siguientes etapas de validación. Los resultados son simulaciones con supuestos explícitos, no probabilidades garantizadas.

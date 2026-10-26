@@ -94,3 +94,14 @@ React `createPortal` coloca los controles de paginación de RealHistory en el co
 
 ### 1.1.10: reemplazos posteriores a cambios FAILED
 `demo-protection.monitor` concilia legs CANCELED contra openAlgoOrders cuando no hay cambio incierto. Adopta solo un candidato NEW del mismo símbolo/tipo/lado, BOTH, closePosition verdadero y workingType válido. Revalida cantidad/promedio/dirección/version de posición después de la consulta. Archiva el leg anterior y conserva precio externo en gridRebase. Sin POST/DELETE durante adopción. Diagnóstico CAPUSDT con copia en memoria confirmó SL/TP NEW y cero escrituras remotas/locales.
+
+## Backtesting de investigación · 1.2.0
+
+- `backtest-engine.js`: simulador puro, señales causales, presupuesto fijo y dos recorridos OHLC. Supuestos explícitos, sin llamadas de trading.
+- `backtest-data.js`: descarga HTTPS de `data.binance.vision/data/futures/um/monthly`, ZIP con `fflate` 0.8.3, límite de tamaño y SHA-256 publicado por Binance. Caché en userData/backtesting/archives. Funding tolera desfase de hasta un minuto al validar intervalos publicados.
+- `backtest-worker.js`: worker_threads separado, sin variables de entorno heredadas; cálculo y descompresión fuera del hilo principal. Cancelación termina el worker y conserva archivos completos.
+- `backtest-service.js`: IPC fijo `futura-backtest:*`, validación de origen existente, una tarea concurrente, límite de memoria 768 MiB, catálogo público cacheado 30 minutos. `electron-store` independiente `backtesting-research` guarda perfiles (máximo 100) y últimos ocho resultados. Cada escenario conserva 1.500 operaciones detalladas, métricas sobre todas.
+- React/MUI: ruta `/backtesting`, formulario localStorage `fs-backtest-draft-v1`, polling de estado a 1 s mientras la página está abierta, gráficos con Lightweight Charts 5.2 existente. La tarea continúa si se cambia de pestaña; se cancela al cerrar aplicación.
+- Guía `BacktestingHelp.js` integrada en Ayuda. No se acopla a alertas reales ni al motor automático. Guardar perfiles no implementa detección de lateralización ni búsqueda de parámetros.
+
+Fuentes: https://github.com/binance/binance-public-data · https://nodejs.org/api/worker_threads.html · https://github.com/101arrowz/fflate

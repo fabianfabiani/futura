@@ -1,0 +1,56 @@
+const test=require('node:test'),assert=require('node:assert/strict');
+const {validateConfig,validateCandles,signals,simulate,runBacktest,MINUTE,DAY}=require('./backtest-engine');
+const base={symbol:'BTCUSDT',start:'2025-01-02',end:'2025-01-02',mode:'COMPARE',capital:1000,budget:100,leverage:2,orders:3,step:2,factor:1.8,tp:1,sl:20,trailing:0,callback:.02,maxHours:24,fee:0,slippage:0,maintenance:.5,minVolume:0,minPrice:0,moveMin:4,moveMax:6,fastHours:2,slowHours:5,surge:80,cooldown:0};
+const config=extra=>validateConfig({...base,...extra});
+const candle=(t,o=100,h=o,l=o,c=o,v=1000)=>({t,o,h,l,c,v});
+const flat=()=>Array.from({length:2880},(_,i)=>candle(Date.UTC(2025,0,1)+i*MINUTE));
+const signal={regime:'FAST',side:'LONG',move:5,volume:100000000,surge:80};
+function shortRun(bars,extra={},side='LONG',scenario='OHLC'){
+ const c=config({...extra,start:'2025-01-02',end:'2025-01-02'}),rows=bars.map((b,i)=>candle(c.startTime+i*MINUTE,...b)),s=rows.map(()=>null);s[0]={...signal,side};return simulate(rows,[],c,'FAST',scenario,s);
+}
+test('configuration validates finite bounds, dates and grid before stop',()=>{
+ for(const patch of [{orders:2.5},{budget:1001},{step:15},{callback:1,trailing:.65},{moveMin:6,moveMax:4},{fastHours:8},{start:'2025-02-30'},{symbol:'../BTCUSDT'},{capital:''}])assert.throws(()=>config(patch));
+ assert.equal(config().startTime,Date.UTC(2025,0,2));
+});
+test('historical bars must be continuous, positive and cover warmup',()=>{
+ const rows=flat(),c=config();validateCandles(rows,c.startTime-DAY,c.endTime);
+ assert.throws(()=>validateCandles(rows.filter((_,i)=>i!==10),c.startTime-DAY,c.endTime),/huecos/);
+ assert.throws(()=>validateCandles(rows.slice(1),c.startTime-DAY,c.endTime),/cobertura/);
+ assert.throws(()=>validateCandles([{...rows[0],l:0}],c.startTime-DAY,c.endTime),/inválidas/);
+});
+test('regime uses preceding 30 minute and 2/5h prices without future leakage',()=>{
+ const c=config(),rows=flat();rows[1440]=candle(rows[1440].t,185,185,185,185);rows[1410]=candle(rows[1410].t,176.2,176.2,176.2,176.2);
+ const before=signals(rows,c);assert.equal(before[1440].regime,'FAST');assert.equal(before[1440].side,'SHORT');
+ for(let i=1441;i<rows.length;i++)rows[i]=candle(rows[i].t,10000);assert.deepEqual(signals(rows,c)[1440],before[1440]);
+ rows[1320]=candle(rows[1320].t,150);assert.equal(signals(rows,c)[1440].regime,'SLOW');
+});
+test('no signals produces zero trades and no invented win probability',()=>{
+ const r=runBacktest(flat(),[],base);assert.equal(r.runs.length,4);for(const s of r.runs){assert.equal(s.metrics.trades,0);assert.equal(s.metrics.winRate,null);assert.equal(s.metrics.finalCapital,1000);}
+});
+test('signal fills next minute open, not the triggering close; long TP has exact known profit',()=>{
+ const r=shortRun([[100],[110,112,110,111]],{orders:1});const t=r.trades[0];assert.equal(t.entry,110);assert.equal(t.reason,'TP');assert.equal(t.openedAt,config().startTime+MINUTE);assert.ok(Math.abs(t.net-2)<1e-9);
+});
+test('SHORT reverses exit direction and adds both entry and exit fees',()=>{
+ const r=shortRun([[100],[100,100,98,99]],{orders:1,fee:.05},'SHORT');const t=r.trades[0];assert.equal(t.reason,'TP');assert.ok(t.gross>0);assert.ok(t.net<t.gross);assert.ok(t.fees>0);assert.ok(Math.abs(r.metrics.finalCapital-1000-t.net)<1e-9);
+});
+test('fixed total budget is shared by geometric grid and does not multiply with levels',()=>{
+ const r=shortRun([[100],[100,100,95,96],[96]],{tp:0}),t=r.trades[0];assert.equal(t.levels,3);assert.ok(Math.abs(t.fills.reduce((s,f)=>s+f.price*f.quantity,0)/2-100)<1e-9);assert.ok(t.average<100);
+});
+test('two intrabar scenarios expose outcome ambiguity without labeling a guaranteed result',()=>{
+ const bars=[[100],[100,102,98,100]],a=shortRun(bars,{orders:1,sl:1}),b=shortRun(bars,{orders:1,sl:1},'LONG','OLHC');assert.equal(a.trades[0].reason,'TP');assert.equal(b.trades[0].reason,'SL');assert.ok(a.metrics.net>b.metrics.net);
+});
+test('trailing activation is not a fill and retracement determines exit',()=>{
+ const r=shortRun([[100],[100,101,100.5,100.7]],{orders:1,tp:0,trailing:.65,callback:.2});const t=r.trades[0];assert.equal(t.reason,'TRAIL');assert.ok(Math.abs(t.exit-100.798)<1e-9);
+});
+test('unrealized adverse excursion is reflected in drawdown before a winning close',()=>{
+ const r=shortRun([[100],[100,100,90,95],[95,102,95,101]],{orders:1},'LONG','OLHC');assert.ok(r.metrics.net>0);assert.ok(r.metrics.maxDrawdown>=20-1e-8);assert.ok(r.metrics.worstFloatingLoss>=20-1e-8);
+});
+test('margin exhaustion is modeled and explicitly separate from exchange liquidation',()=>{
+ const r=shortRun([[100],[100,120,100,110]],{orders:1,tp:0,leverage:10,sl:40},'SHORT');assert.equal(r.trades[0].reason,'MARGIN_MODEL');assert.equal(r.metrics.marginExhaustions,1);
+});
+test('funding has correct LONG/SHORT signs and uses actual historical rates',()=>{
+ for(const side of ['LONG','SHORT']){const c=config({orders:1,tp:0}),rows=[0,1,2].map(i=>candle(c.startTime+i*MINUTE));const s=[{...signal,side},null,null];const r=simulate(rows,[{time:rows[2].t,rate:.001,interval:8}],c,'FAST','OHLC',s);assert.equal(r.metrics.funding,side==='LONG'?-.2:.2);}
+});
+test('a persistent signal never creates repeated trades from the same episode',()=>{
+ const c=config({orders:1}),rows=Array.from({length:6},(_,i)=>candle(c.startTime+i*MINUTE,100,102,100,101)),s=rows.map(()=>signal);const r=simulate(rows,[],c,'FAST','OHLC',s);assert.equal(r.metrics.signals,1);assert.equal(r.metrics.trades,1);
+});
