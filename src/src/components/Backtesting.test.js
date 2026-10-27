@@ -12,3 +12,19 @@ test('starts a research job once and allows cancel without trading IPC',async()=
 test('restores running job after navigation and exposes backend failure',async()=>{window.futuraBacktest.state.mockResolvedValue({status:'RUNNING',message:'Caché verificado'});await render();expect(button('Hacer backtesting').disabled).toBe(true);expect(button('Cancelar prueba').disabled).toBe(false);expect(host.textContent).toContain('Caché verificado');});
 test('download start failure stays visible and does not claim a completed test',async()=>{window.futuraBacktest.start.mockRejectedValue(Error('Archivo no disponible'));await render();await act(async()=>button('Hacer backtesting').click());expect(host.textContent).toContain('Archivo no disponible');expect(button('Hacer backtesting').disabled).toBe(false);});
 test('saved research remains accessible when public catalog is unavailable',async()=>{window.futuraBacktest.catalog.mockRejectedValue(Error('Catálogo no disponible'));window.futuraBacktest.results.mockResolvedValue([{id:'saved',symbol:'ETHUSDT',start:'2025-01-01',end:'2025-01-02',mode:'FAST',createdAt:1}]);await render();expect(host.textContent).toContain('Catálogo no disponible');expect(window.futuraBacktest.results).toHaveBeenCalledTimes(1);expect(button('Hacer backtesting').disabled).toBe(false);});
+test('FAST and inactive grid/trailing disable only unused fields and retain draft values',async()=>{
+ localStorage.setItem('fs-backtest-draft-v1',JSON.stringify({mode:'FAST',orders:1,trailing:0,slowHours:7,step:2.4,factor:1.8,callback:.15}));
+ await render();
+ for(const key of ['slowHours','step','factor','callback'])expect(host.querySelector(`input[name="${key}"]`).disabled).toBe(true);
+ for(const key of ['fastHours','sl','tp','maxHours','fee'])expect(host.querySelector(`input[name="${key}"]`).disabled).toBe(false);
+ expect(host.querySelector('input[name="slowHours"]').value).toBe('7');
+ expect(JSON.parse(localStorage.getItem('fs-backtest-draft-v1')).callback).toBe(.15);
+ // Switching regime re-enables the stored slow window, without clearing it.
+ const select=host.querySelector('[role="combobox"][aria-haspopup="listbox"]');
+ await act(async()=>select.dispatchEvent(new MouseEvent('mousedown',{bubbles:true})));
+ const option=[...document.querySelectorAll('[role="option"]')].find(e=>e.textContent==='Lento');
+ await act(async()=>option.click());
+ expect(host.querySelector('input[name="slowHours"]').disabled).toBe(false);
+ expect(host.querySelector('input[name="slowHours"]').value).toBe('7');
+ expect(host.querySelector('input[name="fastHours"]').disabled).toBe(false);
+});

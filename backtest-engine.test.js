@@ -54,3 +54,17 @@ test('funding has correct LONG/SHORT signs and uses actual historical rates',()=
 test('a persistent signal never creates repeated trades from the same episode',()=>{
  const c=config({orders:1}),rows=Array.from({length:6},(_,i)=>candle(c.startTime+i*MINUTE,100,102,100,101)),s=rows.map(()=>signal);const r=simulate(rows,[],c,'FAST','OHLC',s);assert.equal(r.metrics.signals,1);assert.equal(r.metrics.trades,1);
 });
+test('inactive parameters do not block validation; active dependencies still do',()=>{
+ assert.equal(config({mode:'FAST',fastHours:24,slowHours:''}).fastHours,24);
+ assert.doesNotThrow(()=>config({orders:1,step:'bad',factor:'',trailing:0,callback:''}));
+ assert.throws(()=>config({mode:'SLOW',fastHours:5,slowHours:2}));
+ assert.throws(()=>config({orders:2,step:'bad'}));
+ assert.throws(()=>config({trailing:.65,callback:''}));
+});
+test('FAST ignores slow window while SLOW still excludes fast signals',()=>{
+ const rows=flat();rows[1440]=candle(rows[1440].t,185);rows[1410]=candle(rows[1410].t,176.2);
+ assert.deepEqual(signals(rows,config({mode:'FAST',slowHours:1})),signals(rows,config({mode:'FAST',slowHours:24})));
+ rows[1320]=candle(rows[1320].t,150);
+ assert.equal(signals(rows,config({mode:'FAST',slowHours:''}))[1440],null);
+ assert.equal(signals(rows,config({mode:'SLOW'}))[1440].regime,'SLOW');
+});

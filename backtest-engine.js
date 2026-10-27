@@ -6,8 +6,10 @@ function validateConfig(input,now=Date.now()){
  c.startTime=Date.parse(c.start+'T00:00:00Z');c.endTime=Date.parse(c.end+'T00:00:00Z')+DAY;
  if(c.endTime>Math.floor(now/DAY)*DAY||c.startTime<c.endTime-366*DAY||c.startTime>=c.endTime||c.startTime<Date.UTC(2020,0,1))throw Error('Elegí entre 1 y 366 días completos anteriores a hoy (UTC), desde 2020.');
  const bounds={capital:[1,1e8],budget:[1,1e7],leverage:[1,50],orders:[1,12],step:[.1,20],factor:[1,3],tp:[0,100],sl:[.1,90],trailing:[0,30],callback:[.01,10],maxHours:[.1,720],fee:[0,1],slippage:[0,2],maintenance:[.1,10],minVolume:[0,1e12],minPrice:[0,1e6],moveMin:[.01,100],moveMax:[.01,200],fastHours:[.5,24],slowHours:[1,24],surge:[.1,1000],cooldown:[0,1440]};
+ const unused={...(c.mode==='FAST'?{slowHours:5}:{}),...(Number(c.orders)===1?{step:.5,factor:1}:{}),...(Number(c.trailing)===0?{callback:.02}:{})};
+ for(const [k,value] of Object.entries(unused)){const [min,max]=bounds[k];if(c[k]===''||c[k]===null||!Number.isFinite(Number(c[k]))||Number(c[k])<min||Number(c[k])>max)c[k]=value;}
  for(const [k,[min,max]] of Object.entries(bounds)){if(c[k]===''||c[k]===null||!Number.isFinite(Number(c[k]))||Number(c[k])<min||Number(c[k])>max)throw Error('Valor fuera de rango: '+k);c[k]=Number(c[k]);}
- if(!Number.isInteger(c.orders)||!Number.isInteger(c.leverage)||c.budget>c.capital||c.moveMax<c.moveMin||c.fastHours>=c.slowHours||!Number.isInteger(c.fastHours*60)||!Number.isInteger(c.slowHours*60)||c.callback>=c.trailing&&c.trailing>0)throw Error('Revisá presupuesto, ventanas, órdenes y retroceso del trailing.');
+ if(!Number.isInteger(c.orders)||!Number.isInteger(c.leverage)||c.budget>c.capital||c.moveMax<c.moveMin||(c.mode!=='FAST'&&c.fastHours>=c.slowHours)||!Number.isInteger(c.fastHours*60)||(c.mode!=='FAST'&&!Number.isInteger(c.slowHours*60))||c.callback>=c.trailing&&c.trailing>0)throw Error('Revisá presupuesto, ventanas, órdenes y retroceso del trailing.');
  if(c.step*(c.orders-1)>=c.sl)throw Error('Las reentradas deben quedar antes del SL.');
  if(!['FAST','SLOW','COMPARE'].includes(c.mode))throw Error('Régimen inválido.');
  return c;
@@ -25,9 +27,9 @@ function signals(rows,c){
   if(i<1440||rows[i].t<c.startTime||rows[i].t>=c.endTime)continue;
   const price=rows[i].c,move=(price/rows[i-30].c-1)*100;
   if(price<c.minPrice||volume<c.minVolume||Math.abs(move)<c.moveMin||Math.abs(move)>c.moveMax)continue;
-  const rapid=(price/rows[i-fast].c-1)*100,gradual=(price/rows[i-slow].c-1)*100;
+  const rapid=(price/rows[i-fast].c-1)*100,gradual=c.mode==='FAST'?0:(price/rows[i-slow].c-1)*100;
   if(rapid>=c.surge){if(move>0)out[i]={regime:'FAST',side:'SHORT',move,volume,surge:rapid};}
-  else if(gradual>=c.surge)out[i]={regime:'SLOW',side:move>0?'SHORT':'LONG',move,volume,surge:gradual};
+  else if(c.mode!=='FAST'&&gradual>=c.surge)out[i]={regime:'SLOW',side:move>0?'SHORT':'LONG',move,volume,surge:gradual};
  }
  return out;
 }
