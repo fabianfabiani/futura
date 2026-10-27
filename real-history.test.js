@@ -92,3 +92,24 @@ test('idle archived pairs are not scanned every five minutes; events refresh the
  cache.getAll({symbols:['BTCUSDT']});await cache.refresh();assert.deepEqual(calls,['BTCUSDT']);
  calls=[];cache.invalidate(['ETHUSDT']);await cache.refresh();assert.deepEqual(calls,['ETHUSDT']);
 });
+
+test('verified one-way reversals split close/open and allocate fees exactly once',()=>{
+ const {reconstructObservedHistory}=require('./real-history');const rows=[fill(1,'SELL','2','100','0','2'),fill(2,'BUY','5','110','-20','5'),fill(3,'SELL','3','120','30','3')];
+ const cycles=reconstructObservedHistory(rows,null);assert.equal(cycles.length,2);const long=cycles.find(c=>c.side==='LONG'),short=cycles.find(c=>c.side==='SHORT');assert.equal(short.exitQuantity,2);assert.equal(short.net,-24);assert.equal(long.entryQuantity,3);assert.equal(long.net,24);assert.equal(cycles.reduce((n,c)=>n+c.fees.USDT,0),10);assert.equal(long.openedAt,short.closedAt);
+});
+test('reversal of an unknown partial window only starts the newly observed position',()=>{
+ const {reconstructObservedHistory}=require('./real-history');const cycles=reconstructObservedHistory([fill(2,'BUY','5','110','-20','5'),fill(3,'SELL','3','120','30','3')],null);assert.equal(cycles.length,1);assert.equal(cycles[0].side,'LONG');assert.equal(cycles[0].entryQuantity,3);assert.equal(cycles[0].net,24);
+});
+test('fractional reversal retains quantities and known app IDs without duplicate closes',()=>{
+ const {reconstructObservedHistory}=require('./real-history');const rows=[fill(1,'BUY','0.1','100'),fill(2,'SELL','0.3','110','1'),fill(3,'BUY','0.2','100','2')];const cycles=reconstructObservedHistory(rows,null,anchors);assert.equal(cycles.length,2);assert.equal(cycles.find(c=>c.side==='LONG').id,'fs-entry');assert.equal(cycles.find(c=>c.side==='SHORT').entryQuantity,.2);assert(Math.abs(cycles.reduce((n,c)=>n+c.net,0)-2.7)<1e-10);
+});
+test('a late REST fill is retried after WebSocket notification instead of cached for five minutes',async()=>{
+ const {createHistoryCache}=require('./real-history');let saved={},now=10000,ready=false,calls=0;const cache=createHistoryCache({scope:()=> 'a',now:()=>now,store:{get:()=>saved,set:v=>saved=v},read:async()=>{calls++;return {cycles:[],executions:ready?[{id:'99'}]:[],reconciled:true};}});cache.observe({symbol:'BTCUSDT',id:'99'});await cache.refresh();assert.equal(cache.needsRefresh(),true);ready=true;now+=1600;await cache.refresh();assert.equal(calls,2);assert.equal(cache.needsRefresh(),false);
+});
+test('a symbol received during a refresh is drained before the shared task finishes',async()=>{
+ const {createHistoryCache}=require('./real-history');let saved={},release;const calls=[];const cache=createHistoryCache({scope:()=> 'a',store:{get:()=>saved,set:v=>saved=v},read:async({symbol})=>{calls.push(symbol);if(symbol==='BTCUSDT')await new Promise(r=>release=r);return {symbol,cycles:[]};}});const task=cache.refresh(['BTCUSDT']);await new Promise(r=>setImmediate(r));cache.invalidate(['ETHUSDT']);const queued=cache.refresh(['ETHUSDT']);release();await Promise.all([task,queued]);assert.deepEqual(calls,['BTCUSDT','ETHUSDT']);
+});
+
+test('recovered exchange cycle replaces the same app cycle without double-counting statistics',async()=>{
+ const {createHistoryCache}=require('./real-history');const old={id:'app-entry',symbol:'BTCUSDT',side:'LONG',openedAt:1,closedAt:2,fills:[{id:'100'}],net:2};let saved={'a:BTCUSDT':{savedAt:0,data:{cycles:[old]}}};const cache=createHistoryCache({scope:()=> 'a',now:()=>1000000,store:{get:()=>saved,set:v=>saved=v},read:async()=>({cycles:[{...old,id:'binance-entry',net:3}]})});cache.invalidate(['BTCUSDT']);await cache.refresh();assert.equal(saved['a:BTCUSDT'].data.cycles.length,1);assert.equal(saved['a:BTCUSDT'].data.cycles[0].id,'app-entry');assert.equal(saved['a:BTCUSDT'].data.cycles[0].net,3);
+});

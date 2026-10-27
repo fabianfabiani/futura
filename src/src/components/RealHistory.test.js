@@ -44,3 +44,9 @@ test('pagination lives in the supplied tabs header and retains working page cont
   expect(read).toHaveBeenLastCalledWith(undefined,false,{limit:15,offset:15});expect(header.textContent).toContain('16–30 de 30');
  }finally{act(()=>root.unmount());expect(header.textContent).toBe('');}
 });
+
+test('latest close highlights for five seconds on entry and on a new arrival, not every poll',async()=>{
+ jest.useFakeTimers();let receive;window.binanceDemo={onAccountChanged:fn=>{receive=fn;return jest.fn();}};global.IS_REACT_ACT_ENVIRONMENT=true;
+ const row={id:'one',symbol:'BTCUSDT',side:'LONG',openedAt:1,closedAt:2,entryPrice:1,exitPrice:1,exitQuantity:1,fees:{},net:0,distancePercent:0,fills:[]};let cycles=[row];const read=jest.fn(async()=>({symbol:null,cycles}));const host=document.createElement('div'),root=createRoot(host);
+ try{await act(async()=>root.render(<RealHistory readHistory={read}/>));expect(host.querySelector('[data-history-highlight="true"]')).not.toBeNull();await act(async()=>jest.advanceTimersByTime(5000));expect(host.querySelector('[data-history-highlight="true"]')).toBeNull();await act(async()=>{receive({environment:'REAL',historyUpdated:true});jest.advanceTimersByTime(100);});expect(host.querySelector('[data-history-highlight="true"]')).toBeNull();cycles=[{...row,id:'two',closedAt:3},row];await act(async()=>{receive({environment:'REAL',historyUpdated:true});jest.advanceTimersByTime(100);});expect(host.querySelectorAll('[data-history-highlight="true"]')).toHaveLength(1);await act(async()=>jest.advanceTimersByTime(5000));expect(host.querySelector('[data-history-highlight="true"]')).toBeNull();}finally{act(()=>root.unmount());delete window.binanceDemo;jest.useRealTimers();}
+});

@@ -105,3 +105,7 @@ React `createPortal` coloca los controles de paginación de RealHistory en el co
 - Guía `BacktestingHelp.js` integrada en Ayuda. No se acopla a alertas reales ni al motor automático. Guardar perfiles no implementa detección de lateralización ni búsqueda de parámetros.
 
 Fuentes: https://github.com/binance/binance-public-data · https://nodejs.org/api/worker_threads.html · https://github.com/101arrowz/fflate
+
+### Historial 1.2.1
+`reconstructObservedHistory` reconstruye saldo inicial desde la posición final estable y los fills completos. Divide reversiones con BigInt de 18 decimales para cantidades, reparte comisión proporcionalmente y asigna PnL realizado al tramo de cierre. `historyPositions(symbol)` usa solo GET positionRisk; historial completo pagina por subdivisión temporal hasta 16 lecturas y no acepta ventanas truncadas. La caché mantiene cola de pares llegados durante una consulta y un fill esperado por WebSocket durante 15 s; reintenta cuando el historial REST se atrasa. El programador coalesce eventos sin posponer indefinidamente la consulta y respeta prioridad de órdenes. Notificación historyUpdated actualiza tanto Historial como Estadísticas. Identidad económica de ciclo evita duplicados app/Binance. La animación CSS de cinco segundos respeta prefers-reduced-motion.
+Backtesting conserva los mismos parámetros y motor; pestañas internas separan formulario, resultados y perfiles para compactar el espacio.

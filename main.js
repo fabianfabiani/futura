@@ -66,19 +66,19 @@ const orders = createDemoOrders({ externalEditStore:{get:()=>orderStore.get('ext
 const historyCache=require('./real-history').createHistoryCache({canRead:()=>!orders.isPriorityBusy(),read:input=>require('./real-history').readClosedHistory(demo,orderStore.get('history',[]),input,orders.gridState()),scope:()=>String(orderStore.get('credentialRevision',0))+':'+orderStore.get('keyFingerprint','unlinked'),store:{get:()=>orderStore.get('closedHistoryCache',{}),set:value=>{orderStore.set('closedHistoryCache',value);const win=mainWindow;if(win&&!win.isDestroyed()&&sameInterface(win.webContents.getURL?.(),allowedURL))win.webContents.send('binance-demo:accountChanged',{environment:runtime.environment,historyUpdated:true});}}});
 const automatic = createAutomaticTrading({onStop:event=>orderStore.set('automaticSessionEvents',[event,...orderStore.get('automaticSessionEvents',[]).filter(r=>Date.now()-r.at<10*86400000)].slice(0,100)),client:demo,orders,credentialRevision:()=>orderStore.get('credentialRevision',0),store:{get:()=>orderStore.get('automaticHistory',[]),set:value=>orderStore.set('automaticHistory',value)}});
 let accountSymbols=[];
-let historyTimer,historyRunning=false,lastIncomeCheck=0,lastHistoryPoll=0;
+let historyTimer,historyRunning=false,lastIncomeCheck=0,lastHistoryPoll=0,historyRetryUntil=0;
 async function refreshHistory(){
- if(historyRunning||orders.isPriorityBusy())return;historyRunning=true;
+ if(historyRunning||orders.isPriorityBusy()){if(Date.now()<historyRetryUntil)scheduleHistory(1000);return;}historyRunning=true;
  try{
   const symbols=new Set([...accountSymbols,...orderStore.get('history',[]).filter(r=>Date.now()-r.createdAt<300000).map(r=>r.symbol)]);
   if(Date.now()-lastIncomeCheck>60000){
    const endTime=Date.now(),startTime=lastIncomeCheck?lastIncomeCheck-60000:endTime-7*86400000;
-   try{const income=await credentialGate.run(()=>demo.signed('/fapi/v1/income',{incomeType:'REALIZED_PNL',startTime,endTime,limit:1000}));if(Array.isArray(income)){for(const row of income)if(row.symbol)symbols.add(row.symbol);lastIncomeCheck=endTime;}}catch{}
+   try{const income=await credentialGate.run(()=>demo.signed('/fapi/v1/income',{incomeType:'REALIZED_PNL',startTime,endTime,limit:1000}));if(Array.isArray(income)){for(const row of income)if(row.symbol){symbols.add(row.symbol);historyCache.invalidate([row.symbol]);}lastIncomeCheck=endTime;}}catch{}
   }
   await credentialGate.run(()=>historyCache.refresh([...symbols]));
- }finally{historyRunning=false;}
+ }finally{historyRunning=false;if(historyCache.needsRefresh()&&Date.now()<historyRetryUntil)scheduleHistory(1500);}
 }
-function scheduleHistory(){clearTimeout(historyTimer);historyTimer=setTimeout(()=>{void refreshHistory().catch(()=>{});},750);}
+function scheduleHistory(delay=250){if(delay===250)historyRetryUntil=Date.now()+15000;if(historyTimer)return;historyTimer=setTimeout(()=>{historyTimer=null;void refreshHistory().catch(()=>{});},delay);}
 
 let gridMonitorInFlight=null;
 function runGridMonitor() {
@@ -105,6 +105,7 @@ const chartExecutions=require('./chart-executions').createChartExecutions({store
 const userStream=createUserStream({environment:runtime.environment,now:()=>demo.serverNow(),client:{userStream:method=>credentialGate.run(()=>demo.userStream(method))},WebSocketImpl:WebSocket,revision:()=>orderStore.get('credentialRevision',0),onChange:state=>{
  demo.acceptUserEvent(state);
  chartExecutions.observe(state.delta);
+ historyCache.observe(state.delta?.fill);
  // A pending order or heartbeat is not a new closed trade.
  if(state.delta?.positions?.length||Number(state.delta?.order?.filled)>0||state.state==='LIVE'&&!state.eventType){historyCache.invalidate(state.symbols);scheduleHistory();}
  if(state.eventType||state.state==='LIVE'){

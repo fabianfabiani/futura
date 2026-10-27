@@ -46,7 +46,11 @@ export default function Statistics(){
  const {settings,closedPositions=[]}=useTrading();const {account}=useRealAccount();
  const [data,setData]=useState(null),[error,setError]=useState(''),[loading,setLoading]=useState(false);
  const real=settings.mode==='REAL',connected=!!account;
- useEffect(()=>{setData(null);setError('');if(!real||!connected)return;let active=true,timer;const load=async()=>{setLoading(true);try{const result=await reader.closedHistory();if(active){setData(result);setError('');}}catch(e){if(active)setError(e.message);}finally{if(active){setLoading(false);timer=setTimeout(load,5000);}}};load();return()=>{active=false;clearTimeout(timer);};},[real,connected]);
+ useEffect(()=>{setData(null);setError('');if(!real||!connected)return;let active=true,timer,running=false,again=false;
+ const schedule=delay=>{clearTimeout(timer);timer=setTimeout(load,delay);};
+ const load=async()=>{if(!active)return;if(running){again=true;return;}running=true;setLoading(true);try{const result=await reader.closedHistory();if(active){setData(result);setError('');}}catch(e){if(active)setError(e.message);}finally{running=false;if(active){setLoading(false);schedule(again?100:5000);again=false;}}};
+ const off=window.binanceDemo?.onAccountChanged?.(event=>{if(event.environment==='REAL'&&event.historyUpdated){if(running)again=true;else schedule(100);}});
+ load();return()=>{active=false;clearTimeout(timer);off?.();};},[real,connected]);
  const rows=real?(connected?data?.cycles||[]:[]):closedPositions.filter(p=>p.closeReason!=='SIN_ENTRADA').map(p=>({...p,net:p.pnl,fees:{USDT:Number(p.entryFees||0)+Number(p.closingFee||0)}}));
  return <StatisticsView key={settings.mode} rows={rows} mode={settings.mode} error={error|| (real&&!connected?'Esperando la cuenta vinculada para consultar el historial.':'')} loading={loading}/>;
 }

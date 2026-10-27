@@ -183,3 +183,11 @@ test('explicit rate rejection and local cooldown never leave an uncertain write'
  await assert.rejects(client.signed('/fapi/v1/order',{},'POST'),e=>e.notDispatched===true&&e.definitiveRejection===true);
  assert.equal(calls,1);
 });
+
+test('complete execution history splits full time windows and preserves 1001 fills',async()=>{
+ const end=1000000000,start=end-604800000,all=Array.from({length:1001},(_,i)=>({...fill,id:i+1,time:start+i*600000}));let queries=0;const client=createDemoClient({credentials,now:()=>end,fetchImpl:async url=>{const u=new URL(url);if(u.pathname.endsWith('/time'))return response({serverTime:end});queries++;const a=Number(u.searchParams.get('startTime')),b=Number(u.searchParams.get('endTime'));return response(all.filter(r=>r.time>=a&&r.time<=b).slice(0,1000));}});const result=await client.executions({symbol:'BTCUSDT',complete:true});assert.equal(result.executions.length,1001);assert.equal(result.limitReached,false);assert.equal(queries,3);
+});
+
+test('history position verification reads only the requested symbol without account/config endpoints',async()=>{
+ const paths=[];const client=createDemoClient({credentials,fetchImpl:async url=>{const u=new URL(url);paths.push(u.pathname);if(u.pathname.endsWith('/time'))return response({serverTime:1000});assert.equal(u.searchParams.get('symbol'),'BTCUSDT');return response([{symbol:'BTCUSDT',positionSide:'BOTH',positionAmt:'-2',entryPrice:'100',updateTime:999}]);}});const result=await client.historyPositions('BTCUSDT');assert.equal(result.positions[0].quantity,'-2');assert.deepEqual(paths,['/fapi/v1/time','/fapi/v3/positionRisk']);
+});

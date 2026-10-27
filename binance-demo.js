@@ -119,7 +119,17 @@ function createFuturesClient({ environment = 'DEMO', fetchImpl = globalThis.fetc
     const symbol = input?.symbol;
     if (typeof symbol !== 'string' || !/^[\p{L}\p{N}]{1,40}USDT$/u.test(symbol)) throw Error('Par USDT inválido.');
     const endTime = now(), startTime = endTime - 7 * 24 * 60 * 60 * 1000;
-    const rows = await signed('/fapi/v1/userTrades', { symbol, startTime, endTime, limit: 1000 });
+    let rows=[],limitReached=false,calls=0;
+    const windows=[[startTime,endTime]],seen=new Map();
+    while(windows.length){
+      const [start,end]=windows.pop();if(++calls>16){limitReached=true;break;}
+      const page=await signed('/fapi/v1/userTrades',{symbol,startTime:start,endTime:end,limit:1000});
+      if(!Array.isArray(page))throw Error('Respuesta de ejecuciones inválida.');
+      if(page.length>=1000&&input?.complete===true&&start<end){const middle=Math.floor((start+end)/2);windows.push([start,middle],[middle+1,end]);continue;}
+      if(page.length>=1000)limitReached=true;
+      for(const row of page)seen.set(String(row.id),row);
+    }
+    rows=[...seen.values()];
     const numeric = x => (typeof x === 'string' && x.trim() !== '' || typeof x === 'number') && Number.isFinite(Number(x));
     const identifier = x => typeof x === 'string' ? /^\d+$/.test(x) : Number.isSafeInteger(x) && x >= 0;
     if (!Array.isArray(rows) || rows.some(r => r.symbol !== symbol || !identifier(r.id) || !identifier(r.orderId) ||
@@ -128,12 +138,18 @@ function createFuturesClient({ environment = 'DEMO', fetchImpl = globalThis.fetc
       typeof r.commissionAsset !== 'string' || !r.commissionAsset || !Number.isSafeInteger(r.time) || r.time < startTime || r.time > endTime)) {
       throw Error('Respuesta de ejecuciones inválida.');
     }
-    return { environment, symbol, receivedAt: now(), startTime, endTime, limitReached: rows.length >= 1000,
+    return { environment, symbol, receivedAt: now(), startTime, endTime, limitReached,
       executions: rows.map(r => ({ id: String(r.id), orderId: String(r.orderId), symbol, side: r.side,
         price: r.price, quantity: r.qty, commission: r.commission, commissionAsset: r.commissionAsset,
-        realizedPnl: r.realizedPnl, time: r.time })).sort((a,b) => b.time - a.time) };
+        realizedPnl: r.realizedPnl, positionSide:r.positionSide||'BOTH', time: r.time })).sort((a,b) => b.time - a.time) };
   }
-  return { environment, serverNow, signed, openOrders, executions, acceptUserEvent:observations.accept, observedOrder:observations.get, userStream: method => { if(!['POST','PUT'].includes(method))throw Error('Operación de flujo inválida.'); const {apiKey}=getCredentials(); return request('/fapi/v1/listenKey',{'X-MBX-APIKEY':apiKey},method); }, validateCredentials: () => { getCredentials(); return true; }, exchangeInfo,
+  async function historyPositions(symbol){
+    if(typeof symbol!=='string'||!/^[\p{L}\p{N}]{1,40}USDT$/u.test(symbol))throw Error('Par USDT inválido.');
+    const rows=await signed('/fapi/v3/positionRisk',{symbol});
+    if(!Array.isArray(rows)||rows.some(p=>p.symbol!==symbol||!['BOTH','LONG','SHORT'].includes(p.positionSide)||typeof p.positionAmt!=='string'||!/^[-]?\d+(\.\d+)?$/.test(p.positionAmt)||typeof p.entryPrice!=='string'||!/^\d+(\.\d+)?$/.test(p.entryPrice)||!Number.isFinite(Number(p.positionAmt))||!Number.isFinite(Number(p.entryPrice))||!Number.isSafeInteger(p.updateTime)))throw Error('Posición de historial inválida.');
+    return {positions:rows.filter(p=>Number(p.positionAmt)!==0).map(p=>({symbol:p.symbol,positionSide:p.positionSide,quantity:p.positionAmt,entryPrice:p.entryPrice,updateTime:p.updateTime}))};
+  }
+  return { environment, serverNow, signed, openOrders, executions, historyPositions, acceptUserEvent:observations.accept, observedOrder:observations.get, userStream: method => { if(!['POST','PUT'].includes(method))throw Error('Operación de flujo inválida.'); const {apiKey}=getCredentials(); return request('/fapi/v1/listenKey',{'X-MBX-APIKEY':apiKey},method); }, validateCredentials: () => { getCredentials(); return true; }, exchangeInfo,
     markPrice: symbol => request('/fapi/v1/premiumIndex?' + new URLSearchParams({ symbol })), snapshot() {
     if (!pending) pending = load().finally(() => { pending = null; });
     return pending;

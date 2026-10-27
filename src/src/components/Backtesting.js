@@ -1,6 +1,6 @@
 import React,{useEffect,useRef,useState} from 'react';
 import {Link} from 'react-router-dom';
-import {Alert,Autocomplete,Box,Button,Chip,Divider,FormControl,InputLabel,LinearProgress,MenuItem,Paper,Select,Stack,Table,TableBody,TableCell,TableHead,TableRow,TextField,Typography} from '@mui/material';
+import {Alert,Autocomplete,Box,Button,Chip,Divider,FormControl,InputLabel,LinearProgress,MenuItem,Paper,Select,Stack,Tabs,Tab,Table,TableBody,TableCell,TableHead,TableRow,TextField,Typography} from '@mui/material';
 import BacktestCharts from './BacktestCharts';
 const money=n=>Number(n||0).toLocaleString('es-AR',{maximumFractionDigits:2});
 const regimeName=r=>r==='FAST'?'Rápido':r==='SLOW'?'Lento':'Comparar rápido y lento';
@@ -11,7 +11,7 @@ export function initialBacktestConfig(now=new Date()){
 const storageKey='fs-backtest-draft-v1';
 function draft(){try{return {...initialBacktestConfig(),...JSON.parse(localStorage.getItem(storageKey)||'{}')};}catch{return initialBacktestConfig();}}
 export default function Backtesting(){
- const api=window.futuraBacktest;
+ const api=window.futuraBacktest;const [view,setView]=useState(0);
  const [config,setConfig]=useState(draft),[catalog,setCatalog]=useState(null),[visibleCount,setVisibleCount]=useState(20),[profiles,setProfiles]=useState([]),[profileId,setProfileId]=useState(''),[name,setName]=useState(''),[history,setHistory]=useState([]),[result,setResult]=useState(null),[runIndex,setRunIndex]=useState(0),[selectedTrade,setSelectedTrade]=useState(null),[job,setJob]=useState({status:'IDLE'}),[error,setError]=useState(''),[notice,setNotice]=useState(''),[busy,setBusy]=useState(false),[page,setPage]=useState(0);
  const mounted=useRef(true),actionLock=useRef(false),loadedResult=useRef(null);
  useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;};},[]);
@@ -26,27 +26,27 @@ export default function Backtesting(){
  },[api]);
  const action=async fn=>{if(actionLock.current)return;actionLock.current=true;setBusy(true);setError('');setNotice('');try{await fn();}catch(e){if(mounted.current)setError(e.message);}finally{actionLock.current=false;if(mounted.current)setBusy(false);}};
  const set=(key,value)=>setConfig(c=>({...c,[key]:value}));
- const field=(key,label,step='any')=><TextField key={key} size="small" title={label} type="number" label={label} value={config[key]} inputProps={{step}} onChange={e=>set(key,e.target.value)} disabled={busy}/>;
- const group=(title,fields)=><Box><Typography variant="subtitle1" sx={{mb:1,fontWeight:700}}>{title}</Typography><Box sx={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(215px,1fr))',gap:1.5}}>{fields}</Box></Box>;
+ const field=(key,label,step='any')=><TextField key={key} size="small" title={label} type="number" label={({'minVolume':'Vol. 24 h mín. USDT','minPrice':'Precio mínimo','moveMin':'Variación 30m mín. %','moveMax':'Variación 30m máx. %','surge':'Subida mín. %','fastHours':'Ventana rápida h','slowHours':'Ventana lenta h','cooldown':'Pausa entradas min','capital':'Capital USDT','budget':'Presupuesto USDT','leverage':'Apalancamiento','orders':'Órdenes (incluye G1)','step':'Separación %','factor':'Factor','tp':'TP % (0 = no)','sl':'Stop loss %','trailing':'Activación TP %','callback':'Retroceso %','maxHours':'Duración máx. h','fee':'Comisión %','slippage':'Deslizamiento %','maintenance':'Mantenimiento %'})[key]||label} value={config[key]} inputProps={{step}} onChange={e=>set(key,e.target.value)} disabled={busy}/>;
+ const group=(title,fields)=><Box><Typography variant="subtitle1" sx={{mb:.5,fontWeight:700,fontSize:13}}>{title}</Typography><Box sx={{display:'grid',gridTemplateColumns:'repeat(auto-fill,minmax(140px,1fr))',gap:.75}}>{fields}</Box></Box>;
  const run=result?.runs[runIndex],trade=run?.trades.find(t=>t.id===selectedTrade),running=job.status==='RUNNING';
  const candidates=(catalog?.symbols||[]).slice(0,visibleCount);if(config.symbol&&catalog?.symbols.some(s=>s.symbol===config.symbol)&&!candidates.some(s=>s.symbol===config.symbol))candidates.push(catalog.symbols.find(s=>s.symbol===config.symbol));
  const loadProfile=id=>{setProfileId(id);const p=profiles.find(p=>p.id===id);if(p){setConfig(p.config);setName(p.name);setNotice('Perfil de investigación cargado. No modifica alertas ni operaciones reales.');}};
- return <Box sx={{maxWidth:1600,mx:'auto',display:'grid',gap:1.5}}>
- <Stack direction="row" alignItems="center" spacing={1}><Typography variant="h5">Backtesting</Typography><Chip size="small" color="warning" label="Investigación · primera etapa"/><Button component={Link} to="/help#backtesting" sx={{ml:'auto'}}>Guía en Ayuda</Button></Stack>
- <Alert severity="info">Prueba una configuración fija con históricos de Binance. No envía órdenes ni genera alertas reales. Rápido/lento describen el movimiento del precio; no equivalen a scalping/swing ni detectan lateralización.</Alert>
+ return <Box sx={{maxWidth:1600,mx:'auto',height:'calc(100dvh - 85px)',display:'flex',flexDirection:'column',gap:.75,minHeight:0,'& .MuiInputBase-root':{fontSize:13},'& .MuiInputBase-input':{py:.65},'& .MuiInputLabel-root':{fontSize:12},'& .MuiButton-root':{fontSize:11},'& .MuiAlert-root':{py:0},'& .MuiPaper-root':{p:1}}}>
+ <Stack direction="row" alignItems="center" spacing={1}><Typography variant="h6">Backtesting</Typography><Chip size="small" color="warning" label="Investigación · primera etapa"/><Button component={Link} to="/help#backtesting" sx={{ml:'auto'}}>Guía en Ayuda</Button></Stack>
+ <Tabs value={view} onChange={(_,value)=>setView(value)} sx={{minHeight:30,'& .MuiTab-root':{minHeight:30,py:.5,textTransform:'none'}}}><Tab label="Configuración"/><Tab label={result?'Resultados · disponible':'Resultados'}/><Tab label="Perfiles"/></Tabs>
  {!api&&<Alert severity="warning">Abrí el portable actualizado para descargar y procesar históricos.</Alert>}
  {error&&<Alert severity="error" onClose={()=>setError('')}>{error}</Alert>}{notice&&<Alert severity="success">{notice}</Alert>}
- <Paper sx={{p:2,display:'grid',gap:2}}>
- <Stack direction={{xs:'column',md:'row'}} spacing={1.5}>
- <Autocomplete sx={{minWidth:210,flex:1}} options={candidates.map(s=>s.symbol)} value={config.symbol||null} onChange={(_,value)=>{if(value){set('symbol',value);setProfileId('');}}} renderInput={params=><TextField {...params} label="Par a probar" size="small"/>}/>
+ {view===0&&<Paper sx={{p:1,display:'grid',gap:1,overflowY:'auto',minHeight:0}}>
+ <Stack direction={{xs:'column',md:'row'}} spacing={1}>
+ <Autocomplete sx={{width:180,flexShrink:0}} options={candidates.map(s=>s.symbol)} value={config.symbol||null} onChange={(_,value)=>{if(value){set('symbol',value);setProfileId('');}}} renderInput={params=><TextField {...params} label="Par a probar" size="small"/>}/>
  <Button variant="outlined" disabled={!catalog||visibleCount>=catalog.symbols.length} onClick={()=>setVisibleCount(n=>Math.min(n+10,catalog.symbols.length))}>Agregar siguientes 10</Button>
- <TextField size="small" type="date" label="Desde (UTC)" InputLabelProps={{shrink:true}} value={config.start} onChange={e=>set('start',e.target.value)}/><TextField size="small" type="date" label="Hasta, inclusive (UTC)" InputLabelProps={{shrink:true}} value={config.end} onChange={e=>set('end',e.target.value)}/>
- <FormControl size="small" sx={{minWidth:220}}><InputLabel>Régimen</InputLabel><Select label="Régimen" value={config.mode} onChange={e=>set('mode',e.target.value)}>{['COMPARE','FAST','SLOW'].map(v=><MenuItem key={v} value={v}>{regimeName(v)}</MenuItem>)}<MenuItem disabled value="RANGE">Lateral · reglas por definir</MenuItem></Select></FormControl>
+ <TextField sx={{width:150}} size="small" type="date" label="Desde (UTC)" InputLabelProps={{shrink:true}} value={config.start} onChange={e=>set('start',e.target.value)}/><TextField size="small" type="date" label="Hasta, inclusive (UTC)" InputLabelProps={{shrink:true}} value={config.end} onChange={e=>set('end',e.target.value)}/>
+ <FormControl size="small" sx={{minWidth:195}}><InputLabel>Régimen</InputLabel><Select label="Régimen" value={config.mode} onChange={e=>set('mode',e.target.value)}>{['COMPARE','FAST','SLOW'].map(v=><MenuItem key={v} value={v}>{regimeName(v)}</MenuItem>)}<MenuItem disabled value="RANGE">Lateral · reglas por definir</MenuItem></Select></FormControl>
  </Stack>
  <Typography variant="caption" color="text.secondary">{catalog?.note||'Cargando candidatos…'} Usá meses con archivos publicados; el último mes puede no estar disponible todavía. Máximo 366 días.</Typography>
  {group('Condiciones de entrada · cierre de vela',[
  field('minVolume','Volumen 24 h mín. (USDT)'),field('minPrice','Precio mínimo (USDT)'),field('moveMin','Variación 30 min mín. (%)'),field('moveMax','Variación 30 min máx. (%)'),field('surge','Subida de régimen mín. (%)'),field('fastHours','Ventana rápida (horas)',.5),field('slowHours','Ventana lenta (horas)',.5),field('cooldown','Pausa entre entradas (min)',1)])}
- <Typography variant="caption">Rápido: alcanza la subida en la ventana corta y la variación de 30 min es positiva → SHORT. Lento: cumple la ventana larga y no la rápida; variación positiva → SHORT, negativa → LONG. Se entra en la apertura del minuto siguiente, al comenzar un nuevo episodio de señal; una sola posición por escenario.</Typography>
+ <Typography variant="caption" color="text.secondary">Rápido → SHORT. Lento → LONG/SHORT según variación. Reglas completas en Ayuda; configuración de investigación, sin órdenes reales.</Typography>
  <Divider/>
  {group('Capital y grid · presupuesto fijo total',[
  field('capital','Capital inicial (USDT)'),field('budget','Presupuesto por ciclo (USDT)'),field('leverage','Apalancamiento',1),field('orders','Órdenes totales (con G1)',1),field('step','Separación (%)'),field('factor','Factor de importe')])}
@@ -54,18 +54,18 @@ export default function Backtesting(){
  field('tp','Take profit (%) · 0 desactiva'),field('sl','Stop loss (%)'),field('trailing','Activación trailing (%) · 0 no'),field('callback','Retroceso trailing (%)'),field('maxHours','Duración máxima (horas)')])}
  {group('Supuestos de ejecución',[
  field('fee','Comisión por ejecución (%)'),field('slippage','Deslizamiento mercado (%)'),field('maintenance','Mantenimiento virtual (%)')])}
- <Alert severity="warning">Modelo exploratorio: cantidades teóricas sin mínimos/ticks históricos. El presupuesto completo actúa como colateral virtual; no reproduce liquidación de Binance ni margen CROSS. Funding histórico con nocional aproximado. Compará ambos recorridos intravela antes de interpretar resultados.</Alert>
+ <Typography variant="caption" color="warning.main">Modelo exploratorio: margen virtual, sin reproducir liquidación CROSS, mínimos ni ticks. Compará ambos recorridos OHLC/OLHC.</Typography>
  <Stack direction="row" spacing={1} flexWrap="wrap"><Button variant="contained" disabled={!api||running||busy} onClick={()=>action(async()=>{setJob(await api.start(config));})}>Hacer backtesting</Button><Button color="error" disabled={!api||!running||busy} onClick={()=>action(async()=>setJob(await api.cancel()))}>Cancelar prueba</Button><Typography sx={{alignSelf:'center'}} color={job.status==='ERROR'?'error.main':'text.secondary'}>{job.message||''}</Typography></Stack>
  {running&&<LinearProgress/>}
- </Paper>
- <Paper sx={{p:2}}><Typography variant="h6">Perfiles de investigación</Typography><Typography variant="body2" color="text.secondary" sx={{mb:1}}>Podés guardar varios perfiles por par. Guardar, cargar o quitar no cambia el automático real. La búsqueda automática y «Alertas generadas» se incorporarán después de validar el simulador.</Typography>
+ </Paper>}
+ {view===2&&<Paper sx={{p:1,overflowY:'auto'}}><Typography variant="h6">Perfiles de investigación</Typography><Typography variant="body2" color="text.secondary" sx={{mb:1}}>Podés guardar varios perfiles por par. Guardar, cargar o quitar no cambia el automático real. La búsqueda automática y «Alertas generadas» se incorporarán después de validar el simulador.</Typography>
  <Stack direction={{xs:'column',md:'row'}} spacing={1}>
  <TextField label="Nombre del perfil" size="small" value={name} onChange={e=>setName(e.target.value)} sx={{minWidth:220}}/>
  <Button disabled={!api||busy||!name.trim()} onClick={()=>action(async()=>{const p=await api.saveProfile({name,config,id:profileId});setProfileId(p.id);setProfiles(await api.profiles());setNotice('Perfil de investigación guardado.');})}>Guardar perfil</Button>
  <FormControl size="small" sx={{minWidth:280,flex:1}}><InputLabel>Perfiles guardados</InputLabel><Select label="Perfiles guardados" value={profileId} onChange={e=>loadProfile(e.target.value)}><MenuItem value="">Nuevo perfil</MenuItem>{profiles.map(p=><MenuItem key={p.id} value={p.id}>{p.config.symbol} · {p.name} · {regimeName(p.config.mode)}</MenuItem>)}</Select></FormControl>
  <Button disabled={!profileId||busy} onClick={()=>action(async()=>{await api.deleteProfile(profileId);setProfileId('');setProfiles(await api.profiles());})}>Quitar perfil</Button>
- </Stack></Paper>
- <Paper sx={{p:2}}><Typography variant="h6">Resultados guardados</Typography><FormControl size="small" fullWidth sx={{mt:1}}><InputLabel>Últimas ocho pruebas</InputLabel><Select label="Últimas ocho pruebas" value={history.some(h=>h.id===result?.id)?result.id:''} onChange={e=>action(async()=>{setResult(await api.result(e.target.value));setRunIndex(0);setPage(0);setSelectedTrade(null);})}><MenuItem value="">Elegir resultado</MenuItem>{history.map(r=><MenuItem key={r.id} value={r.id}>{r.symbol} · {r.start} a {r.end} · {regimeName(r.mode)} · {new Date(r.createdAt).toLocaleString('es-AR')}</MenuItem>)}</Select></FormControl></Paper>
+ </Stack></Paper>}
+ {view===1&&<Box sx={{minHeight:0,overflowY:'auto',display:'grid',gap:1}}><Paper sx={{p:1}}><Typography variant="h6">Resultados guardados</Typography><FormControl size="small" fullWidth sx={{mt:1}}><InputLabel>Últimas ocho pruebas</InputLabel><Select label="Últimas ocho pruebas" value={history.some(h=>h.id===result?.id)?result.id:''} onChange={e=>action(async()=>{setResult(await api.result(e.target.value));setRunIndex(0);setPage(0);setSelectedTrade(null);})}><MenuItem value="">Elegir resultado</MenuItem>{history.map(r=><MenuItem key={r.id} value={r.id}>{r.symbol} · {r.start} a {r.end} · {regimeName(r.mode)} · {new Date(r.createdAt).toLocaleString('es-AR')}</MenuItem>)}</Select></FormControl></Paper>
  {result&&run&&<Paper sx={{p:2,display:'grid',gap:1.5}}>
  <Typography variant="h6">{result.config.symbol} · {result.config.start} a {result.config.end}</Typography>
  <Alert severity="info">Cada régimen y recorrido empieza con el mismo capital, por separado. Sus resultados no se suman como una cartera. {result.sources?.length||0} archivos históricos verificados.</Alert>
@@ -81,5 +81,6 @@ export default function Backtesting(){
  <Typography variant="subtitle2">Supuestos guardados con esta prueba</Typography><Typography variant="body2">Presupuesto {money(result.config.budget)} USDT · {result.config.leverage}x · {result.config.orders} órdenes · separación {result.config.step}% · factor {result.config.factor} · TP {result.config.tp}% · SL {result.config.sl}% · trailing {result.config.trailing}% / retroceso {result.config.callback}% · comisión {result.config.fee}% · deslizamiento {result.config.slippage}%.</Typography>
  {result.limitations.map(text=><Typography variant="caption" key={text} color="text.secondary">• {text}</Typography>)}
  </Paper>}
+ </Box>}
  </Box>;
 }

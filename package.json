@@ -1,6 +1,6 @@
 {
   "name": "futurasignals",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "FuturaSignals - alertas y terminal de trading para Binance USD-M Futures",
   "main": "main.js",
   "scripts": {

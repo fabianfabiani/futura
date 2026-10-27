@@ -11,3 +11,7 @@ test('statistics queries all pairs without sending orders and renders net result
 test('empty statistics has no invented profit or percentage',async()=>{
  const host=document.createElement('div'),root=createRoot(host);try{await act(async()=>root.render(<StatisticsView mode="SIMULATION" rows={[]}/>));expect(host.textContent).toContain('Sin cierres verificables');expect(host.textContent).toContain('Simulación');}finally{act(()=>root.unmount());}
 });
+
+test('statistics reacts to persisted history immediately and unsubscribes on exit',async()=>{
+ jest.useFakeTimers();let receive;const off=jest.fn();window.binanceDemo={config:jest.fn().mockResolvedValue({ok:true,data:{environment:'REAL'}}),closedHistory:jest.fn().mockResolvedValue({ok:true,data:{environment:'REAL',symbol:null,cycles:[]}}),onAccountChanged:fn=>{receive=fn;return off;}};const host=document.createElement('div'),root=createRoot(host);try{await act(async()=>root.render(<Statistics/>));expect(window.binanceDemo.closedHistory).toHaveBeenCalledTimes(1);await act(async()=>{receive({environment:'REAL',historyUpdated:true});jest.advanceTimersByTime(100);});expect(window.binanceDemo.closedHistory).toHaveBeenCalledTimes(2);}finally{act(()=>root.unmount());expect(off).toHaveBeenCalledTimes(1);delete window.binanceDemo;jest.useRealTimers();}
+});
