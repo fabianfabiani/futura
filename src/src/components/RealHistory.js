@@ -3,6 +3,7 @@ import {createPortal} from 'react-dom';
 import {Alert,Box,Button,IconButton,Table,TableHead,TableBody,TableRow,TableCell,Typography} from '@mui/material';
 import {displayMoney,displayPrice} from '../services/displayNumbers';
 import OrderDetails from './OrderDetails';
+import {claimHistoryHighlight} from '../services/historyHighlight';
 export default function RealHistory({symbol,readHistory,onSelectSymbol,paginationTarget}){
  const latestSeen=useRef(null);const [flash,setFlash]=useState(null);
  useEffect(()=>{if(!flash)return;const timer=setTimeout(()=>setFlash(null),5000);return()=>clearTimeout(timer);},[flash]);
@@ -13,7 +14,7 @@ export default function RealHistory({symbol,readHistory,onSelectSymbol,paginatio
   const schedule=delay=>{clearTimeout(timer);timer=setTimeout(load,delay);};
   const load=async()=>{if(!active)return;if(running){again=true;return;}running=true;setBusy(true);
    let delay=10000;
-   try{const result=await readHistory(symbol,false,{limit:15,offset:page*15});if(active){setData(result);setError('');const newest=page===0?result.cycles?.[0]:null;if(newest&&newest.id!==latestSeen.current){latestSeen.current=newest.id;setFlash(newest.id);}if(result.refreshing)delay=2000;}}
+   try{const result=await readHistory(symbol,false,{limit:15,offset:page*15});if(active){setData(result);setError('');const newest=page===0?result.cycles?.[0]:null;if(newest&&newest.id!==latestSeen.current){latestSeen.current=newest.id;if(claimHistoryHighlight(newest))setFlash(newest.id);}if(result.refreshing)delay=2000;}}
    catch(e){if(active)setError(e.message);}
    finally{running=false;if(active){setBusy(false);schedule(again?100:delay);again=false;}}
   };

@@ -134,3 +134,6 @@ Dashboard con resultado neto, tasa histórica de aciertos, drawdown con PnL flot
 - Consultas de ejecuciones completas subdividen ventanas saturadas, con máximo 16 peticiones. Recuperación reciente de siete días; archivos locales anteriores se conservan. Los cierres recibidos por WebSocket tienen prioridad y reintentos acotados si REST todavía no publica la ejecución. Consultas de posición por par, sin releer cuenta/configuración completas para el historial. Estadísticas escucha la notificación de persistencia.
 - Última fila del historial con destello amarillo claro de cinco segundos al entrar o recibir un cierre nuevo; no se reinicia en cada sondeo. Con movimiento reducido usa un resaltado estático temporal.
 - Backtesting con campos y márgenes compactos y vistas Configuración / Resultados / Perfiles. El formulario fue comprobado en ventana 1366×768 sin scroll. Resultados mantienen su área desplazable y tabla para no reducir la legibilidad.
+
+## 1.2.2 · Destello del cierre una sola vez (27/10/2026)
+El cierre se marca como visto cuando Historial lo muestra por primera vez. La marca persiste en localStorage (últimos 5.000 identificadores de ciclos) y evita reiniciar el destello al salir y volver a la pestaña o reiniciar la app. Un cierre nuevo, aún no mostrado, destella durante cinco segundos al abrir Historial. No se consumen avisos desde otras pestañas.
