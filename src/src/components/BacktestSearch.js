@@ -1,5 +1,5 @@
 import React,{useState,useEffect} from 'react';
-import {Alert,Box,Button,Checkbox,FormControlLabel,Paper,Stack,Tab,Tabs,TextField,Typography} from '@mui/material';
+import {Alert,Box,Button,Checkbox,FormControlLabel,Paper,Stack,Tab,Tabs,MenuItem,TextField,Typography} from '@mui/material';
 import {definitions,rememberedTab} from './backtestGuidance';
 export const searchFields=[
  ['minVolume','Volumen 24 h · millones USDT','Entrada',1e6],['minPrice','Precio mínimo','Entrada'],['moveMin','Variación 30m mínima %','Entrada'],['moveMax','Variación 30m máxima %','Entrada'],['surge','Subida del régimen %','Entrada'],['fastHours','Ventana rápida h','Ventanas'],['slowHours','Ventana lenta h','Ventanas'],['cooldown','Pausa entre entradas min','Ventanas'],
@@ -31,11 +31,11 @@ export default function BacktestSearch({config,search,onChange,onStart,onCancel,
  useEffect(()=>{try{localStorage.setItem('fs-backtest-search-group-v1',JSON.stringify(group));}catch{}},[group]);
  const count=combinationCount(config,search),automatic=search.autoLimit!==false;
  const hasRanges=searchFields.some(([key,,section])=>section===group&&search.ranges[key]?.enabled&&!rangeInactive(key,config,search));
+ const additions=searchFields.filter(([key,,section])=>section===group&&!search.ranges[key]?.enabled&&!rangeInactive(key,config,search));
  const patch=(key,value)=>onChange({...search,[key]:value});
  const range=(key,values)=>onChange({...search,ranges:{...search.ranges,[key]:{...search.ranges[key],...values}}});
  return <Paper sx={{minHeight:0,overflowY:'auto',display:'grid',gap:1}}>
-  <Typography variant="subtitle2">{config.symbol} · {config.start} → {config.end} · {config.mode==='COMPARE'?'Comparar ambos regímenes':config.mode==='FAST'?'Rápido':'Lento'}</Typography>
-  <Typography variant="caption">Usa Datos y estrategia (mínimo 120 días). Capital, presupuesto y apalancamiento no se optimizan. Marcá las variables a explorar; las demás conservan su valor fijo.</Typography>
+  <Typography variant="caption">Usa Datos y estrategia (mínimo 120 días). Capital, presupuesto y apalancamiento no se optimizan. Agregá los parámetros a explorar; los demás se toman de Datos y estrategia.</Typography>
   <Stack direction="row" spacing={1} flexWrap="wrap">
    <Typography variant="body2" sx={{alignSelf:'center'}}>Combinaciones posibles (antes de descartar incompatibles): <strong>{count===null?'Revisá los rangos':count.toLocaleString('es-AR')}</strong> · Se examinarán hasta {count===null?'—':Math.min(count,automatic?256:Number(search.maxCandidates)||0).toLocaleString('es-AR')}. {config.mode==='COMPARE'?'Hasta dos variantes por combinación al comparar regímenes.':''}</Typography>
    <Button disabled={running||busy} onClick={()=>onChange(defaultSearch(config))}>Rangos desde valores actuales</Button>
@@ -47,13 +47,15 @@ export default function BacktestSearch({config,search,onChange,onStart,onCancel,
  <TextField sx={{width:290}} size="small" type="number" label="Caída máxima aceptable del capital %" value={search.maxDrawdown} inputProps={{min:.1,max:50}} onChange={e=>patch('maxDrawdown',e.target.value)} disabled={running||busy}/>
  </Stack><Typography variant="body2">Estos criterios califican el resultado después de simular: no crean operaciones ni detienen el período. Mínimo de cierres evita aprobar una muestra demasiado pequeña. Caída del capital mide el descenso desde un máximo acumulado, incluyendo pérdidas flotantes; no reemplaza al SL de cada operación. Cantidad automática explora todas las combinaciones hasta 256; por encima usa una muestra reproducible.</Typography></details>
   <Tabs value={group} onChange={(_,v)=>setGroup(v)} sx={{minHeight:28,'& .MuiTab-root':{minHeight:28,py:.5}}}>{['Entrada','Ventanas','Grid','Salidas'].map(v=><Tab key={v} value={v} label={v}/>)}</Tabs>
-  <Box sx={{display:'grid',gridTemplateColumns:'minmax(220px,1fr) repeat(3,minmax(85px,140px))',gap:.7,alignItems:'center'}}>
-   <Typography variant="caption">Explorar parámetro</Typography>{hasRanges?['Desde','Hasta','Paso'].map(v=><Typography key={v} variant="caption">{v}</Typography>):<Typography variant="caption" sx={{gridColumn:'span 3'}}>Valor de Datos y estrategia</Typography>}
-   {searchFields.filter(f=>f[2]===group).map(([key,label])=>{const r=search.ranges[key]||{enabled:false,min:config[key],max:config[key],step:1},inactive=rangeInactive(key,config,search);return <React.Fragment key={key}>
-    <FormControlLabel sx={{m:0,'& .MuiTypography-root':{fontSize:14}}} title={definitions[key]} label={label} control={<Checkbox size="small" sx={{p:.4}} checked={r.enabled} disabled={inactive||running||busy} onChange={e=>range(key,{enabled:e.target.checked})}/>}/>
-    {!r.enabled||inactive?<Typography variant="body2" sx={{gridColumn:'span 3'}}>{inactive?'No se utiliza con esta estrategia':`Valor fijo compartido: ${Number(config[key])/(searchFields.find(f=>f[0]===key)?.[3]||1)}`}</Typography>:<>{['min','max'].map(k=><TextField key={k} type="number" size="small" value={r[k]} inputProps={{'aria-label':`${label}: ${k}`,step:'any'}} disabled={running||busy} onChange={e=>range(key,{[k]:e.target.value})}/>)}{Number(r.min)===Number(r.max)?<Typography variant="caption">Un valor · sin paso</Typography>:key==='orders'&&Number(r.step)===1?<Typography variant="caption">De a 1 orden</Typography>:<TextField type="number" size="small" value={r.step} inputProps={{'aria-label':`${label}: step`,step:'any'}} disabled={running||busy} onChange={e=>range(key,{step:e.target.value})}/>}</>}
+  {additions.length>0&&<TextField select size="small" label="Agregar parámetro a explorar" value="" sx={{maxWidth:360}} disabled={running||busy} onChange={e=>{const key=e.target.value;range(key,{...(search.ranges[key]||defaultSearch(config).ranges[key]),enabled:true});}}><MenuItem value="" disabled>Elegir parámetro</MenuItem>{additions.map(([key,label])=><MenuItem key={key} value={key}>{label}</MenuItem>)}</TextField>}
+  {!hasRanges&&<Typography variant="body2">No hay rangos seleccionados en este grupo. Los valores fijos se definen en Datos y estrategia.</Typography>}
+  {hasRanges&&<Box sx={{display:'grid',gridTemplateColumns:'minmax(220px,1fr) repeat(3,minmax(85px,140px))',gap:.7,alignItems:'center'}}>
+   <Typography variant="caption">Parámetro a explorar</Typography>{['Desde','Hasta','Paso'].map(v=><Typography key={v} variant="caption">{v}</Typography>)}
+   {searchFields.filter(([key,,section])=>section===group&&search.ranges[key]?.enabled&&!rangeInactive(key,config,search)).map(([key,label])=>{const r=search.ranges[key]||{enabled:false,min:config[key],max:config[key],step:1},inactive=rangeInactive(key,config,search);return <React.Fragment key={key}>
+    <FormControlLabel sx={{m:0,'& .MuiTypography-root':{fontSize:14}}} title={definitions[key]} label={label} control={<Checkbox title="Quitar de la búsqueda" size="small" sx={{p:.4}} checked={r.enabled} disabled={inactive||running||busy} onChange={e=>range(key,{enabled:e.target.checked})}/>}/>
+    {<>{['min','max'].map(k=><TextField key={k} type="number" size="small" value={r[k]} inputProps={{'aria-label':`${label}: ${k}`,step:'any'}} disabled={running||busy} onChange={e=>range(key,{[k]:e.target.value})}/>)}{Number(r.min)===Number(r.max)?<Typography variant="caption">Un valor · sin paso</Typography>:key==='orders'&&Number(r.step)===1?<Typography variant="caption">De a 1 orden</Typography>:<TextField type="number" size="small" value={r.step} inputProps={{'aria-label':`${label}: step`,step:'any'}} disabled={running||busy} onChange={e=>range(key,{step:e.target.value})}/>}</>}
    </React.Fragment>;})}
-  </Box>
+  </Box>}
   <Typography variant="caption">Paso es el incremento entre valores que se probarán: 0,4 → 0,5 → 0,6 usa paso 0,1. Solo aparece al explorar más de un valor. Para ver definiciones, pasá el cursor sobre el nombre.</Typography>
   <Typography variant="caption">50% ajuste → 25% validación → 25% prueba final reservada. Se examinan hasta cinco finalistas, parámetros vecinos y costos duplicados. Ambos recorridos OHLC/OLHC deben pasar. Si hay más combinaciones que el límite, se toma una muestra reproducible; no se exploran todas.</Typography>
   {count!==null&&count<2&&<Typography color="warning.main">Activá al menos un parámetro con dos valores distintos.</Typography>}

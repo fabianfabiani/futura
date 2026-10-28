@@ -69,9 +69,7 @@ export default function Backtesting(){
  </Paper>}
  {view===4&&<Paper sx={{display:'grid',gap:1,overflowY:'auto'}}>
  <Typography variant="h6">Prueba manual · una configuración fija</Typography>
- <Typography>{config.symbol} · {config.start} → {config.end} · {regimeName(config.mode)}</Typography>
  <Typography>Usa exactamente los valores de Datos y estrategia durante todo el período. No busca otras combinaciones. Comparar regímenes calcula ambos por separado.</Typography>
- <Typography>Capital ficticio {money(config.capital)} USDT · presupuesto {money(config.budget)} USDT · {config.leverage}x · {config.orders} órdenes · separación {config.step}% · factor {config.factor} · SL {config.sl}% · trailing {config.trailing}% / {config.callback}%.</Typography>
  <Button sx={{justifySelf:'start'}} onClick={()=>setView(0)}>Editar datos y estrategia</Button>
  <Alert severity="info">Simulación con velas de un minuto y dos recorridos OHLC/OLHC; no reproduce exactamente liquidación CROSS, colas ni ejecuciones parciales.</Alert>
  <Stack direction="row" spacing={1}><Button variant="contained" disabled={!api||running||busy} onClick={()=>action(async()=>setJob(await api.start(config)))}>Hacer backtesting</Button><Button disabled={!api||!running||busy} color="error" onClick={()=>action(async()=>setJob(await api.cancel()))}>Cancelar prueba</Button></Stack>

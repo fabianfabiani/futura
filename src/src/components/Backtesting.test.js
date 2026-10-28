@@ -58,7 +58,7 @@ test('BTC example fills shared data and automatic ranges without submitting or m
  window.futuraBacktest.optimize=jest.fn();await render();await act(async()=>button('Cargar ejemplo BTC para investigar').click());
  expect(host.querySelector('input[name="minVolume"]').value).toBe('1000');
  const c=JSON.parse(localStorage.getItem('fs-backtest-draft-v1'));expect(c.budget).toBe(100);expect(c.leverage).toBe(2);expect(c.surge).toBe(1);
- await act(async()=>button('3. Búsqueda automática').click());expect(host.textContent).toContain('81');expect(host.querySelector('[aria-label="Órdenes incluyendo G1: step"]')).toBeNull();await act(async()=>button('Entrada').click());expect(host.textContent).toContain('Valor fijo compartido: 1000');
+ await act(async()=>button('3. Búsqueda automática').click());expect(host.textContent).toContain('81');expect(host.querySelector('[aria-label="Órdenes incluyendo G1: step"]')).toBeNull();await act(async()=>button('Entrada').click());expect(host.textContent).not.toContain('Valor fijo compartido');expect(host.textContent).toContain('No hay rangos seleccionados');
  expect(window.futuraBacktest.start).not.toHaveBeenCalled();expect(window.futuraBacktest.optimize).not.toHaveBeenCalled();
  expect(host.querySelector('[aria-label="Órdenes incluyendo G1: step"]')).toBeNull();
 });
