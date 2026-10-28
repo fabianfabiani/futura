@@ -4,7 +4,7 @@ function validateConfig(input,now=Date.now()){
  if(!c||typeof c.symbol!=='string'||!/^[\p{L}\p{N}][\p{L}\p{N}]{0,35}USDT$/u.test(c.symbol))throw Error('Par USDT inválido.');
  for(const k of ['start','end']){if(typeof c[k]!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(c[k])||new Date(c[k]+'T00:00:00Z').toISOString().slice(0,10)!==c[k])throw Error('Fechas inválidas.');}
  c.startTime=Date.parse(c.start+'T00:00:00Z');c.endTime=Date.parse(c.end+'T00:00:00Z')+DAY;
- if(c.endTime>Math.floor(now/DAY)*DAY||c.startTime<c.endTime-366*DAY||c.startTime>=c.endTime||c.startTime<Date.UTC(2020,0,1))throw Error('Elegí entre 1 y 366 días completos anteriores a hoy (UTC), desde 2020.');
+ if(c.endTime>Math.floor(now/DAY)*DAY||c.startTime<c.endTime-1096*DAY||c.startTime>=c.endTime||c.startTime<Date.UTC(2020,0,1))throw Error('Elegí entre 1 y 1096 días (hasta tres años) completos anteriores a hoy (UTC), desde 2020.');
  const bounds={capital:[1,1e8],budget:[1,1e7],leverage:[1,50],orders:[1,12],step:[.1,20],factor:[1,3],tp:[0,100],sl:[.1,90],trailing:[0,30],callback:[.01,10],maxHours:[.1,720],fee:[0,1],slippage:[0,2],maintenance:[.1,10],minVolume:[0,1e12],minPrice:[0,1e6],moveMin:[.01,100],moveMax:[.01,200],fastHours:[.5,24],slowHours:[1,24],surge:[.1,1000],cooldown:[0,1440]};
  const unused={...(c.mode==='FAST'?{slowHours:5}:{}),...(Number(c.orders)===1?{step:.5,factor:1}:{}),...(Number(c.trailing)===0?{callback:.02}:{})};
  for(const [k,value] of Object.entries(unused)){const [min,max]=bounds[k];if(c[k]===''||c[k]===null||!Number.isFinite(Number(c[k]))||Number(c[k])<min||Number(c[k])>max)c[k]=value;}
@@ -33,7 +33,8 @@ function signals(rows,c){
  }
  return out;
 }
-function simulate(rows,funding,c,regime,scenario,providedSignals){
+function simulate(rows,funding,c,regime,scenario,providedSignals,options={}){
+ const collect=options.collect!==false;
  const sig=providedSignals||signals(rows,c),fee=c.fee/100,slip=c.slippage/100,maintenance=c.maintenance/100;
  let cash=c.capital,position=null,pending=null,lastKey='',nextEntry=0,signalsSeen=0,skipped=0,fundIndex=0,peak=c.capital,maxDD=0,maxDDpct=0,minEquity=c.capital,fees=0,fundingTotal=0,wins=0,losses=0,grossWin=0,grossLoss=0,exhaustions=0,netSum=0,heldHours=0,worst=0,tradeCount=0,maxUsed=0,maeWorst=0,levelCounts=Array(c.orders).fill(0),dropped=0;
  const trades=[],equity=[],months={};let lastDay='';
@@ -45,8 +46,8 @@ function simulate(rows,funding,c,regime,scenario,providedSignals){
   const net=gross-p.fees+p.funding;netSum+=net;tradeCount++;heldHours+=(time-p.openedAt)/3600000;worst=Math.min(worst,net);if(net>0){wins++;grossWin+=net;}else if(net<0){losses++;grossLoss-=net;}
   if(reason==='MARGIN_MODEL')exhaustions++;levelCounts[p.fills.length-1]++;
   const trade={id:tradeCount,side:p.dir>0?'LONG':'SHORT',openedAt:p.openedAt,closedAt:time,entry:p.first,average:p.avg,exit:fill,quantity:p.qty,net,gross,fees:p.fees,funding:p.funding,reason,mae:p.mae,levels:p.fills.length,fills:p.fills,signal:p.signal};
-  if(trades.length<1500)trades.push(trade);else dropped++;
-  const month=new Date(time).toISOString().slice(0,7);months[month]=(months[month]||0)+net;
+  if(collect){if(trades.length<1500)trades.push(trade);else dropped++;}
+  if(collect){const month=new Date(time).toISOString().slice(0,7);months[month]=(months[month]||0)+net;}
   position=null;nextEntry=time+c.cooldown*MINUTE;measure(fill);
  };
  const add=(price,time,index,market=false)=>{
@@ -106,15 +107,15 @@ function simulate(rows,funding,c,regime,scenario,providedSignals){
   if(pending){open(b.o,b.t,pending);pending=null;}
   while(fundIndex<funding.length&&funding[fundIndex].time<=b.t){const f=funding[fundIndex++];if(position&&f.time>position.openedAt){const payment=-position.dir*position.qty*b.o*f.rate;position.funding+=payment;cash+=payment;fundingTotal+=payment;}}
   gap(b.o,b.t);measure(b.o);
-  const path=scenario==='OHLC'?[b.o,b.h,b.l,b.c]:[b.o,b.l,b.h,b.c];
-  for(let j=1;j<4;j++)segment(path[j-1],path[j],b.t+j*15000);
+  if(position){const path=scenario==='OHLC'?[b.o,b.h,b.l,b.c]:[b.o,b.l,b.h,b.c];
+  for(let j=1;j<4;j++)segment(path[j-1],path[j],b.t+j*15000);}
   if(position&&b.t+MINUTE-position.openedAt>=c.maxHours*3600000)exit(b.c,b.t+MINUTE-1,'TIME');
   const signal=sig[i]?.regime===regime?sig[i]:null,key=signal?signal.regime+signal.side:'';
   if(key&&key!==lastKey){signalsSeen++;if(!position&&b.t+MINUTE<c.endTime)pending=signal;else skipped++;}lastKey=key;
-  const day=new Date(b.t).toISOString().slice(0,10);if(day!==lastDay){equity.push({time:b.t/1000,value:markEquity(b.c)});lastDay=day;}
+  if(collect){const day=Math.floor(b.t/DAY);if(day!==lastDay){equity.push({time:b.t/1000,value:markEquity(b.c)});lastDay=day;}}
  }
- const last=rows.filter(b=>b.t<c.endTime).at(-1);if(position)exit(last.c,last.t+MINUTE-1,'END');
- equity.push({time:(c.endTime-1)/1000,value:cash});
+ let last;for(let i=rows.length-1;i>=0;i--){if(rows[i].t<c.endTime){last=rows[i];break;}}if(position)exit(last.c,last.t+MINUTE-1,'END');
+ if(collect)equity.push({time:(c.endTime-1)/1000,value:cash});
  return {regime,scenario,metrics:{net:netSum,finalCapital:cash,returnPercent:(cash/c.capital-1)*100,trades:tradeCount,wins,losses,winRate:tradeCount?wins/tradeCount*100:null,profitFactor:grossLoss?grossWin/grossLoss:null,maxDrawdown:maxDD,maxDrawdownPercent:maxDDpct,minEquity,worstTrade:worst,meanHours:tradeCount?heldHours/tradeCount:0,fees,funding:fundingTotal,maxMarginUsed:maxUsed,worstFloatingLoss:maeWorst,marginExhaustions:exhaustions,signals:signalsSeen,skipped,levelCounts},equity,months,trades,dropped};
 }
 function runBacktest(rows,funding,input,now=Date.now()){

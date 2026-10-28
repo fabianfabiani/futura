@@ -1,5 +1,6 @@
 const {Worker}=require('node:worker_threads'),path=require('node:path'),{randomUUID}=require('node:crypto');
 const {validateConfig}=require('./backtest-engine');
+const {validateSearch}=require('./backtest-search');
 const CANDIDATES=['BTCUSDT','ETHUSDT','BNBUSDT','SOLUSDT','XRPUSDT','ADAUSDT','TRXUSDT','LINKUSDT','LTCUSDT','BCHUSDT','AVAXUSDT','DOTUSDT','AAVEUSDT','UNIUSDT','ATOMUSDT','ETCUSDT','XLMUSDT','NEARUSDT','DOGEUSDT','SUIUSDT'];
 function createBacktestService({directory,store,fetchImpl=fetch,WorkerImpl=Worker}){
  let worker=null,state={status:'IDLE'},catalogCache=null,catalogTask=null;
@@ -16,9 +17,9 @@ function createBacktestService({directory,store,fetchImpl=fetch,WorkerImpl=Worke
    return catalogCache={at:Date.now(),symbols:[...seed,...extra],note:'Lista inicial de candidatos; siguientes por volumen actual de 24 h. No es un ranking de estabilidad histórica.'};
   })().finally(()=>{catalogTask=null;});return catalogTask;
  }
- function start(input){
-  if(worker)throw Error('Ya hay un backtest en curso.');const config=validateConfig(input);const id=randomUUID();state={id,status:'RUNNING',message:'Preparando históricos…',startedAt:Date.now()};
-  try{worker=new WorkerImpl(path.join(__dirname,'backtest-worker.js'),{workerData:{config,cacheDir:path.join(directory,'archives')},env:{},resourceLimits:{maxOldGenerationSizeMb:768}});}catch(error){state={...state,status:'ERROR',message:error.message};throw error;}
+ function start(input,searchInput=null){
+  if(worker)throw Error('Ya hay un backtest en curso.');const config=validateConfig(input),search=searchInput?validateSearch(config,searchInput):null;const id=randomUUID();state={id,status:'RUNNING',message:'Preparando históricos…',startedAt:Date.now()};
+  try{worker=new WorkerImpl(path.join(__dirname,'backtest-worker.js'),{workerData:{config,search,cacheDir:path.join(directory,'archives')},env:{},resourceLimits:{maxOldGenerationSizeMb:768}});}catch(error){state={...state,status:'ERROR',message:error.message};throw error;}
   const current=worker;
   current.on('message',message=>{
    if(worker!==current)return;
@@ -26,7 +27,7 @@ function createBacktestService({directory,store,fetchImpl=fetch,WorkerImpl=Worke
    if(message.type==='error'){state={...state,status:'ERROR',message:message.message};worker=null;void current.terminate();}
    if(message.type==='result'){
     const result={...message.result,id};
-    try{store.set('results',[result,...store.get('results',[])].slice(0,8));state={...state,status:'DONE',message:'Prueba completada.',resultId:id};}catch{state={...state,status:'ERROR',message:'No se pudo guardar el resultado local.'};}
+    try{store.set('results',[result,...store.get('results',[])].slice(0,8));state={...state,status:'DONE',message:result.kind==='ROBUST_SEARCH'?(result.search.passed?'Búsqueda finalizada: candidato pasó los controles exploratorios.':'Búsqueda finalizada: ningún candidato seleccionado superó todos los controles.'):'Prueba completada.',resultId:id};}catch{state={...state,status:'ERROR',message:'No se pudo guardar el resultado local.'};}
     worker=null;void current.terminate();
    }
   });
@@ -35,18 +36,18 @@ function createBacktestService({directory,store,fetchImpl=fetch,WorkerImpl=Worke
   return {...state};
  }
  async function cancel(){const current=worker;worker=null;if(current){state={...state,status:'CANCELED',message:'Prueba cancelada. Caché conservado.'};await current.terminate();}return {...state};}
- function results(){return store.get('results',[]).map(r=>({id:r.id,symbol:r.config.symbol,start:r.config.start,end:r.config.end,mode:r.config.mode,createdAt:r.createdAt}));}
+ function results(){return store.get('results',[]).map(r=>({id:r.id,symbol:r.config.symbol,start:r.config.start,end:r.config.end,mode:r.config.mode,kind:r.kind,createdAt:r.createdAt}));}
  function result(id){if(typeof id!=='string')throw Error('Resultado inválido.');const found=store.get('results',[]).find(r=>r.id===id);if(!found)throw Error('Resultado no disponible: se conservan las últimas ocho pruebas.');return found;}
  function saveProfile(input){
   const config=validateConfig(input.config),name=String(input.name||'').trim();if(!name||name.length>80)throw Error('Nombre de perfil inválido (1 a 80 caracteres).');
   const previous=store.get('profiles',[]);if(!input.id&&previous.length>=100)throw Error('Máximo 100 perfiles de investigación.');
   const profile={id:input.id&&previous.some(p=>p.id===input.id)?input.id:randomUUID(),name,config,updatedAt:Date.now()};store.set('profiles',[profile,...previous.filter(p=>p.id!==profile.id)]);return profile;
  }
- return {catalog,start,cancel,state:()=>({...state}),results,result,profiles:()=>store.get('profiles',[]),saveProfile,deleteProfile:id=>{if(typeof id!=='string')throw Error('Perfil inválido.');store.set('profiles',store.get('profiles',[]).filter(p=>p.id!==id));return true;}};
+ return {catalog,start,optimize:input=>{const config=validateConfig(input?.config);return start(config,validateSearch(config,input?.search));},cancel,state:()=>({...state}),results,result,profiles:()=>store.get('profiles',[]),saveProfile,deleteProfile:id=>{if(typeof id!=='string')throw Error('Perfil inválido.');store.set('profiles',store.get('profiles',[]).filter(p=>p.id!==id));return true;}};
 }
 function registerBacktesting(ipcMain,allowedURL,app){
  let service;const api=()=>service||(service=createBacktestService({directory:path.join(require('electron').app.getPath('userData'),'backtesting'),store:new(require('electron-store'))({name:'backtesting-research'})}));
- for(const method of ['catalog','start','cancel','state','results','result','profiles','saveProfile','deleteProfile'])ipcMain.handle('futura-backtest:'+method,async(event,input)=>{
+ for(const method of ['catalog','start','optimize','cancel','state','results','result','profiles','saveProfile','deleteProfile'])ipcMain.handle('futura-backtest:'+method,async(event,input)=>{
   if(!require('./trusted-interface').trustedFrame(event,allowedURL))throw Error('Origen no autorizado.');
   return api()[method](input);
  });

@@ -28,3 +28,21 @@ test('FAST and inactive grid/trailing disable only unused fields and retain draf
  expect(host.querySelector('input[name="slowHours"]').value).toBe('7');
  expect(host.querySelector('input[name="fastHours"]').disabled).toBe(false);
 });
+test('volume displays millions while preserving absolute USDT in requests and saved drafts',async()=>{
+ localStorage.setItem('fs-backtest-draft-v1',JSON.stringify({minVolume:1000000000}));await render();
+ const input=host.querySelector('input[name="minVolume"]');expect(input.value).toBe('1000');
+ await act(async()=>{Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'100');input.dispatchEvent(new Event('input',{bubbles:true}));});
+ await act(async()=>button('Hacer backtesting').click());
+ expect(window.futuraBacktest.start.mock.calls[0][0].minVolume).toBe(100000000);
+ expect(JSON.parse(localStorage.getItem('fs-backtest-draft-v1')).minVolume).toBe(100000000);
+});
+test('robust search starts an isolated job with ranges and supports cancellation',async()=>{
+ window.futuraBacktest.optimize=jest.fn().mockResolvedValue({status:'RUNNING',message:'Ajuste 1/64'});
+ await render();await act(async()=>button('Buscar configuraciones robustas').click());
+ expect(host.textContent).toContain('prueba final reservada');
+ await act(async()=>button('Iniciar búsqueda robusta').click());
+ expect(window.futuraBacktest.optimize).toHaveBeenCalledTimes(1);
+ const payload=window.futuraBacktest.optimize.mock.calls[0][0];expect(payload.search.maxCandidates).toBe(64);expect(payload.search.ranges.orders.min).toBe(5);expect(payload.config.minVolume).toBe(100000000);
+ expect(button('Iniciar búsqueda robusta').disabled).toBe(true);
+ await act(async()=>button('Cancelar búsqueda').click());expect(window.futuraBacktest.cancel).toHaveBeenCalledTimes(1);
+});

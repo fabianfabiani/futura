@@ -7,3 +7,12 @@ test('failed workers release lock and expose failure',()=>{const {service:s,work
 test('same pair can have distinct research profiles and deleting one preserves results',()=>{const {service:s}=setup();const a=s.saveProfile({name:'Rapido',config:base}),b=s.saveProfile({name:'Lento',config:{...base,mode:'SLOW'}});assert.notEqual(a.id,b.id);assert.equal(s.profiles().length,2);s.saveProfile({id:a.id,name:'Rapido editado',config:base});assert.equal(s.profiles().length,2);s.deleteProfile(a.id);assert.deepEqual(s.profiles().map(p=>p.id),[b.id]);});
 test('result retention is bounded to last eight completed runs',()=>{const {service:s,workers:w}=setup();let first;for(let i=0;i<10;i++){const job=s.start(base);if(!i)first=job.id;w.at(-1).emit('message',{type:'result',result:{config:base,createdAt:i}});}assert.equal(s.results().length,8);assert.throws(()=>s.result(first),/disponible/);});
 test('catalog excludes inactive/non USDT contracts and caches public calls',async()=>{let calls=0;const symbol=(s,extra={})=>({symbol:s,status:'TRADING',contractType:'PERPETUAL',quoteAsset:'USDT',marginAsset:'USDT',...extra});const {service:s}=setup(async url=>{calls++;return {ok:true,json:async()=>url.endsWith('exchangeInfo')?{symbols:[symbol('BTCUSDT'),symbol('BADUSDT',{status:'SETTLING'}),symbol('ZZUSDT')]}:[{symbol:'ZZUSDT',quoteVolume:'123'}]};});const [a,b]=await Promise.all([s.catalog(),s.catalog()]);assert.equal(calls,2);assert.deepEqual(a.symbols.map(s=>s.symbol),['BTCUSDT','ZZUSDT']);assert.equal(a,b);await s.catalog();assert.equal(calls,2);});
+test('optimizer validates ranges before launching, shares lock and persists search result',async()=>{
+ const {service:s,workers:w}=setup(),config={...base,start:'2024-01-01',end:'2024-12-31'},search={maxCandidates:4,minTrades:20,maxDrawdown:20,ranges:{orders:{min:2,max:4,step:1}}};
+ assert.throws(()=>s.optimize({config,search:{...search,maxCandidates:999}}));assert.equal(w.length,0);
+ s.optimize({config,search});assert.equal(w[0].options.workerData.search.maxCandidates,4);assert.throws(()=>s.start(base),/curso/);
+ w[0].emit('message',{type:'progress',message:'Ajuste 1/4'});assert.equal(s.state().message,'Ajuste 1/4');
+ w[0].emit('message',{type:'result',result:{config,kind:'ROBUST_SEARCH',search:{passed:false}}});
+ assert.equal(s.results()[0].kind,'ROBUST_SEARCH');assert.match(s.state().message,/ningún/);
+ s.optimize({config,search});await s.cancel();assert.equal(w[1].terminated,true);
+});

@@ -137,3 +137,11 @@ Dashboard con resultado neto, tasa histórica de aciertos, drawdown con PnL flot
 
 ## 1.2.2 · Destello del cierre una sola vez (27/10/2026)
 El cierre se marca como visto cuando Historial lo muestra por primera vez. La marca persiste en localStorage (últimos 5.000 identificadores de ciclos) y evita reiniciar el destello al salir y volver a la pestaña o reiniciar la app. Un cierre nuevo, aún no mostrado, destella durante cinco segundos al abrir Historial. No se consumen avisos desde otras pestañas.
+
+## 1.3.0 · Búsqueda automática y tres años de históricos (27/10/2026)
+- Búsqueda robusta explora límites Desde/Hasta/Paso de filtros, ventanas, grid y salidas sin alterar capital, presupuesto ni apalancamiento. Máximo configurable de 2 a 256 combinaciones; grilla completa cuando cabe o muestra sin reemplazo con semilla fija y extremos. Informa cobertura, descartes y parámetros de cada candidato.
+- División cronológica 50% ajuste, 25% validación, 25% prueba final. Mínimo 120 días para buscar. Selección entre hasta cinco finalistas del ajuste, usando validación; la prueba final no interviene en la selección. Comparar regímenes los considera variantes independientes. Cada tramo comienza sin posiciones y con capital propio.
+- Sensibilidad a vecinos de un paso y costos duplicados. Criterios configurables de cantidad mínima de trades y caída máxima, neto positivo en ambos recorridos y cero agotamientos del margen virtual. Al menos 60% de vecinos debe aprobar. Puede no hallar un candidato; nunca lo convierte automáticamente en una alerta ni orden real. No constituye una probabilidad futura ni walk-forward continuo.
+- Resultados muestran los tres tramos, estrés, vecinos, candidatos y gráficos/operaciones solo de la prueba final. Botón para cargar el candidato en investigación y guardar su perfil. La muestra final deja de ser independiente si se reutiliza para nuevos ajustes.
+- Prueba fija y búsqueda admiten hasta 1096 días completos UTC. Volumen en millones USDT: 100 = 100.000.000; compatibilidad con perfiles y borradores anteriores conservando unidades internas absolutas.
+- Históricos originales CSV en ZIP de Binance con SHA-256; caché mensual reutilizable. Resultados/perfiles JSON. Cálculo en worker cancelable de 768 MiB, sin credenciales, y modo de métricas sin retener gráficos por cada candidato.

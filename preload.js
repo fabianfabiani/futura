@@ -44,4 +44,4 @@ contextBridge.exposeInMainWorld('futuraNews',Object.freeze({read:()=>ipcRenderer
 
 contextBridge.exposeInMainWorld('futuraSupport',Object.freeze({diagnose:()=>ipcRenderer.invoke('futura-support:diagnose')}));
 
-contextBridge.exposeInMainWorld('futuraBacktest',Object.freeze(Object.fromEntries(['catalog','start','cancel','state','results','result','profiles','saveProfile','deleteProfile'].map(method=>[method,input=>ipcRenderer.invoke('futura-backtest:'+method,input)]))));
+contextBridge.exposeInMainWorld('futuraBacktest',Object.freeze(Object.fromEntries(['catalog','start','optimize','cancel','state','results','result','profiles','saveProfile','deleteProfile'].map(method=>[method,input=>ipcRenderer.invoke('futura-backtest:'+method,input)]))));
