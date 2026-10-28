@@ -7,11 +7,12 @@ let host,root;
 beforeEach(()=>{global.IS_REACT_ACT_ENVIRONMENT=true;localStorage.clear();host=document.createElement('div');document.body.appendChild(host);root=createRoot(host);window.futuraBacktest={catalog:jest.fn().mockResolvedValue({symbols:[{symbol:'BTCUSDT'}],note:'Candidatos'}),profiles:jest.fn().mockResolvedValue([]),results:jest.fn().mockResolvedValue([]),state:jest.fn().mockResolvedValue({status:'IDLE'}),start:jest.fn().mockResolvedValue({status:'RUNNING',message:'Descargando'}),cancel:jest.fn().mockResolvedValue({status:'CANCELED',message:'Cancelado'})};});
 afterEach(()=>{act(()=>root.unmount());host.remove();delete window.futuraBacktest;});
 const render=async()=>act(async()=>root.render(<MemoryRouter><Backtesting/></MemoryRouter>));
+const manual=async()=>act(async()=>button('2. Prueba manual').click());
 const button=text=>[...host.querySelectorAll('button')].find(b=>b.textContent===text);
-test('starts a research job once and allows cancel without trading IPC',async()=>{await render();await act(async()=>{button('Hacer backtesting').click();button('Hacer backtesting').click();});expect(window.futuraBacktest.start).toHaveBeenCalledTimes(1);expect(window.futuraBacktest.start.mock.calls[0][0].budget).toBe(50);expect(button('Hacer backtesting').disabled).toBe(true);await act(async()=>button('Cancelar prueba').click());expect(window.futuraBacktest.cancel).toHaveBeenCalledTimes(1);expect(host.textContent).toContain('Cancelado');});
-test('restores running job after navigation and exposes backend failure',async()=>{window.futuraBacktest.state.mockResolvedValue({status:'RUNNING',message:'Caché verificado'});await render();expect(button('Hacer backtesting').disabled).toBe(true);expect(button('Cancelar prueba').disabled).toBe(false);expect(host.textContent).toContain('Caché verificado');});
-test('download start failure stays visible and does not claim a completed test',async()=>{window.futuraBacktest.start.mockRejectedValue(Error('Archivo no disponible'));await render();await act(async()=>button('Hacer backtesting').click());expect(host.textContent).toContain('Archivo no disponible');expect(button('Hacer backtesting').disabled).toBe(false);});
-test('saved research remains accessible when public catalog is unavailable',async()=>{window.futuraBacktest.catalog.mockRejectedValue(Error('Catálogo no disponible'));window.futuraBacktest.results.mockResolvedValue([{id:'saved',symbol:'ETHUSDT',start:'2025-01-01',end:'2025-01-02',mode:'FAST',createdAt:1}]);await render();expect(host.textContent).toContain('Catálogo no disponible');expect(window.futuraBacktest.results).toHaveBeenCalledTimes(1);expect(button('Hacer backtesting').disabled).toBe(false);});
+test('starts a research job once and allows cancel without trading IPC',async()=>{await render();await manual();await act(async()=>{button('Hacer backtesting').click();button('Hacer backtesting').click();});expect(window.futuraBacktest.start).toHaveBeenCalledTimes(1);expect(window.futuraBacktest.start.mock.calls[0][0].budget).toBe(50);expect(button('Hacer backtesting').disabled).toBe(true);await act(async()=>button('Cancelar prueba').click());expect(window.futuraBacktest.cancel).toHaveBeenCalledTimes(1);expect(host.textContent).toContain('Cancelado');});
+test('restores running job after navigation and exposes backend failure',async()=>{window.futuraBacktest.state.mockResolvedValue({status:'RUNNING',message:'Caché verificado'});await render();await manual();expect(button('Hacer backtesting').disabled).toBe(true);expect(button('Cancelar prueba').disabled).toBe(false);expect(host.textContent).toContain('Caché verificado');});
+test('download start failure stays visible and does not claim a completed test',async()=>{window.futuraBacktest.start.mockRejectedValue(Error('Archivo no disponible'));await render();await manual();await act(async()=>button('Hacer backtesting').click());expect(host.textContent).toContain('Archivo no disponible');expect(button('Hacer backtesting').disabled).toBe(false);});
+test('saved research remains accessible when public catalog is unavailable',async()=>{window.futuraBacktest.catalog.mockRejectedValue(Error('Catálogo no disponible'));window.futuraBacktest.results.mockResolvedValue([{id:'saved',symbol:'ETHUSDT',start:'2025-01-01',end:'2025-01-02',mode:'FAST',createdAt:1}]);await render();expect(host.textContent).toContain('Catálogo no disponible');expect(window.futuraBacktest.results).toHaveBeenCalledTimes(1);await manual();expect(button('Hacer backtesting').disabled).toBe(false);});
 test('FAST and inactive grid/trailing disable only unused fields and retain draft values',async()=>{
  localStorage.setItem('fs-backtest-draft-v1',JSON.stringify({mode:'FAST',orders:1,trailing:0,slowHours:7,step:2.4,factor:1.8,callback:.15}));
  await render();
@@ -32,7 +33,7 @@ test('volume displays millions while preserving absolute USDT in requests and sa
  localStorage.setItem('fs-backtest-draft-v1',JSON.stringify({minVolume:1000000000}));await render();
  const input=host.querySelector('input[name="minVolume"]');expect(input.value).toBe('1000');
  await act(async()=>{Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'100');input.dispatchEvent(new Event('input',{bubbles:true}));});
- await act(async()=>button('Hacer backtesting').click());
+ await manual();await act(async()=>button('Hacer backtesting').click());
  expect(window.futuraBacktest.start.mock.calls[0][0].minVolume).toBe(100000000);
  expect(JSON.parse(localStorage.getItem('fs-backtest-draft-v1')).minVolume).toBe(100000000);
 });
@@ -42,7 +43,27 @@ test('robust search starts an isolated job with ranges and supports cancellation
  expect(host.textContent).toContain('prueba final reservada');
  await act(async()=>button('Iniciar búsqueda robusta').click());
  expect(window.futuraBacktest.optimize).toHaveBeenCalledTimes(1);
- const payload=window.futuraBacktest.optimize.mock.calls[0][0];expect(payload.search.maxCandidates).toBe(64);expect(payload.search.ranges.orders.min).toBe(5);expect(payload.config.minVolume).toBe(100000000);
+ const payload=window.futuraBacktest.optimize.mock.calls[0][0];expect(payload.search.autoLimit).toBe(true);expect(payload.search.ranges.orders.min).toBe(5);expect(payload.config.minVolume).toBe(100000000);
  expect(button('Iniciar búsqueda robusta').disabled).toBe(true);
  await act(async()=>button('Cancelar búsqueda').click());expect(window.futuraBacktest.cancel).toHaveBeenCalledTimes(1);
+});
+test('navigation restores both the active main tab and the search group after remount',async()=>{
+ await render();await act(async()=>button('3. Búsqueda automática').click());await act(async()=>button('Salidas').click());
+ await manual();await act(async()=>button('3. Búsqueda automática').click());expect(button('Salidas').getAttribute('aria-selected')).toBe('true');
+ act(()=>root.unmount());root=createRoot(host);await render();
+ expect(button('3. Búsqueda automática').getAttribute('aria-selected')).toBe('true');expect(button('Salidas').getAttribute('aria-selected')).toBe('true');
+ expect(host.querySelector('[aria-label="TP % (0 apaga): step"]')).toBeNull();
+});
+test('BTC example fills shared data and automatic ranges without submitting or modifying trading',async()=>{
+ window.futuraBacktest.optimize=jest.fn();await render();await act(async()=>button('Cargar ejemplo BTC para investigar').click());
+ expect(host.querySelector('input[name="minVolume"]').value).toBe('1000');
+ const c=JSON.parse(localStorage.getItem('fs-backtest-draft-v1'));expect(c.budget).toBe(100);expect(c.leverage).toBe(2);expect(c.surge).toBe(1);
+ await act(async()=>button('3. Búsqueda automática').click());expect(host.textContent).toContain('81');expect(host.querySelector('[aria-label="Órdenes incluyendo G1: step"]')).toBeNull();await act(async()=>button('Entrada').click());expect(host.textContent).toContain('Valor fijo compartido: 1000');
+ expect(window.futuraBacktest.start).not.toHaveBeenCalled();expect(window.futuraBacktest.optimize).not.toHaveBeenCalled();
+ expect(host.querySelector('[aria-label="Órdenes incluyendo G1: step"]')).toBeNull();
+});
+test('automatic search displays inclusive combination count rather than the old fixed budget',async()=>{
+ localStorage.setItem('fs-backtest-search-v1',JSON.stringify({autoLimit:true,maxCandidates:64,minTrades:20,maxDrawdown:20,ranges:{orders:{enabled:true,min:2,max:5,step:1},factor:{enabled:true,min:1,max:3,step:1}}}));
+ await render();await act(async()=>button('3. Búsqueda automática').click());
+ expect(host.textContent).toContain('12 · Se examinarán hasta 12');
 });

@@ -3,7 +3,7 @@ const RANGES={orders:[1,12,true],step:[.1,20],factor:[1,3],tp:[0,100],sl:[.1,90]
 const date=t=>new Date(t).toISOString().slice(0,10);
 function validateSearch(base,input){
  const config=validateConfig(base),s=input||{},ranges={};
- const count=Number(s.maxCandidates),minTrades=Number(s.minTrades),maxDrawdown=Number(s.maxDrawdown);
+ const count=s.autoLimit===true?2:Number(s.maxCandidates),minTrades=Number(s.minTrades),maxDrawdown=Number(s.maxDrawdown);
  if(!Number.isInteger(count)||count<2||count>256||!Number.isInteger(minTrades)||minTrades<10||minTrades>500||!Number.isFinite(maxDrawdown)||maxDrawdown<=0||maxDrawdown>50)throw Error('Búsqueda: elegí 2–256 combinaciones, 10–500 operaciones mínimas y caída máxima mayor a 0 y hasta 50%.');
  if((config.endTime-config.startTime)/DAY<120)throw Error('La búsqueda necesita al menos 120 días para separar ajuste, validación y prueba final.');
  for(const [key,r] of Object.entries(s.ranges||{})){
@@ -22,7 +22,7 @@ function validateSearch(base,input){
  if(!Object.values(ranges).some(r=>r.values.length>1))throw Error('Activá al menos un rango con dos valores distintos.');
  const combinations=Object.values(ranges).reduce((n,r)=>n*r.values.length,1);
  if(!Number.isSafeInteger(combinations)||combinations>1e12)throw Error('Demasiadas combinaciones posibles: reducí los rangos.');
- return {ranges,maxCandidates:count,minTrades,maxDrawdown,combinations,seed:20261027};
+ return {ranges,maxCandidates:s.autoLimit===true?Math.max(2,Math.min(256,combinations)):count,autoLimit:s.autoLimit===true,minTrades,maxDrawdown,combinations,seed:20261027};
 }
 function splitPeriods(c){
  const days=(c.endTime-c.startTime)/DAY,a=c.startTime+Math.floor(days*.5)*DAY,b=c.startTime+Math.floor(days*.75)*DAY;

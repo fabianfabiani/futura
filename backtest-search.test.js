@@ -47,3 +47,9 @@ test('metrics-only simulation is financially identical to detailed simulation',(
  assert.ok(a.metrics.trades>0);assert.deepEqual(a.metrics,b.metrics);assert.equal(b.trades.length,0);assert.equal(b.equity.length,0);
  assert.deepEqual(runBacktest(rows,[],c).runs[0].metrics,a.metrics);
 });
+test('automatic limit follows inclusive ranges and remains bounded for large grids',()=>{
+ const c=validateConfig(base),s=validateSearch(c,{...search,autoLimit:true,maxCandidates:undefined,ranges:{orders:{min:2,max:5,step:1},factor:{min:1,max:3,step:1}}});
+ assert.equal(s.combinations,12);assert.equal(s.maxCandidates,12);assert.equal(candidates(c,s).sampled,12);
+ const large=validateSearch(c,{...search,autoLimit:true,ranges:{orders:{min:2,max:4,step:1},factor:{min:1,max:2,step:.01}}});
+ assert.equal(large.combinations,303);assert.equal(large.maxCandidates,256);
+});

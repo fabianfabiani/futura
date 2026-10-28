@@ -1,0 +1,30 @@
+export const definitions={
+ minVolume:'Importe negociado en las últimas 24 horas, en millones de USDT. 1000 = 1.000 millones.',
+ minPrice:'Precio mínimo del contrato. Con 0 no se aplica este filtro.',
+ moveMin:'Límite inferior de la variación absoluta entre el cierre actual y el de hace 30 minutos. No es el recorrido máximo-mínimo.',
+ moveMax:'Límite superior del mismo filtro de 30 minutos. Con 0,3–1,5% solo se admiten variaciones cuya magnitud esté dentro de ese intervalo.',
+ surge:'Subida mínima del precio en la ventana de régimen: por ejemplo, 1% respecto del cierre de hace 2 horas para Rápido. Es un filtro distinto del de 30 minutos.',
+ fastHours:'Ventana usada para clasificar Rápido. En Lento también se usa para excluir señales rápidas. No es la duración de la operación.',
+ slowHours:'Ventana usada para Lento: alcanza la subida mínima aquí, pero no en la ventana rápida.',
+ cooldown:'Minutos de espera después de cerrar antes de permitir una nueva entrada; una señal persistente no dispara entradas repetidas.',
+ capital:'Capital inicial ficticio de cada escenario. No utiliza el saldo real de Binance.',
+ budget:'Presupuesto total del ciclo, repartido entre G1 y las reentradas, con reserva estimada para comisiones.',
+ leverage:'Apalancamiento simulado. No se optimiza ni modifica Binance.',
+ orders:'Cantidad total de órdenes, incluyendo la entrada G1. Tres órdenes son G1 y dos reentradas.',
+ step:'Separación porcentual entre niveles del grid desde la primera entrada. Es diferente del Paso que usa la búsqueda para enumerar valores.',
+ factor:'Multiplicador del importe de cada nivel respecto del anterior. El presupuesto total sigue siendo el mismo.',
+ tp:'Take profit fijo en porcentaje del precio promedio. 0 lo desactiva.',
+ sl:'Stop loss de cada operación, calculado respecto del precio promedio. No es el límite de caída del capital acumulado.',
+ trailing:'Avance favorable necesario para activar el trailing; no garantiza cerrar con ese porcentaje. 0 lo desactiva.',
+ callback:'Retroceso desde el mejor precio después de activar el trailing. Una reentrada reinicia su activación.',
+ maxHours:'Tiempo máximo de una operación. Al alcanzarlo se simula el cierre; no acorta el período del backtest.',
+ fee:'Comisión porcentual por ejecución; se cobra al entrar y salir. Ajustala a tus condiciones reales.',
+ slippage:'Deslizamiento adverso supuesto para entradas y salidas a mercado.',
+ maintenance:'Mantenimiento del modelo de margen virtual. No reproduce los niveles de liquidación CROSS de Binance.'
+};
+export function rememberedTab(key,allowed,fallback){try{const value=JSON.parse(localStorage.getItem(key));return allowed.includes(value)?value:fallback;}catch{return fallback;}}
+export function btcResearchExample(now=new Date()){
+ const end=new Date(Date.UTC(now.getUTCFullYear(),now.getUTCMonth(),0));
+ const start=new Date(Date.UTC(end.getUTCFullYear()-3,end.getUTCMonth()+1,1));
+ return {symbol:'BTCUSDT',start:start.toISOString().slice(0,10),end:end.toISOString().slice(0,10),mode:'COMPARE',capital:1000,budget:100,leverage:2,orders:3,step:.5,factor:1.2,tp:0,sl:2,trailing:.65,callback:.15,maxHours:12,fee:.05,slippage:.03,maintenance:.5,minVolume:1e9,minPrice:0,moveMin:.3,moveMax:1.5,fastHours:2,slowHours:5,surge:1,cooldown:60};
+}
