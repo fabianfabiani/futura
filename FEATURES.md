@@ -153,3 +153,7 @@ Cantidad de combinaciones calculada automáticamente desde límites inclusivos/p
 
 ## 1.3.2 · Evitar datos repetidos (28/10/2026)
 La búsqueda automática muestra solo parámetros seleccionados con rangos. Los demás se agregan desde un selector por grupo; ya no repite etiquetas y valores fijos compartidos. Quitar una selección retira su fila. También se eliminan las copias de par, fechas, régimen y parámetros actuales en las vistas manual/automática. Datos y estrategia es la vista de referencia; Resultados conserva los datos históricos de cada prueba para identificarla.
+
+## 1.3.3 · Posiciones externas y estrategias independientes
+Aportes manuales admiten órdenes externas de salida reduce-only o close-position verificadas en el mismo par, lado y modo One-way. No se cancelan ni amplían TP parciales externos. Órdenes de entrada o respuestas incompletas siguen bloqueando. Revalidar la misma API conserva la revisión de credenciales; cambios reales siguen aislando registros. Verificación de ausencia incluye órdenes condicionales y explica diferencias de revisión o antigüedad.
+Backtesting separa Datos comunes (mercado, período, régimen, capital y costos), estrategia manual fija y estrategia automática propia con valores fijos o rangos por grupo. Borradores anteriores se migran sin cambiar resultados/perfiles. Perfiles y candidatos cargan la manual; Ejemplo BTC inicializa ambas.

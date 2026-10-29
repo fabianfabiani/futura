@@ -15,22 +15,23 @@ test('download start failure stays visible and does not claim a completed test',
 test('saved research remains accessible when public catalog is unavailable',async()=>{window.futuraBacktest.catalog.mockRejectedValue(Error('Catálogo no disponible'));window.futuraBacktest.results.mockResolvedValue([{id:'saved',symbol:'ETHUSDT',start:'2025-01-01',end:'2025-01-02',mode:'FAST',createdAt:1}]);await render();expect(host.textContent).toContain('Catálogo no disponible');expect(window.futuraBacktest.results).toHaveBeenCalledTimes(1);await manual();expect(button('Hacer backtesting').disabled).toBe(false);});
 test('FAST and inactive grid/trailing disable only unused fields and retain draft values',async()=>{
  localStorage.setItem('fs-backtest-draft-v1',JSON.stringify({mode:'FAST',orders:1,trailing:0,slowHours:7,step:2.4,factor:1.8,callback:.15}));
- await render();
+ await render();await manual();
  for(const key of ['slowHours','step','factor','callback'])expect(host.querySelector(`input[name="${key}"]`).disabled).toBe(true);
- for(const key of ['fastHours','sl','tp','maxHours','fee'])expect(host.querySelector(`input[name="${key}"]`).disabled).toBe(false);
+ for(const key of ['fastHours','sl','tp','maxHours'])expect(host.querySelector(`input[name="${key}"]`).disabled).toBe(false);
  expect(host.querySelector('input[name="slowHours"]').value).toBe('7');
  expect(JSON.parse(localStorage.getItem('fs-backtest-draft-v1')).callback).toBe(.15);
  // Switching regime re-enables the stored slow window, without clearing it.
+ await act(async()=>button('1. Datos comunes').click());
  const select=host.querySelector('[role="combobox"][aria-haspopup="listbox"]');
  await act(async()=>select.dispatchEvent(new MouseEvent('mousedown',{bubbles:true})));
  const option=[...document.querySelectorAll('[role="option"]')].find(e=>e.textContent==='Lento');
- await act(async()=>option.click());
+ await act(async()=>option.click());await manual();
  expect(host.querySelector('input[name="slowHours"]').disabled).toBe(false);
  expect(host.querySelector('input[name="slowHours"]').value).toBe('7');
  expect(host.querySelector('input[name="fastHours"]').disabled).toBe(false);
 });
 test('volume displays millions while preserving absolute USDT in requests and saved drafts',async()=>{
- localStorage.setItem('fs-backtest-draft-v1',JSON.stringify({minVolume:1000000000}));await render();
+ localStorage.setItem('fs-backtest-draft-v1',JSON.stringify({minVolume:1000000000}));await render();await manual();
  const input=host.querySelector('input[name="minVolume"]');expect(input.value).toBe('1000');
  await act(async()=>{Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'100');input.dispatchEvent(new Event('input',{bubbles:true}));});
  await manual();await act(async()=>button('Hacer backtesting').click());
@@ -56,7 +57,7 @@ test('navigation restores both the active main tab and the search group after re
 });
 test('BTC example fills shared data and automatic ranges without submitting or modifying trading',async()=>{
  window.futuraBacktest.optimize=jest.fn();await render();await act(async()=>button('Cargar ejemplo BTC para investigar').click());
- expect(host.querySelector('input[name="minVolume"]').value).toBe('1000');
+ expect(host.querySelector('input[name="minVolume"]')).toBeNull();
  const c=JSON.parse(localStorage.getItem('fs-backtest-draft-v1'));expect(c.budget).toBe(100);expect(c.leverage).toBe(2);expect(c.surge).toBe(1);
  await act(async()=>button('3. Búsqueda automática').click());expect(host.textContent).toContain('81');expect(host.querySelector('[aria-label="Órdenes incluyendo G1: step"]')).toBeNull();await act(async()=>button('Entrada').click());expect(host.textContent).not.toContain('Valor fijo compartido');expect(host.textContent).toContain('No hay rangos seleccionados');
  expect(window.futuraBacktest.start).not.toHaveBeenCalled();expect(window.futuraBacktest.optimize).not.toHaveBeenCalled();
@@ -66,4 +67,17 @@ test('automatic search displays inclusive combination count rather than the old 
  localStorage.setItem('fs-backtest-search-v1',JSON.stringify({autoLimit:true,maxCandidates:64,minTrades:20,maxDrawdown:20,ranges:{orders:{enabled:true,min:2,max:5,step:1},factor:{enabled:true,min:1,max:3,step:1}}}));
  await render();await act(async()=>button('3. Búsqueda automática').click());
  expect(host.textContent).toContain('12 · Se examinarán hasta 12');
+});
+
+
+test('manual and automatic strategies are independent while capital remains shared across navigation',async()=>{
+ window.futuraBacktest.optimize=jest.fn().mockResolvedValue({status:'IDLE'});await render();
+ expect(host.querySelector('input[name="orders"]')).toBeNull();expect(host.querySelector('input[name="moveMin"]')).toBeNull();
+ const change=async(input,value)=>act(async()=>{Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,value);input.dispatchEvent(new Event('input',{bubbles:true}));});
+ await change(host.querySelector('input[name="budget"]'),'75');await manual();await change(host.querySelector('input[name="moveMin"]'),'2');
+ await act(async()=>button('3. Búsqueda automática').click());await act(async()=>button('Entrada').click());
+ const fixed=host.querySelector('[aria-label="Variación 30m mínima %: fijo"]');expect(fixed.value).toBe('4');await change(fixed,'0.5');
+ await act(async()=>button('Iniciar búsqueda robusta').click());const payload=window.futuraBacktest.optimize.mock.calls[0][0];expect(payload.config.moveMin).toBe(.5);expect(Number(payload.config.budget)).toBe(75);
+ await manual();expect(host.querySelector('input[name="moveMin"]').value).toBe('2');
+ act(()=>root.unmount());root=createRoot(host);await render();await act(async()=>button('3. Búsqueda automática').click());expect(host.querySelector('[aria-label="Variación 30m mínima %: fijo"]').value).toBe('0.5');
 });

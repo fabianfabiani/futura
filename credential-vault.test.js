@@ -55,3 +55,11 @@ test('credential gate excludes background operations and releases after failure'
  await assert.rejects(gate.replace(async()=>{throw Error('failed');}),/failed/);
  assert.equal(await gate.run(async()=>42),42);
 });
+
+
+test('verifying the same key preserves revision and outstanding reconciliation state',async()=>{
+ const {data,vault}=fixture();await vault.verifyAndSave(pair,async()=>({positions:[],orders:[]}));
+ const pending={id:'pending',credentialRevision:data.get('credentialRevision')};data.set('pending',pending);
+ await vault.verifyAndSave(pair,async()=>({positions:[{}],orders:[{}]}));
+ assert.equal(data.get('credentialRevision'),pending.credentialRevision);assert.deepEqual(data.get('pending'),pending);
+});

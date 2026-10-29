@@ -77,3 +77,20 @@ test('unprotected LONG and SHORT positions accept budgeted market and limit addi
  assert.ok(!f.history()[0].protectionError);
  }
 });
+
+
+test('external reduce-only exits allow additions without canceling or adopting them',async()=>{
+ for(const short of [false,true])for(const algo of [false,true]){
+  const f=await fixture(short,true),original=f.client.signed;
+  const exit={symbol:'BTCUSDT',positionSide:'BOTH',side:short?'BUY':'SELL',type:algo?'TAKE_PROFIT_MARKET':'LIMIT',reduceOnly:true,origQty:'1',price:'100'};
+  f.client.signed=async(path,p,m)=>path.endsWith(algo?'/openAlgoOrders':'/openOrders')?[exit]:original(path,p,m);
+  await f.orders.submit(f.input);assert.equal(f.posts.length,1);assert.equal(f.pending(),null);assert.equal(f.protection.active('BTCUSDT'),undefined);
+ }
+});
+test('external entry, wrong side, symbol and hedge orders still block additions',async()=>{
+ for(const patch of [{reduceOnly:false},{side:'BUY'},{symbol:'ETHUSDT'},{positionSide:'LONG'}]){
+  const f=await fixture(false,true),original=f.client.signed;
+  f.client.signed=async(path,p,m)=>path.endsWith('/openOrders')?[{symbol:'BTCUSDT',positionSide:'BOTH',side:'SELL',type:'LIMIT',reduceOnly:true,...patch}]:original(path,p,m);
+  await assert.rejects(f.orders.submit(f.input),/pendientes/);assert.equal(f.posts.length,0);assert.equal(f.pending(),null);
+ }
+});

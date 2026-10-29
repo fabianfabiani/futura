@@ -26,7 +26,7 @@ export function combinationCount(config,search){
  for(const r of Object.values(ranges)){const a=Number(r.min),b=Number(r.max),step=Number(r.step);if([r.min,r.max,r.step].some(v=>v==='')||![a,b,step].every(Number.isFinite)||b<a||step<=0)return null;count*=Math.floor((b-a)/step+1e-8)+1;if(!Number.isSafeInteger(count))return null;}
  return count;
 }
-export default function BacktestSearch({config,search,onChange,onStart,onCancel,running,busy,available,message}){
+export default function BacktestSearch({config,onConfigChange,search,onChange,onStart,onCancel,running,busy,available,message}){
  const [group,setGroup]=useState(()=>rememberedTab('fs-backtest-search-group-v1',['Entrada','Ventanas','Grid','Salidas'],'Grid'));
  useEffect(()=>{try{localStorage.setItem('fs-backtest-search-group-v1',JSON.stringify(group));}catch{}},[group]);
  const count=combinationCount(config,search),automatic=search.autoLimit!==false;
@@ -35,7 +35,7 @@ export default function BacktestSearch({config,search,onChange,onStart,onCancel,
  const patch=(key,value)=>onChange({...search,[key]:value});
  const range=(key,values)=>onChange({...search,ranges:{...search.ranges,[key]:{...search.ranges[key],...values}}});
  return <Paper sx={{minHeight:0,overflowY:'auto',display:'grid',gap:1}}>
-  <Typography variant="caption">Usa Datos y estrategia (mínimo 120 días). Capital, presupuesto y apalancamiento no se optimizan. Agregá los parámetros a explorar; los demás se toman de Datos y estrategia.</Typography>
+  <Typography variant="caption">Usa Datos comunes (mínimo 120 días). Capital, presupuesto y apalancamiento no se optimizan. Los valores fijos y rangos de esta pestaña son independientes de la prueba manual.</Typography>
   <Stack direction="row" spacing={1} flexWrap="wrap">
    <Typography variant="body2" sx={{alignSelf:'center'}}>Combinaciones posibles (antes de descartar incompatibles): <strong>{count===null?'Revisá los rangos':count.toLocaleString('es-AR')}</strong> · Se examinarán hasta {count===null?'—':Math.min(count,automatic?256:Number(search.maxCandidates)||0).toLocaleString('es-AR')}. {config.mode==='COMPARE'?'Hasta dos variantes por combinación al comparar regímenes.':''}</Typography>
    <Button disabled={running||busy} onClick={()=>onChange(defaultSearch(config))}>Rangos desde valores actuales</Button>
@@ -47,8 +47,11 @@ export default function BacktestSearch({config,search,onChange,onStart,onCancel,
  <TextField sx={{width:290}} size="small" type="number" label="Caída máxima aceptable del capital %" value={search.maxDrawdown} inputProps={{min:.1,max:50}} onChange={e=>patch('maxDrawdown',e.target.value)} disabled={running||busy}/>
  </Stack><Typography variant="body2">Estos criterios califican el resultado después de simular: no crean operaciones ni detienen el período. Mínimo de cierres evita aprobar una muestra demasiado pequeña. Caída del capital mide el descenso desde un máximo acumulado, incluyendo pérdidas flotantes; no reemplaza al SL de cada operación. Cantidad automática explora todas las combinaciones hasta 256; por encima usa una muestra reproducible.</Typography></details>
   <Tabs value={group} onChange={(_,v)=>setGroup(v)} sx={{minHeight:28,'& .MuiTab-root':{minHeight:28,py:.5}}}>{['Entrada','Ventanas','Grid','Salidas'].map(v=><Tab key={v} value={v} label={v}/>)}</Tabs>
-  {additions.length>0&&<TextField select size="small" label="Agregar parámetro a explorar" value="" sx={{maxWidth:360}} disabled={running||busy} onChange={e=>{const key=e.target.value;range(key,{...(search.ranges[key]||defaultSearch(config).ranges[key]),enabled:true});}}><MenuItem value="" disabled>Elegir parámetro</MenuItem>{additions.map(([key,label])=><MenuItem key={key} value={key}>{label}</MenuItem>)}</TextField>}
-  {!hasRanges&&<Typography variant="body2">No hay rangos seleccionados en este grupo. Los valores fijos se definen en Datos y estrategia.</Typography>}
+  {additions.length>0&&<TextField select size="small" label="Agregar parámetro a explorar" value="" sx={{maxWidth:360}} disabled={running||busy} onChange={e=>{const key=e.target.value,scale=searchFields.find(f=>f[0]===key)[3]||1,value=Number(config[key])/scale;range(key,{...(search.ranges[key]||defaultSearch(config).ranges[key]),min:value,max:value,enabled:true});}}><MenuItem value="" disabled>Elegir parámetro</MenuItem>{additions.map(([key,label])=><MenuItem key={key} value={key}>{label}</MenuItem>)}</TextField>}
+  {!hasRanges&&<Typography variant="body2">No hay rangos seleccionados en este grupo. Se usarán los valores fijos de abajo.</Typography>}
+  {additions.length>0&&<Box sx={{display:'grid',gridTemplateColumns:'repeat(auto-fill,minmax(185px,1fr))',gap:1,pt:1}}>
+   {additions.map(([key,label,,scale=1])=><TextField key={key} size="small" type="number" label={label} title={definitions[key]} value={config[key]===''?'':Number(config[key])/scale} inputProps={{step:'any','aria-label':`${label}: fijo`}} disabled={running||busy} onChange={e=>onConfigChange(key,e.target.value===''?'':Number(e.target.value)*scale)}/>)}
+  </Box>}
   {hasRanges&&<Box sx={{display:'grid',gridTemplateColumns:'minmax(220px,1fr) repeat(3,minmax(85px,140px))',gap:.7,alignItems:'center'}}>
    <Typography variant="caption">Parámetro a explorar</Typography>{['Desde','Hasta','Paso'].map(v=><Typography key={v} variant="caption">{v}</Typography>)}
    {searchFields.filter(([key,,section])=>section===group&&search.ranges[key]?.enabled&&!rangeInactive(key,config,search)).map(([key,label])=>{const r=search.ranges[key]||{enabled:false,min:config[key],max:config[key],step:1},inactive=rangeInactive(key,config,search);return <React.Fragment key={key}>

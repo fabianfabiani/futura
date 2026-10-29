@@ -41,7 +41,7 @@ function createCredentialVault({ safeStorage, store, environment }) {
       if (replacing && (checked.positions.length || checked.orders.length)) throw Error('Para reemplazar la clave, la cuenta consultada debe estar sin posiciones ni órdenes pendientes. No se modificó ninguna orden.');
       if (replacing) assertIdle();
       const changes = { encryptedCredentials: safeStorage.encryptString(JSON.stringify({ ...pair, environment })).toString('base64'),
-        keyFingerprint: fingerprint, credentialRevision: store.get('credentialRevision', 0) + 1 };
+        keyFingerprint: fingerprint, credentialRevision: previous===fingerprint ? store.get('credentialRevision', 0) : store.get('credentialRevision', 0) + 1 };
       if (replacing) {
         const records = Object.fromEntries(['history','protections','trailing','dcaPlans','gridExecutions','automaticHistory'].map(k => [k,store.get(k,[])]));
         changes.credentialArchives = [...store.get('credentialArchives', []), { fingerprint: previous, archivedAt: Date.now(), ...records }];

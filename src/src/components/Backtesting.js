@@ -2,7 +2,7 @@ import React,{useEffect,useRef,useState} from 'react';
 import {Link} from 'react-router-dom';
 import {Alert,Autocomplete,Box,Button,Chip,Divider,FormControl,InputLabel,LinearProgress,MenuItem,Paper,Select,Stack,Tabs,Tab,Table,TableBody,TableCell,TableHead,TableRow,TextField,Typography} from '@mui/material';
 import BacktestCharts from './BacktestCharts';
-import BacktestSearch,{defaultSearch,searchPayload} from './BacktestSearch';
+import BacktestSearch,{defaultSearch,searchPayload,searchFields} from './BacktestSearch';
 import BacktestSearchResults from './BacktestSearchResults';
 import {definitions,rememberedTab,btcResearchExample} from './backtestGuidance';
 const money=n=>Number(n||0).toLocaleString('es-AR',{maximumFractionDigits:2});
@@ -19,6 +19,9 @@ export default function Backtesting(){
  const [config,setConfig]=useState(draft),[catalog,setCatalog]=useState(null),[visibleCount,setVisibleCount]=useState(20),[profiles,setProfiles]=useState([]),[profileId,setProfileId]=useState(''),[name,setName]=useState(''),[history,setHistory]=useState([]),[result,setResult]=useState(null),[runIndex,setRunIndex]=useState(0),[selectedTrade,setSelectedTrade]=useState(null),[job,setJob]=useState({status:'IDLE'}),[error,setError]=useState(''),[notice,setNotice]=useState(''),[busy,setBusy]=useState(false),[page,setPage]=useState(0);
  const [search,setSearch]=useState(()=>{try{return JSON.parse(localStorage.getItem('fs-backtest-search-v1'))||defaultSearch(config);}catch{return defaultSearch(config);}});
  useEffect(()=>{try{localStorage.setItem('fs-backtest-search-v1',JSON.stringify(search));}catch{}},[search]);
+ const [automaticConfig,setAutomaticConfig]=useState(()=>{try{return {...config,...JSON.parse(localStorage.getItem('fs-backtest-automatic-v1')||'{}')};}catch{return {...config};}});
+ useEffect(()=>{try{localStorage.setItem('fs-backtest-automatic-v1',JSON.stringify(automaticConfig));}catch{}},[automaticConfig]);
+ const autoConfig={...config,...Object.fromEntries(searchFields.map(([key])=>[key,automaticConfig[key]]))};
  const mounted=useRef(true),actionLock=useRef(false),loadedResult=useRef(null);
  useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;};},[]);
  useEffect(()=>{try{localStorage.setItem(storageKey,JSON.stringify(config));}catch{}},[config]);
@@ -38,15 +41,15 @@ export default function Backtesting(){
  const group=(title,fields)=><Box><Typography variant="subtitle1" sx={{mb:.5,fontWeight:700,fontSize:13}}>{title}</Typography><Box sx={{display:'grid',gridTemplateColumns:'repeat(auto-fill,minmax(175px,1fr))',gap:.75}}>{fields}</Box></Box>;
  const run=result?.runs[runIndex],trade=run?.trades.find(t=>t.id===selectedTrade),running=job.status==='RUNNING';
  const candidates=(catalog?.symbols||[]).slice(0,visibleCount);if(config.symbol&&catalog?.symbols.some(s=>s.symbol===config.symbol)&&!candidates.some(s=>s.symbol===config.symbol))candidates.push(catalog.symbols.find(s=>s.symbol===config.symbol));
- const loadProfile=id=>{setProfileId(id);const p=profiles.find(p=>p.id===id);if(p){setConfig(p.config);setName(p.name);setNotice('Perfil de investigación cargado. No modifica alertas ni operaciones reales.');}};
+ const loadProfile=id=>{setProfileId(id);const p=profiles.find(p=>p.id===id);if(p){setConfig(p.config);setName(p.name);setNotice('Perfil cargado en Prueba manual. La estrategia automática permanece independiente.');}};
  return <Box sx={{maxWidth:1600,mx:'auto',height:'calc(100dvh - 85px)',display:'flex',flexDirection:'column',gap:.75,minHeight:0,'& .MuiInputBase-root':{fontSize:13},'& .MuiInputBase-input':{py:.65},'& .MuiInputLabel-root':{fontSize:14},'& .MuiButton-root':{fontSize:11},'& .MuiAlert-root':{py:0},'& .MuiPaper-root':{p:1}}}>
  <Stack direction="row" alignItems="center" spacing={1}><Typography variant="h6">Backtesting</Typography><Chip size="small" color="warning" label="Investigación · simulación"/><Button component={Link} to="/help#backtesting" sx={{ml:'auto'}}>Guía en Ayuda</Button></Stack>
- <Tabs value={view} onChange={(_,value)=>setView(value)} variant="scrollable" sx={{minHeight:30,'& .MuiTab-root':{minHeight:30,py:.5,textTransform:'none'}}}><Tab value={0} label="1. Datos y estrategia"/><Tab value={4} label="2. Prueba manual"/><Tab value={3} label="3. Búsqueda automática"/><Tab value={1} label={result?'Resultados · disponible':'Resultados'}/><Tab value={2} label="Perfiles"/></Tabs>
+ <Tabs value={view} onChange={(_,value)=>setView(value)} variant="scrollable" sx={{minHeight:30,'& .MuiTab-root':{minHeight:30,py:.5,textTransform:'none'}}}><Tab value={0} label="1. Datos comunes"/><Tab value={4} label="2. Prueba manual"/><Tab value={3} label="3. Búsqueda automática"/><Tab value={1} label={result?'Resultados · disponible':'Resultados'}/><Tab value={2} label="Perfiles"/></Tabs>
  {!api&&<Alert severity="warning">Abrí el portable actualizado para descargar y procesar históricos.</Alert>}
  {error&&<Alert severity="error" onClose={()=>setError('')}>{error}</Alert>}{notice&&<Alert severity="success">{notice}</Alert>}
  {view===0&&<Paper sx={{p:1,display:'grid',gap:1,overflowY:'auto',minHeight:0}}>
- <Typography variant="body2">Datos compartidos por las dos pruebas. La manual usa esta estrategia fija; la automática reemplaza únicamente los parámetros que marques para explorar.</Typography>
- <Button sx={{justifySelf:'start'}} disabled={running||busy} onClick={()=>{const c=btcResearchExample(),settings=defaultSearch(c);settings.ranges.trailing={enabled:true,min:.65,max:.95,step:.15};setConfig(c);setSearch({...settings,autoLimit:true,minTrades:30,maxDrawdown:15});setProfileId('');setNotice('Ejemplo BTC cargado para investigación; no es una estrategia validada como rentable. Reemplazó el borrador y los rangos, no tus perfiles ni operaciones reales.');}}>Cargar ejemplo BTC para investigar</Button>
+ <Typography variant="body2">Datos comunes a ambas pruebas. Cada prueba tiene su estrategia independiente en su propia pestaña.</Typography>
+ <Button sx={{justifySelf:'start'}} disabled={running||busy} onClick={()=>{const c=btcResearchExample(),settings=defaultSearch(c);settings.ranges.trailing={enabled:true,min:.65,max:.95,step:.15};setConfig(c);setAutomaticConfig(c);setSearch({...settings,autoLimit:true,minTrades:30,maxDrawdown:15});setProfileId('');setNotice('Ejemplo BTC cargado para investigación; no es una estrategia validada como rentable. Reemplazó el borrador y los rangos, no tus perfiles ni operaciones reales.');}}>Cargar ejemplo BTC para investigar</Button>
  <Stack direction={{xs:'column',md:'row'}} spacing={1}>
  <Autocomplete sx={{width:180,flexShrink:0}} options={candidates.map(s=>s.symbol)} value={config.symbol||null} onChange={(_,value)=>{if(value){set('symbol',value);setProfileId('');}}} renderInput={params=><TextField {...params} label="Par a probar" size="small"/>}/>
  <Button variant="outlined" disabled={!catalog||visibleCount>=catalog.symbols.length} onClick={()=>setVisibleCount(n=>Math.min(n+10,catalog.symbols.length))}>Agregar siguientes 10</Button>
@@ -54,14 +57,7 @@ export default function Backtesting(){
  <FormControl size="small" sx={{minWidth:195}}><InputLabel>Régimen</InputLabel><Select label="Régimen" value={config.mode} onChange={e=>set('mode',e.target.value)}>{['COMPARE','FAST','SLOW'].map(v=><MenuItem key={v} value={v}>{regimeName(v)}</MenuItem>)}<MenuItem disabled value="RANGE">Lateral · reglas por definir</MenuItem></Select></FormControl>
  </Stack>
  <Typography variant="caption" color="text.secondary">{catalog?.note||'Cargando candidatos…'} Usá meses con archivos publicados; el último mes puede no estar disponible todavía. Máximo 1096 días (tres años).</Typography>
- {group('Condiciones de entrada · cierre de vela',[
- field('minVolume','Volumen 24 h en millones USDT: 100 = 100.000.000 USDT'),field('minPrice','Precio mínimo (USDT)'),field('moveMin','Variación 30 min mín. (%)'),field('moveMax','Variación 30 min máx. (%)'),field('surge','Subida de régimen mín. (%)'),field('fastHours','Ventana rápida (horas)',.5),field('slowHours','Ventana lenta (horas)',.5),field('cooldown','Pausa entre entradas (min)',1)])}
- <Typography variant="caption" color="text.secondary">Rápido → SHORT. Lento → LONG/SHORT según variación. Lento usa ambas ventanas para excluir Rápido. Campos inactivos conservan sus valores.</Typography>
- <Divider/>
- {group('Capital y grid · presupuesto fijo total',[
- field('capital','Capital inicial (USDT)'),field('budget','Presupuesto por ciclo (USDT)'),field('leverage','Apalancamiento',1),field('orders','Órdenes totales (con G1)',1),field('step','Separación (%)'),field('factor','Factor de importe')])}
- {group('Salidas',[
- field('tp','Take profit (%) · 0 desactiva'),field('sl','Stop loss (%)'),field('trailing','Activación trailing (%) · 0 no'),field('callback','Retroceso trailing (%)'),field('maxHours','Duración máxima (horas)')])}
+ {group('Capital · presupuesto fijo total',[field('capital','Capital inicial (USDT)'),field('budget','Presupuesto por ciclo (USDT)'),field('leverage','Apalancamiento',1)])}
  {group('Supuestos de ejecución',[
  field('fee','Comisión por ejecución (%)'),field('slippage','Deslizamiento mercado (%)'),field('maintenance','Mantenimiento virtual (%)')])}
  <Typography variant="caption">Pasá el cursor sobre cada campo para ver su definición. Rápido busca SHORT tras una subida; Lento no significa lateralización. Ninguna de estas reglas garantiza que el precio vaya a revertir.</Typography>
@@ -69,14 +65,22 @@ export default function Backtesting(){
  </Paper>}
  {view===4&&<Paper sx={{display:'grid',gap:1,overflowY:'auto'}}>
  <Typography variant="h6">Prueba manual · una configuración fija</Typography>
- <Typography>Usa exactamente los valores de Datos y estrategia durante todo el período. No busca otras combinaciones. Comparar regímenes calcula ambos por separado.</Typography>
- <Button sx={{justifySelf:'start'}} onClick={()=>setView(0)}>Editar datos y estrategia</Button>
+ <Typography>Usa estos parámetros fijos y los datos comunes. Cambiarlos no modifica la búsqueda automática. Comparar regímenes calcula ambos por separado.</Typography>
+ <Button sx={{justifySelf:'start'}} onClick={()=>setView(0)}>Editar datos comunes</Button>
+ {group('Condiciones de entrada · cierre de vela',[
+ field('minVolume','Volumen 24 h en millones USDT: 100 = 100.000.000 USDT'),field('minPrice','Precio mínimo (USDT)'),field('moveMin','Variación 30 min mín. (%)'),field('moveMax','Variación 30 min máx. (%)'),field('surge','Subida de régimen mín. (%)'),field('fastHours','Ventana rápida (horas)',.5),field('slowHours','Ventana lenta (horas)',.5),field('cooldown','Pausa entre entradas (min)',1)])}
+ <Typography variant="caption" color="text.secondary">Rápido → SHORT. Lento → LONG/SHORT según variación. Lento usa ambas ventanas para excluir Rápido. Campos inactivos conservan sus valores.</Typography>
+ <Divider/>
+ {group('Grid · estrategia manual',[
+ field('orders','Órdenes totales (con G1)',1),field('step','Separación (%)'),field('factor','Factor de importe')])}
+ {group('Salidas',[
+ field('tp','Take profit (%) · 0 desactiva'),field('sl','Stop loss (%)'),field('trailing','Activación trailing (%) · 0 no'),field('callback','Retroceso trailing (%)'),field('maxHours','Duración máxima (horas)')])}
  <Alert severity="info">Simulación con velas de un minuto y dos recorridos OHLC/OLHC; no reproduce exactamente liquidación CROSS, colas ni ejecuciones parciales.</Alert>
  <Stack direction="row" spacing={1}><Button variant="contained" disabled={!api||running||busy} onClick={()=>action(async()=>setJob(await api.start(config)))}>Hacer backtesting</Button><Button disabled={!api||!running||busy} color="error" onClick={()=>action(async()=>setJob(await api.cancel()))}>Cancelar prueba</Button></Stack>
  <Typography color={job.status==='ERROR'?'error.main':'text.secondary'}>{job.message||''}</Typography>{running&&<LinearProgress/>}
  </Paper>}
- {view===3&&<BacktestSearch config={config} search={search} onChange={setSearch} available={!!api?.optimize} running={running} busy={busy} message={job.message} onStart={()=>action(async()=>setJob(await api.optimize(searchPayload(config,search))))} onCancel={()=>action(async()=>setJob(await api.cancel()))}/>}
- {view===2&&<Paper sx={{p:1,overflowY:'auto'}}><Typography variant="h6">Perfiles de investigación</Typography><Typography variant="body2" color="text.secondary" sx={{mb:1}}>Podés guardar varios perfiles por par. Guardar, cargar o quitar no cambia el automático real. La búsqueda automática está en Búsqueda robusta. «Alertas generadas» queda pendiente; cargar un candidato no habilita operaciones reales.</Typography>
+ {view===3&&<BacktestSearch config={autoConfig} onConfigChange={(key,value)=>setAutomaticConfig(c=>({...c,[key]:value}))} search={search} onChange={setSearch} available={!!api?.optimize} running={running} busy={busy} message={job.message} onStart={()=>action(async()=>setJob(await api.optimize(searchPayload(autoConfig,search))))} onCancel={()=>action(async()=>setJob(await api.cancel()))}/>}
+ {view===2&&<Paper sx={{p:1,overflowY:'auto'}}><Typography variant="h6">Perfiles de la prueba manual</Typography><Typography variant="body2" color="text.secondary" sx={{mb:1}}>Podés guardar varios perfiles por par. Guardar, cargar o quitar no cambia el automático real. La búsqueda automática está en Búsqueda robusta. «Alertas generadas» queda pendiente; cargar un candidato no habilita operaciones reales.</Typography>
  <Stack direction={{xs:'column',md:'row'}} spacing={1}>
  <TextField label="Nombre del perfil" size="small" value={name} onChange={e=>setName(e.target.value)} sx={{minWidth:220}}/>
  <Button disabled={!api||busy||!name.trim()} onClick={()=>action(async()=>{const p=await api.saveProfile({name,config,id:profileId});setProfileId(p.id);setProfiles(await api.profiles());setNotice('Perfil de investigación guardado.');})}>Guardar perfil</Button>
@@ -84,7 +88,7 @@ export default function Backtesting(){
  <Button disabled={!profileId||busy} onClick={()=>action(async()=>{await api.deleteProfile(profileId);setProfileId('');setProfiles(await api.profiles());})}>Quitar perfil</Button>
  </Stack></Paper>}
  {view===1&&<Box sx={{minHeight:0,overflowY:'auto',display:'grid',gap:1}}><Paper sx={{p:1}}><Typography variant="h6">Resultados guardados</Typography><FormControl size="small" fullWidth sx={{mt:1}}><InputLabel>Últimas ocho pruebas</InputLabel><Select label="Últimas ocho pruebas" value={history.some(h=>h.id===result?.id)?result.id:''} onChange={e=>action(async()=>{setResult(await api.result(e.target.value));setRunIndex(0);setPage(0);setSelectedTrade(null);})}><MenuItem value="">Elegir resultado</MenuItem>{history.map(r=><MenuItem key={r.id} value={r.id}>{r.kind==='ROBUST_SEARCH'?'Búsqueda · ':''}{r.symbol} · {r.start} a {r.end} · {regimeName(r.mode)} · {new Date(r.createdAt).toLocaleString('es-AR')}</MenuItem>)}</Select></FormControl></Paper>
- {result?.search&&<BacktestSearchResults search={result.search} onLoad={c=>{setConfig(c);setProfileId('');setView(0);setNotice('Candidato cargado para investigación. No modifica alertas ni operaciones reales.');}}/>}
+ {result?.search&&<BacktestSearchResults search={result.search} onLoad={c=>{setConfig(c);setProfileId('');setView(4);setNotice('Candidato cargado en Prueba manual. No modifica la búsqueda automática ni operaciones reales.');}}/>}
  {result&&run&&<Paper sx={{p:2,display:'grid',gap:1.5}}>
  <Typography variant="h6">{result.config.symbol} · {result.config.start} a {result.config.end}</Typography>
  <Alert severity="info">Cada régimen y recorrido empieza con el mismo capital, por separado. Sus resultados no se suman como una cartera. {result.sources?.length||0} archivos históricos verificados.</Alert>

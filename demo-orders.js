@@ -191,20 +191,21 @@ function createDemoOrders({ client, journal, protection, trailing, dca, gridStor
       // Require an expired send window, two separated observations and complete
       // exchange history plus an empty position/order set. Never resend the entry.
       const now=Date.now(),revision=credentialRevision?.()??0;
-      if(error.code!==-2013 || entry.action!=='OPEN' || !Number.isSafeInteger(entry.createdAt) ||
-          now-entry.createdAt<60000 || now-entry.createdAt>6*86400000 ||
-          entry.credentialRevision!==undefined&&entry.credentialRevision!==revision)throw error;
+      if(error.code!==-2013)throw error;
+      if(entry.credentialRevision!==undefined&&entry.credentialRevision!==revision)throw Error('El envío pendiente de '+entry.symbol+' pertenece a otra revisión de claves. No se puede confirmar su ausencia con estas credenciales. Conservá el registro para diagnosticarlo; no vuelvas a enviar la orden.');
+      if(entry.action!=='OPEN' || !Number.isSafeInteger(entry.createdAt) ||
+          now-entry.createdAt<60000 || now-entry.createdAt>6*86400000)throw Error('Binance no encuentra el envío pendiente de '+entry.symbol+', pero su tipo o antigüedad requiere revisión del registro antes de liberarlo. No se repitió la orden.');
       if(!entry.notFoundAt || entry.notFoundRevision!==revision){
         journal.set({...entry,notFoundAt:now,notFoundRevision:revision});
         throw Error('Binance no encuentra el envío; se verificará nuevamente antes de liberar el bloqueo.');
       }
       if(now-entry.notFoundAt<5000)throw error;
-      const [history,open,account]=await Promise.all([
+      const [history,open,conditional,account]=await Promise.all([
         client.signed('/fapi/v1/allOrders',{symbol:entry.symbol,startTime:entry.createdAt-60000,endTime:now,limit:1000}),
-        client.signed('/fapi/v1/openOrders',{symbol:entry.symbol}),client.snapshot()
+        client.signed('/fapi/v1/openOrders',{symbol:entry.symbol}),client.signed('/fapi/v1/openAlgoOrders',{symbol:entry.symbol}),client.snapshot()
       ]);
       if(!Array.isArray(history)||history.length>=1000||history.some(o=>o.symbol!==entry.symbol||typeof o.clientOrderId!=='string')||
-          history.some(o=>o.clientOrderId===entry.id)||!Array.isArray(open)||open.length||
+          history.some(o=>o.clientOrderId===entry.id)||!Array.isArray(open)||open.length||!Array.isArray(conditional)||conditional.length||
           !Array.isArray(account.positions)||account.positions.some(p=>p.symbol===entry.symbol)||
           revision!==(credentialRevision?.()??0)||journal.get()?.id!==entry.id)throw Error('No se pudo confirmar la ausencia del envío; se conserva el bloqueo para evitar duplicados.');
       return await remember({...entry,resolution:'Binance confirmó ausencia: consultas separadas, historial completo y sin posición ni órdenes pendientes.'},{status:'REJECTED',executedQty:'0'},true);
@@ -249,9 +250,19 @@ function createDemoOrders({ client, journal, protection, trailing, dca, gridStor
         client.signed('/fapi/v1/openAlgoOrders',{symbol}),client.snapshot(),client.exchangeInfo()
       ]);
       if (mode.dualSidePosition !== false) throw Error('Esta etapa requiere modo One-way; no se cambia automáticamente.');
-      if (!Array.isArray(normal) || !Array.isArray(algo) || normal.length ||
-          algo.some(order => !['CLOSE','REDUCE','ADD'].includes(action) || !(protection?.owns(order)||([true,'true'].includes(order.closePosition)&&order.positionSide==='BOTH'&&['TAKE_PROFIT_MARKET','STOP_MARKET'].includes(order.orderType||order.type)&&order.side===(Number(rawAccount.positions.find(p=>p.symbol===symbol)?.quantity)>0?'SELL':'BUY'))))) {
-        throw Error('El par tiene órdenes pendientes o no pudo verificarse. Resolvelas en la cuenta Binance conectada antes de continuar.');
+      const observedPosition = rawAccount.positions?.find(p=>p.symbol===symbol);
+      const closingSide = Number(observedPosition?.quantity)>0?'SELL':'BUY';
+      // External exits may coexist with an addition. They never increase exposure;
+      // leave their price and quantity unchanged (a partial TP stays partial).
+      const externalExit = order => observedPosition && Number(observedPosition.quantity)!==0 &&
+        order.symbol===symbol && order.positionSide==='BOTH' && order.side===closingSide &&
+        (([true,'true'].includes(order.reduceOnly) && ['LIMIT','STOP','TAKE_PROFIT','STOP_MARKET','TAKE_PROFIT_MARKET','TRAILING_STOP_MARKET'].includes(order.orderType||order.type)) ||
+         ([true,'true'].includes(order.closePosition) && ['TAKE_PROFIT_MARKET','STOP_MARKET'].includes(order.orderType||order.type)));
+      const managingPosition = ['CLOSE','REDUCE','ADD'].includes(action);
+      if (!Array.isArray(normal) || !Array.isArray(algo) ||
+          normal.some(order=>!managingPosition||!externalExit(order)) ||
+          algo.some(order=>!managingPosition||!(protection?.owns(order)||externalExit(order)))) {
+        throw Error('El par tiene órdenes de entrada pendientes o no pudo verificarse. Revisá sus órdenes antes de continuar.');
       }
       const account = grid ? grid.reserveAccount(rawAccount) : rawAccount;
       const position = account.positions.find(p => p.symbol === symbol);
