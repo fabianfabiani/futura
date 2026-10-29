@@ -201,3 +201,13 @@ test('external price adoption still refuses changed order identity or quantity',
  await f.grid.syncNative();assert.notEqual(f.grid.list()[0].levels[0].price,'123');assert.match(f.grid.list()[0].message,/no coincide/);
  }
 });
+
+
+test('progressive native ladder sends exactly previewed prices and persists across restart',async()=>{
+ for(const short of [false,true]){
+  const f=fixture(short),review=await f.grid.preview({symbol:'BTCUSDT',budget:{unit:'USDT',amount:'20'},count:3,stepPercent:'unused',initialStepPercent:'2',distanceMultiplier:'1.1',factor:'1'});
+  assert.deepEqual(review.levels.map(l=>l.price),short?['102','104.2','106.7']:['98','95.8','93.3']);
+  await f.grid.activate(review.token);assert.deepEqual(f.state.posts.map(p=>p.price),review.levels.map(l=>l.price));
+  f.restart();await f.grid.tick();assert.equal(f.state.posts.length,3);assert.deepEqual(f.grid.list()[0].levels.map(l=>l.price),review.levels.map(l=>l.price));
+ }
+});

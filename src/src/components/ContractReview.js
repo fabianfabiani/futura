@@ -10,7 +10,7 @@ export default function ContractReview({ symbol, settings, price, budget }) {
   const [expanded, setExpanded] = useState(false);
   const reviews = ['LONG', 'SHORT'].map(side => ({ side, ...reviewContractGrid(rules.contract, buildGridPlan({
     side, entryPrice: price, entryNotional: budget, leverage: settings.leverage,
-    gridOrders: settings.gridEnabled ? settings.gridOrders : 1, factor: settings.gridFactor, stepPercent: settings.gridStepPercent
+    gridOrders: settings.gridEnabled ? settings.gridOrders : 1, factor: settings.gridFactor, stepPercent: settings.gridStepPercent, initialStepPercent:settings.gridInitialStepPercent, distanceMultiplier:settings.gridDistanceMultiplier
   }), side, settings.entryType) }));
   return <Box sx={{ mt: 1, p: 1, border: '1px solid', borderColor: 'divider', borderRadius: 1 }}>
     <Typography variant="subtitle2">Revisión de mínimos Binance</Typography>

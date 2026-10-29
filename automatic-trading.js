@@ -1,3 +1,4 @@
+const {gridDistancePercents}=require('./dca-plan');
 const {randomUUID}=require('node:crypto');
 const {validateProtection}=require('./demo-protection');
 function validateAutomaticConfig(input={},requireProfiles=true){
@@ -18,9 +19,10 @@ function validateAutomaticConfig(input={},requireProfiles=true){
  if(new Set(c.profiles.map(p=>p.id)).size!==c.profiles.length)throw Error('Perfiles duplicados.');
  } else c.profiles=[];
  if(c.grid){
-  const {count,stepPercent,factor}=c.grid;
-  if(!Number.isInteger(count)||count<1||count>20||!/^\d+(\.\d{1,18})?$/.test(String(stepPercent))||!/^\d+(\.\d{1,18})?$/.test(String(factor))||Number(stepPercent)<=0||Number(factor)<1||Number(factor)>10)throw Error('Grid automático inválido (hasta 20 reentradas, factor 1 a 10).');
-  if(c.protection.slEnabled!==false&&Number(stepPercent)*count>=Number(c.protection.slPercent))throw Error('Las reentradas deben quedar antes del SL; reducí órdenes/separación o revisá SL.');
+  const {count,factor}=c.grid;
+  if(!Number.isInteger(count)||count<1||count>20||!/^\d+(\.\d{1,18})?$/.test(String(factor))||Number(factor)<1||Number(factor)>10)throw Error('Grid automático inválido (hasta 20 reentradas, factor 1 a 10).');
+  const distances=gridDistancePercents(c.grid);
+  if(c.protection.slEnabled!==false&&Number(distances.at(-1))>=Number(c.protection.slPercent))throw Error('Las reentradas deben quedar antes del SL; reducí órdenes/separación o revisá SL.');
  }
  return c;
 }

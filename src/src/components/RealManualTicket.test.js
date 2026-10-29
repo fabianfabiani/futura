@@ -94,3 +94,16 @@ test('slow send warns after fifteen seconds without retrying and clears warning 
  await act(async()=>finish({status:'FILLED'}));expect(host.textContent).not.toContain('todavía no confirmó');
  }finally{jest.useRealTimers();}
 });
+
+
+test('progressive distance disables fixed spacing, persists and sends separate amount factor',async()=>{
+ localStorage.setItem('fs-real-ticket-v1:withGrid','true');localStorage.setItem('fs-real-ticket-v1:gridMultiplier','"1.1"');localStorage.setItem('fs-real-ticket-v1:gridInitial','"2"');
+ const engine={selectedSymbol:'BTCUSDT',positions:[],capabilities:{create:true},queries:{},actions:{executeManual:jest.fn().mockResolvedValue({})}};
+ await act(async()=>root.render(<RealManualTicket engine={engine}/>));
+ const input=label=>{const l=[...host.querySelectorAll('label')].find(l=>l.textContent===label);return host.querySelector(`[id="${l.htmlFor}"]`);};
+ expect(input('Separación fija %').disabled).toBe(true);expect(input('Separación inicial %').value).toBe('2');expect(input('Factor de importe').value).toBe('1.8');
+ await act(async()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='LONG').click());
+ expect(engine.actions.executeManual.mock.calls[0][0].grid).toEqual({count:3,stepPercent:'0.5',factor:'1.8',initialStepPercent:'2',distanceMultiplier:'1.1'});
+ act(()=>Simulate.change(input('Multiplicador de distancia'),{target:{value:''}}));expect(input('Separación fija %').disabled).toBe(false);
+ await act(async()=>root.render(null));await act(async()=>root.render(<RealManualTicket engine={engine}/>));expect(input('Multiplicador de distancia').value).toBe('');expect(input('Separación fija %').value).toBe('0.5');
+});

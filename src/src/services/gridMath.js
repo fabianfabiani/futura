@@ -15,6 +15,8 @@ export const DEFAULT_TRADING_SETTINGS = {
   gridOrders: 6,
   gridFactor: 1.8,
   gridStepPercent: 2,
+  gridDistanceMultiplier: '',
+  gridInitialStepPercent: 1.8,
   tpEnabled: true,
   tpPercent: 0.65,
   trailingEnabled: true,
@@ -90,14 +92,18 @@ export function buildGridPlan({
   leverage,
   gridOrders,
   factor,
-  stepPercent
+  stepPercent, initialStepPercent, distanceMultiplier
 }) {
   const price = positiveNumber(entryPrice, 0);
   const firstNotional = positiveNumber(entryNotional, 0);
   const lev = positiveNumber(leverage, 1);
   const count = clampInteger(gridOrders, 1, 30, 1);
   const mult = positiveNumber(factor, 1);
-  const step = positiveNumber(stepPercent, 0);
+  const progressive=distanceMultiplier!==undefined&&distanceMultiplier!==null&&distanceMultiplier!=='';
+  const ratio=progressive?Number(distanceMultiplier):1;
+  const step=Number(progressive?initialStepPercent:stepPercent);
+  if(count>1&&(!(step>0)||!Number.isFinite(step)||!Number.isFinite(ratio)||(progressive&&(ratio<.9||ratio>1.3))))return {orders:[],totalNotional:0,totalInitialMargin:0};
+  let distance=0,gap=step;
   if (!(price > 0) || !(firstNotional > 0)) return { orders: [], totalNotional: 0, totalInitialMargin: 0 };
 
   const orders = [];
@@ -108,7 +114,9 @@ export function buildGridPlan({
   for (let index = 0; index < count; index += 1) {
     const notional = index === count - 1 ? firstNotional - cumulativeNotional : firstNotional * weights[index] / weightTotal;
     const direction = side === 'SHORT' ? 1 : -1;
-    const levelFactor = 1 + direction * (step / 100) * index;
+    if(index>0){distance+=gap;gap*=ratio;}
+    if(distance>=100)return {orders:[],totalNotional:0,totalInitialMargin:0};
+    const levelFactor = 1 + direction * distance / 100;
     const orderPrice = index === 0 ? price : price * levelFactor;
     if (!(orderPrice > 0) || !Number.isFinite(orderPrice)) return { orders: [], totalNotional: 0, totalInitialMargin: 0 };
     cumulativeNotional += notional;
@@ -121,7 +129,7 @@ export function buildGridPlan({
       initialMargin: notionalToInitialMargin(notional, lev),
       cumulativeNotional,
       cumulativeInitialMargin: notionalToInitialMargin(cumulativeNotional, lev),
-      distancePercent: index === 0 ? 0 : direction * step * index
+      distancePercent: index === 0 ? 0 : direction * distance
     });
   }
   return {

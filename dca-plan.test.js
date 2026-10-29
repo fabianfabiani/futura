@@ -37,3 +37,17 @@ test('costs include fees, reject insufficient balance and future exposure limit'
   assert.throws(() => addDcaCosts(p, { ...risk, available: '27' }), /saldo/);
   assert.throws(() => addDcaCosts(p, { ...risk, maxNotionalValue: '300' }), /límite nominal/);
 });
+
+
+test('spreadsheet progressive gaps accumulate from G1 independently of amount factor',()=>{
+ const {gridDistancePercents}=require('./dca-plan');
+ assert.deepEqual(gridDistancePercents({count:4,stepPercent:'ignored',initialStepPercent:'1.8',distanceMultiplier:'1.1'}),['1.8','3.78','5.958','8.3538']);
+ assert.deepEqual(gridDistancePercents({count:3,initialStepPercent:'2',distanceMultiplier:'0.9'}),['2','3.8','5.42']);
+ assert.deepEqual(gridDistancePercents({count:3,initialStepPercent:'2',distanceMultiplier:'1'}),['2','4','6']);
+ for(const short of [false,true]){
+  const p=buildDcaPlan({...defaults,count:3,stepPercent:'ignored',initialStepPercent:'2',distanceMultiplier:'1.1',position:{...defaults.position,quantity:short?'-1':'1'}});
+  assert.deepEqual(p.levels.map(l=>l.price),short?['102','104.2','106.7']:['98','95.8','93.3']);
+  assert.deepEqual(p.levels.map(l=>l.distancePercent),['2','4.2','6.62']);
+ }
+ for(const patch of [{distanceMultiplier:'0'},{distanceMultiplier:'.8'},{distanceMultiplier:'1.31'},{initialStepPercent:'0'},{initialStepPercent:''},{initialStepPercent:'30',count:4}])assert.throws(()=>gridDistancePercents({count:3,initialStepPercent:'2',distanceMultiplier:'1.1',...patch}));
+});

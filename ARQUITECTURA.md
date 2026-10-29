@@ -125,3 +125,6 @@ Originales CSV comprimidos ZIP + .sha256 en userData/backtesting/archives; el re
 
 ### Borradores de backtesting 1.3.3
 React/MUI conserva fs-backtest-draft-v1 para datos comunes/manual y fs-backtest-automatic-v1 para parámetros independientes de búsqueda. Al iniciar desde una versión anterior se copian una vez los parámetros de estrategia. searchFields define las claves que sobreescriben exclusivamente la estrategia automática; los datos comunes se combinan al ejecutar. fs-backtest-search-v1 conserva rangos y criterios. No cambia el motor ni los formatos CSV/ZIP ni backtesting-research.json.
+
+### Distancia progresiva 1.3.4
+GridDistanceFields centraliza la interfaz. Campos settings gridInitialStepPercent/gridDistanceMultiplier se serializan como initialStepPercent/distanceMultiplier para REAL; ausencia o vacío conserva stepPercent. gridDistancePercents en dca-plan.js calcula sumas geométricas con BigInt (36 decimales), reutilizadas por la planificación y validación automática previa a G1. grid-execution conserva el plan revisado y su input; activación nativa usa los mismos precios. gridMath refleja el cálculo en simulación, sin cambiar el reparto nominal por factor. No hay migración destructiva ni cambios a órdenes existentes.

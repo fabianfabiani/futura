@@ -98,3 +98,11 @@ test('arming awaits serialized fresh readiness and never enables on failed verif
  const task=f.engine.arm(config());await new Promise(r=>setImmediate(r));assert.equal(f.engine.state().enabled,false);
  finish(Error('pending protection'));await assert.rejects(task,/pending/);assert.equal(f.engine.state().enabled,false);
 });
+
+
+test('automatic validates cumulative progressive coverage instead of ignored fixed spacing',()=>{
+ const c=config();c.grid={count:3,stepPercent:'invalid but inactive',initialStepPercent:'2',distanceMultiplier:'1.1',factor:'1.8'};
+ c.protection.slPercent='6.5';assert.throws(()=>validateAutomaticConfig(c),/antes del SL/);
+ c.protection.slPercent='7';assert.equal(validateAutomaticConfig(c).grid.distanceMultiplier,'1.1');
+ c.grid.distanceMultiplier='0';assert.throws(()=>validateAutomaticConfig(c),/Multiplicador/);
+});

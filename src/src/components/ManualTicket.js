@@ -1,3 +1,4 @@
+import GridDistanceFields from './GridDistanceFields';
 import React, { useEffect, useState } from 'react';
 import { Alert, Box, Button, FormControlLabel, MenuItem, Switch, Typography } from '@mui/material';
 import Field from './EditableField';
@@ -46,7 +47,7 @@ export default function ManualTicket({ symbol, price, position, engine: supplied
     {settings.entryType === 'LIMIT' && <Field size="small" type="number" allowEmpty label="Precio límite (opcional)" value={limit} inputProps={{ min: .00000001 }} onChange={e => setLimit(e.target.value)} />}
     <TicketSection title="Grid y entrada" defaultExpanded={settings.gridEnabled}>
       <TicketGrid>
-        {settings.gridEnabled && <>{numeric('gridOrders', 'Órdenes', true, 1, 30)}{numeric('gridStepPercent', 'Separación %')}{numeric('gridFactor', 'Factor')}</>}
+        {settings.gridEnabled && <>{numeric('gridOrders', 'Órdenes', true, 1, 30)}<GridDistanceFields step={settings.gridStepPercent} initial={settings.gridInitialStepPercent} multiplier={settings.gridDistanceMultiplier} onStep={v=>update('gridStepPercent',v)} onInitial={v=>update('gridInitialStepPercent',v)} onMultiplier={v=>update('gridDistanceMultiplier',v)}/>{numeric('gridFactor', 'Factor de importe')}</>}
         {numeric('firstPricePercent', 'First price %', false, -99, 1000)}{numeric('entryTimeoutSeconds', 'Vencimiento s', true, 1, 86400)}
       </TicketGrid>
     </TicketSection>

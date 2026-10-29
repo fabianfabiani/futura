@@ -102,3 +102,12 @@ test('grid reparte 100 nominales entre seis órdenes incluidas la entrada', () =
 test('no recorta un grid con precios inválidos', () => {
   expect(buildGridPlan({entryPrice: 100, entryNotional: 100, leverage: 20, gridOrders: 6, factor: 1, stepPercent: 30}).orders).toEqual([]);
 });
+
+
+test('progressive simulation preserves budget and factor while changing only distances',()=>{
+ const input={entryPrice:100,entryNotional:100,leverage:10,gridOrders:4,factor:1.8,stepPercent:'ignored',initialStepPercent:2,distanceMultiplier:1.1};
+ const p=buildGridPlan(input),fixed=buildGridPlan({...input,stepPercent:2,distanceMultiplier:''});
+ expect(p.orders.map(o=>o.price)).toEqual([100,98,95.8,93.38]);expect(p.orders.map(o=>o.notional)).toEqual(fixed.orders.map(o=>o.notional));
+ expect(p.totalNotional).toBe(100);expect(buildGridPlan({...input,distanceMultiplier:0}).orders).toEqual([]);
+ const q=buildGridPlan({...input,side:'SHORT',distanceMultiplier:.9});expect(q.orders[3].price).toBeCloseTo(105.42);
+});

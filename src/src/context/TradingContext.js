@@ -195,7 +195,7 @@ export function TradingProvider({ children }) {
     const base = settingsRef.current;
     const manual = {};
     if (origin === 'MANUAL' && options.manualSettings) {
-      for (const key of ['entryType', 'firstPricePercent', 'entryTimeoutSeconds', 'leverage', 'marginType', 'gridEnabled', 'gridOrders', 'gridFactor', 'gridStepPercent', 'tpEnabled', 'tpPercent', 'trailingEnabled', 'trailingActivationPercent', 'trailingCallbackPercent', 'slEnabled', 'slPercent']) {
+      for (const key of ['entryType', 'firstPricePercent', 'entryTimeoutSeconds', 'leverage', 'marginType', 'gridEnabled', 'gridOrders', 'gridFactor', 'gridStepPercent', 'gridInitialStepPercent', 'gridDistanceMultiplier', 'tpEnabled', 'tpPercent', 'trailingEnabled', 'trailingActivationPercent', 'trailingCallbackPercent', 'slEnabled', 'slPercent']) {
         if (options.manualSettings[key] !== undefined) manual[key] = options.manualSettings[key];
       }
     }
@@ -245,7 +245,7 @@ export function TradingProvider({ children }) {
       leverage: s.leverage,
       gridOrders: s.gridEnabled ? s.gridOrders : 0,
       factor: s.gridFactor,
-      stepPercent: s.gridStepPercent
+      stepPercent: s.gridStepPercent, initialStepPercent:s.gridInitialStepPercent, distanceMultiplier:s.gridDistanceMultiplier
     });
     if (!plan.orders.length) { setLastMessage('Grid inválido: revisá precios y distribución.'); return false; }
     const review = reviewContractGrid(contract, plan, side, entryType);
