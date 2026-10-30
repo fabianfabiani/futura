@@ -160,3 +160,10 @@ Backtesting separa Datos comunes (mercado, período, régimen, capital y costos)
 
 ## 1.3.4 · Distancias progresivas opcionales
 Grid y entrada separa Factor de importe, Separación fija %, Separación inicial % y Multiplicador de distancia (vacío: fijo; 0,9–1,3: progresivo). Saltos geométricos acumulados respecto de G1, sin alterar pesos ni presupuesto. REAL manual, nuevas reentradas, configuración automática y simulación comparten esta semántica; el backtesting conserva separación fija. El backend usa BigInt decimal, verifica cobertura acumulada antes del SL, ticks y mínimos. Formularios/plantillas conservan ambos modos; grids activos permanecen intactos.
+
+## 1.3.5 · Conciliación y formularios de investigación
+- Lista blanca agrega excepciones a precio/volumen; no restringe el universo ni salta la condición de señal. Escáner y motor REAL usan la misma regla.
+- Envíos OPEN antiguos no encontrados: dos consultas separadas, mismas credenciales y evidencia de ausencia de posición/órdenes normales/condicionales permiten archivar RECONCILED_FLAT. El resultado histórico permanece UNKNOWN; no se repite el envío. Errores de red, credenciales distintas, estado ambiguo o exposición mantienen el bloqueo.
+- Ajuste automático de apalancamiento considera una cota del valor nominal del grid SHORT completo, incluidas distancias progresivas, antes de G1. No modifica apalancamiento de posiciones existentes.
+- Backtesting nuevo: variación 30m como porcentaje mínimo (no banda), sin filtro de precio ni pausa adicional. Conserva la condición de subida acumulada del régimen hasta acordar su reemplazo. Resultados antiguos mantienen su configuración.
+- Búsqueda automática: Desde/Hasta, incrementos fijos: órdenes/horas/volumen en millones 1; porcentajes/factor 0,1; retroceso trailing 0,01. No se reutiliza un Paso antiguo oculto.

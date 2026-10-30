@@ -68,3 +68,9 @@ test('FAST ignores slow window while SLOW still excludes fast signals',()=>{
  assert.equal(signals(rows,config({mode:'FAST',slowHours:''}))[1440],null);
  assert.equal(signals(rows,config({mode:'SLOW'}))[1440].regime,'SLOW');
 });
+
+test('threshold-only signals retain large moves while historical band configurations remain unchanged',()=>{
+ const rows=flat();rows[1440]=candle(rows[1440].t,400);
+ assert.equal(signals(rows,config())[1440],null);
+ const signal=signals(rows,config({thresholdOnly:true}))[1440];assert.equal(signal.side,'SHORT');assert.equal(signal.move,300);
+});

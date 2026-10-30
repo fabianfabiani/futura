@@ -21,7 +21,7 @@ export function scanRule(rule, tick, reference, now) {
   if (!rule.enabled) return { reference: null };
   if (!(tick.price>0)||!Number.isFinite(tick.price)||!Number.isFinite(now))return {reference};
   const whitelist = rule.whitelist.split(',').map(s => s.trim()).filter(Boolean);
-  if ((whitelist.length && !whitelist.includes(tick.symbol)) || tick.price < rule.minPrice || tick.volume24h < rule.minVolume) return { reference };
+  if (!whitelist.includes(tick.symbol) && (tick.price < rule.minPrice || tick.volume24h < rule.minVolume)) return { reference };
   if(reference?.lastAt>now)return {reference};
   const seed={price:tick.price,startedAt:now};
   const reset=()=>({...seed,lastAt:now,lows:[seed],highs:[seed]});

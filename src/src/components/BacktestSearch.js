@@ -2,7 +2,7 @@ import React,{useState,useEffect} from 'react';
 import {Alert,Box,Button,Checkbox,FormControlLabel,Paper,Stack,Tab,Tabs,MenuItem,TextField,Typography} from '@mui/material';
 import {definitions,rememberedTab} from './backtestGuidance';
 export const searchFields=[
- ['minVolume','Volumen 24 h · millones USDT','Entrada',1e6],['minPrice','Precio mínimo','Entrada'],['moveMin','Variación 30m mínima %','Entrada'],['moveMax','Variación 30m máxima %','Entrada'],['surge','Subida del régimen %','Entrada'],['fastHours','Ventana rápida h','Ventanas'],['slowHours','Ventana lenta h','Ventanas'],['cooldown','Pausa entre entradas min','Ventanas'],
+ ['minVolume','Volumen 24 h · millones USDT','Entrada',1e6],['moveMin','Variación en 30 minutos %','Entrada'],['surge','Subida del régimen %','Entrada'],['fastHours','Ventana rápida h · SHORT','Ventanas'],['slowHours','Ventana lenta h · LONG/SHORT','Ventanas'],
  ['orders','Órdenes incluyendo G1','Grid'],['step','Separación %','Grid'],['factor','Factor','Grid'],
  ['tp','TP % (0 apaga)','Salidas'],['sl','Stop loss %','Salidas'],['trailing','Activación trailing % (0 apaga)','Salidas'],['callback','Retroceso trailing %','Salidas'],['maxHours','Duración máxima h','Salidas']
 ];
@@ -17,9 +17,10 @@ export function rangeInactive(key,config,search){
  const maxTrailing=search.ranges.trailing?.enabled?Number(search.ranges.trailing.max):Number(config.trailing);
  return (['step','factor'].includes(key)&&maxOrders===1)||(key==='callback'&&maxTrailing===0);
 }
+export const fixedSearchStep=key=>['orders','fastHours','slowHours','minVolume','maxHours'].includes(key)?1:key==='callback'?.01:.1;
 export function searchPayload(config,search){
- const ranges={};for(const [key,,,scale=1] of searchFields){const r=search.ranges[key];if(r?.enabled&&!rangeInactive(key,config,search))ranges[key]={min:r.min===''?'':Number(r.min)*scale,max:r.max===''?'':Number(r.max)*scale,step:Number(r.min)===Number(r.max)?scale:r.step===''?'':Number(r.step)*scale};}
- return {config,search:{autoLimit:search.autoLimit!==false,maxCandidates:search.maxCandidates,minTrades:search.minTrades,maxDrawdown:search.maxDrawdown,ranges}};
+ const ranges={};for(const [key,,,scale=1] of searchFields){const r=search.ranges[key];if(r?.enabled&&!rangeInactive(key,config,search))ranges[key]={min:r.min===''?'':Number(r.min)*scale,max:r.max===''?'':Number(r.max)*scale,step:fixedSearchStep(key)*scale};}
+ return {config:{...config,minPrice:0,cooldown:0,moveMax:200,thresholdOnly:true},search:{autoLimit:search.autoLimit!==false,maxCandidates:search.maxCandidates,minTrades:search.minTrades,maxDrawdown:search.maxDrawdown,ranges}};
 }
 export function combinationCount(config,search){
  const {ranges}=searchPayload(config,search).search;let count=1;
@@ -52,15 +53,15 @@ export default function BacktestSearch({config,onConfigChange,search,onChange,on
   {additions.length>0&&<Box sx={{display:'grid',gridTemplateColumns:'repeat(auto-fill,minmax(185px,1fr))',gap:1,pt:1}}>
    {additions.map(([key,label,,scale=1])=><TextField key={key} size="small" type="number" label={label} title={definitions[key]} value={config[key]===''?'':Number(config[key])/scale} inputProps={{step:'any','aria-label':`${label}: fijo`}} disabled={running||busy} onChange={e=>onConfigChange(key,e.target.value===''?'':Number(e.target.value)*scale)}/>)}
   </Box>}
-  {hasRanges&&<Box sx={{display:'grid',gridTemplateColumns:'minmax(220px,1fr) repeat(3,minmax(85px,140px))',gap:.7,alignItems:'center'}}>
-   <Typography variant="caption">Parámetro a explorar</Typography>{['Desde','Hasta','Paso'].map(v=><Typography key={v} variant="caption">{v}</Typography>)}
+  {hasRanges&&<Box sx={{display:'grid',gridTemplateColumns:'minmax(220px,1fr) repeat(2,minmax(85px,140px))',gap:.7,alignItems:'center'}}>
+   <Typography variant="caption">Parámetro a explorar</Typography>{['Desde','Hasta'].map(v=><Typography key={v} variant="caption">{v}</Typography>)}
    {searchFields.filter(([key,,section])=>section===group&&search.ranges[key]?.enabled&&!rangeInactive(key,config,search)).map(([key,label])=>{const r=search.ranges[key]||{enabled:false,min:config[key],max:config[key],step:1},inactive=rangeInactive(key,config,search);return <React.Fragment key={key}>
     <FormControlLabel sx={{m:0,'& .MuiTypography-root':{fontSize:14}}} title={definitions[key]} label={label} control={<Checkbox title="Quitar de la búsqueda" size="small" sx={{p:.4}} checked={r.enabled} disabled={inactive||running||busy} onChange={e=>range(key,{enabled:e.target.checked})}/>}/>
-    {<>{['min','max'].map(k=><TextField key={k} type="number" size="small" value={r[k]} inputProps={{'aria-label':`${label}: ${k}`,step:'any'}} disabled={running||busy} onChange={e=>range(key,{[k]:e.target.value})}/>)}{Number(r.min)===Number(r.max)?<Typography variant="caption">Un valor · sin paso</Typography>:key==='orders'&&Number(r.step)===1?<Typography variant="caption">De a 1 orden</Typography>:<TextField type="number" size="small" value={r.step} inputProps={{'aria-label':`${label}: step`,step:'any'}} disabled={running||busy} onChange={e=>range(key,{step:e.target.value})}/>}</>}
+    {<>{['min','max'].map(k=><TextField key={k} type="number" size="small" value={r[k]} inputProps={{'aria-label':`${label}: ${k}`,step:'any'}} disabled={running||busy} onChange={e=>range(key,{[k]:e.target.value})}/>)}</>}
    </React.Fragment>;})}
   </Box>}
-  <Typography variant="caption">Paso es el incremento entre valores que se probarán: 0,4 → 0,5 → 0,6 usa paso 0,1. Solo aparece al explorar más de un valor. Para ver definiciones, pasá el cursor sobre el nombre.</Typography>
-  <Typography variant="caption">50% ajuste → 25% validación → 25% prueba final reservada. Se examinan hasta cinco finalistas, parámetros vecinos y costos duplicados. Ambos recorridos OHLC/OLHC deben pasar. Si hay más combinaciones que el límite, se toma una muestra reproducible; no se exploran todas.</Typography>
+  <Typography variant="caption">Desde y Hasta indican los valores que se probarán, incluyendo ambos extremos. Los incrementos se aplican automáticamente.</Typography>
+  <Typography variant="caption">Primero se buscan candidatos en la primera mitad de las fechas. Se comprueban en el siguiente cuarto y se hace una prueba final en el último cuarto, sin ajustar sus parámetros con esos datos. En cada vela probamos qué ocurre si el precio toca primero el máximo o primero el mínimo: deben funcionar ambos casos. Se prueban como máximo 256 combinaciones (o el límite menor elegido); si hay más, se selecciona una muestra, no todas.</Typography>
   {count!==null&&count<2&&<Typography color="warning.main">Activá al menos un parámetro con dos valores distintos.</Typography>}
   <Alert severity="info">Puede no encontrar un candidato que pase los controles. La tasa de aciertos no determina el ganador. Volver a ajustar mirando la prueba final deja de ser validación independiente.</Alert>
   <Stack direction="row" spacing={1} alignItems="center"><Button variant="contained" disabled={!available||running||busy||count===null||count<2} onClick={onStart}>Iniciar búsqueda robusta</Button><Button disabled={!running||busy} color="error" onClick={onCancel}>Cancelar búsqueda</Button><Typography variant="caption">{message}</Typography></Stack>

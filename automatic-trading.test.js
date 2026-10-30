@@ -3,7 +3,7 @@ const {createAutomaticTrading,validateAutomaticConfig}=require('./automatic-trad
 const config=()=>({entryType:'MARKET',firstPricePercent:0,maxOpenPositions:3,leverage:10,marginType:'CROSSED',budget:{unit:'USDT',amount:'100'},protection:{tpPercent:'1',slPercent:'10'},grid:{count:2,stepPercent:'2',factor:'1'},profiles:[{id:'p',name:'Alerta 1',enabled:true,direction:'UP',threshold:3,windowMinutes:30,minPrice:0,minVolume:0,whitelist:''}]});
 function fixture(onStop=()=>{}){let clock=100000,records=[],revision=1;const calls=[];const client={environment:'REAL',snapshot:async()=>({positions:[],assets:[{asset:'USDT'}]}),signed:async path=>path.endsWith('/dual')?{dualSidePosition:false}:{multiAssetsMargin:false}};const orders={executeAutomatic:async(c,s,check)=>{check();calls.push(s);return {entry:{id:'order1'},grid:{id:'grid1'}};}};const store={get:()=>records,set:r=>records=r};const create=()=>createAutomaticTrading({onStop,client,orders,store,now:()=>clock,credentialRevision:()=>revision});let engine=create();return {get engine(){return engine;},orders,client,calls,store,advance:ms=>clock+=ms,key:()=>revision++,restart:()=>engine=create(),alert:(id='a')=>({id,profileId:'p',symbol:'BTCUSDT',timestamp:clock,type:'SHORT',change:4,price:100,volume24h:1000})};}
 test('arm is read only; valid fresh alert uses configured strategy once',async()=>{const f=fixture(),s=await f.engine.arm(config());assert.equal(f.calls.length,0);const a=f.alert();assert.equal((await f.engine.signal({token:s.token,alert:a})).status,'DONE');assert.equal((await f.engine.signal({token:s.token,alert:a})).status,'DUPLICATE');assert.equal(f.calls.length,1);assert.equal(f.calls[0].side,'SELL');});
-test('disabled, unknown, old, wrong direction, threshold or whitelist signal never enters',async()=>{for(const change of [a=>a.profileId='off',a=>a.timestamp-=1,a=>a.type='LONG',a=>a.change=2,a=>a.change=-4,a=>a.symbol='ETHUSDT']){const f=fixture(),c=config();c.profiles[0].whitelist='BTCUSDT';const s=await f.engine.arm(c),a=f.alert();change(a);await assert.rejects(f.engine.signal({token:s.token,alert:a}));assert.equal(f.calls.length,0);}});
+test('disabled, unknown, old, wrong direction, threshold or whitelist signal never enters',async()=>{for(const change of [a=>a.profileId='off',a=>a.timestamp-=1,a=>a.type='LONG',a=>a.change=2,a=>a.change=-4]){const f=fixture(),c=config();c.profiles[0].whitelist='BTCUSDT';const s=await f.engine.arm(c),a=f.alert();change(a);await assert.rejects(f.engine.signal({token:s.token,alert:a}));assert.equal(f.calls.length,0);}});
 test('stop or changed key prevents entries; restart is disabled',async()=>{for(const end of [f=>f.engine.stop(),f=>f.key(),f=>f.restart()]){const f=fixture(),s=await f.engine.arm(config());end(f);await assert.rejects(f.engine.signal({token:s.token,alert:f.alert()}));assert.equal(f.calls.length,0);}});
 test('stop while request prepares invalidates dispatch guard',async()=>{const f=fixture();let release;f.orders.executeAutomatic=async(c,s,check)=>{await new Promise(r=>release=r);check();f.calls.push(s);};const s=await f.engine.arm(config());const pending=f.engine.signal({token:s.token,alert:f.alert()});f.engine.stop();release();assert.equal((await pending).status,'SKIPPED');assert.equal(f.calls.length,0);});
 test('stop while arming cannot be undone by late response',async()=>{const f=fixture();let release;f.client.snapshot=()=>new Promise(r=>release=r);const pending=f.engine.arm(config());f.engine.stop();release({positions:[],assets:[{asset:'USDT'}]});await assert.rejects(pending,/cancelada/);assert.equal(f.engine.state().enabled,false);});
@@ -105,4 +105,14 @@ test('automatic validates cumulative progressive coverage instead of ignored fix
  c.protection.slPercent='6.5';assert.throws(()=>validateAutomaticConfig(c),/antes del SL/);
  c.protection.slPercent='7';assert.equal(validateAutomaticConfig(c).grid.distanceMultiplier,'1.1');
  c.grid.distanceMultiplier='0';assert.throws(()=>validateAutomaticConfig(c),/Multiplicador/);
+});
+
+test('whitelist bypasses only price and volume; ordinary qualifying pairs remain eligible',async()=>{
+ for(const listed of [true,false]){
+ const f=fixture(),c=config();c.profiles[0].whitelist='BTCUSDT';c.profiles[0].minPrice=200;c.profiles[0].minVolume=2000;
+ const s=await f.engine.arm(c),a=f.alert();if(!listed){a.symbol='ETHUSDT';a.price=300;a.volume24h=3000;}
+ assert.equal((await f.engine.signal({token:s.token,alert:a})).status,'DONE');
+ }
+ const f=fixture(),c=config();c.profiles[0].whitelist='BTCUSDT';c.profiles[0].minVolume=2000;
+ const s=await f.engine.arm(c);await assert.rejects(f.engine.signal({token:s.token,alert:{...f.alert(),symbol:'ETHUSDT'}}));assert.equal(f.calls.length,0);
 });

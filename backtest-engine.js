@@ -1,6 +1,7 @@
 const MINUTE=60000,DAY=86400000;
 function validateConfig(input,now=Date.now()){
  const c={...input};
+ if(c.thresholdOnly!==undefined&&typeof c.thresholdOnly!=='boolean')throw Error('Modo de variación inválido.');
  if(!c||typeof c.symbol!=='string'||!/^[\p{L}\p{N}][\p{L}\p{N}]{0,35}USDT$/u.test(c.symbol))throw Error('Par USDT inválido.');
  for(const k of ['start','end']){if(typeof c[k]!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(c[k])||new Date(c[k]+'T00:00:00Z').toISOString().slice(0,10)!==c[k])throw Error('Fechas inválidas.');}
  c.startTime=Date.parse(c.start+'T00:00:00Z');c.endTime=Date.parse(c.end+'T00:00:00Z')+DAY;
@@ -26,7 +27,7 @@ function signals(rows,c){
   volume+=rows[i].v;if(i>=1440)volume-=rows[i-1440].v;
   if(i<1440||rows[i].t<c.startTime||rows[i].t>=c.endTime)continue;
   const price=rows[i].c,move=(price/rows[i-30].c-1)*100;
-  if(price<c.minPrice||volume<c.minVolume||Math.abs(move)<c.moveMin||Math.abs(move)>c.moveMax)continue;
+  if(price<c.minPrice||volume<c.minVolume||Math.abs(move)<c.moveMin||(!c.thresholdOnly&&Math.abs(move)>c.moveMax))continue;
   const rapid=(price/rows[i-fast].c-1)*100,gradual=c.mode==='FAST'?0:(price/rows[i-slow].c-1)*100;
   if(rapid>=c.surge){if(move>0)out[i]={regime:'FAST',side:'SHORT',move,volume,surge:rapid};}
   else if(c.mode!=='FAST'&&gradual>=c.surge)out[i]={regime:'SLOW',side:move>0?'SHORT':'LONG',move,volume,surge:gradual};

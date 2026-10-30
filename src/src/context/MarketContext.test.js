@@ -189,9 +189,9 @@ test('changed settings apply to the existing stream without reconnecting', async
   await send(100);
   await act(async () => { state.start(); state.setSettings({ ...state.settings, threshold: 1, whitelist: ' ethusdt ', minVolume: 500 }); });
   await send(100, 'ETHUSDT');
-  await send(200, 'BTCUSDT');
+  await send(100, 'BTCUSDT', 100);
   await send(102, 'ETHUSDT', 100);
-  expect(state.alerts).toHaveLength(0);
+  expect(state.alerts).toHaveLength(1);
   await send(102, 'ETHUSDT', 1000);
   expect(state.alerts).toHaveLength(1);
   expect(state.alerts[0].symbol).toBe('ETHUSDT');

@@ -28,3 +28,12 @@ test('rolling window follows intrawindow low and high, respecting direction and 
  const down={...r,direction:'DOWN'};ref=scanRule(down,tick(100),null,0).reference;ref=scanRule(down,tick(110),ref,60000).reference;
  expect(scanRule(down,tick(104.5),ref,120000).change).toBeCloseTo(-5);
 });
+
+test('listed pairs bypass price and volume, not movement or direction; other pairs remain eligible',()=>{
+ const r={...rule,whitelist:'ETHUSDT',minPrice:200,minVolume:20000};
+ expect(scanRule(r,{symbol:'ETHUSDT',price:105,volume24h:1},reference,1000).change).toBeCloseTo(5);
+ expect(scanRule(r,{symbol:'ETHUSDT',price:101,volume24h:1},reference,1000).change).toBeUndefined();
+ expect(scanRule({...r,direction:'DOWN'},{symbol:'ETHUSDT',price:105,volume24h:1},reference,1000).change).toBeUndefined();
+ expect(scanRule(r,{symbol:'BTCUSDT',price:210,volume24h:20001},{price:200,startedAt:0},1000).change).toBeCloseTo(5);
+ expect(scanRule(r,tick(105),reference,1000).change).toBeUndefined();
+});

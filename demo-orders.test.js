@@ -266,3 +266,22 @@ test('automatic activation identifies the locally pending symbol without sending
  const engine=createDemoOrders({client:{signed:()=>assert.fail('no exchange mutation'),snapshot:()=>assert.fail('no snapshot needed')},journal:{get:()=>pending,set:()=>assert.fail('do not clear pending')}});
  await assert.rejects(engine.reconcileFlat(),/ORDERUSDT.*Verificar última orden/);
 });
+
+test('old missing OPEN is archived flat without inventing a rejection or resending',async()=>{
+ for(const obstruction of ['', 'position','open','conditional','credentials','network','truncated']){
+  let pending={id:'old',symbol:'BIRBUSDT',action:'OPEN',createdAt:Date.now()-30*86400000,credentialRevision:1};const records=[];
+  const client={snapshot:async()=>({positions:obstruction==='position'?[{symbol:'BIRBUSDT',quantity:'1'}]:[]}),signed:async(path,p,method)=>{
+   assert.notEqual(method,'POST');
+   if(path.endsWith('/order'))throw Object.assign(Error('missing'),{code:-2013});
+   if(obstruction==='network')throw Error('offline');
+   if(path.endsWith('/allOrders')){assert.ok(p.endTime-p.startTime<=7*86400000);return obstruction==='truncated'?Array(1000).fill({symbol:'BIRBUSDT',clientOrderId:'other'}):[];}
+   return (obstruction==='open'&&path.endsWith('/openOrders'))||(obstruction==='conditional'&&path.endsWith('/openAlgoOrders'))?[{symbol:'BIRBUSDT'}]:[];
+  }};
+  const engine=createDemoOrders({client,credentialRevision:()=>obstruction==='credentials'?2:1,journal:{get:()=>pending,set:v=>pending=v,record:r=>records.push(r)}});
+  await assert.rejects(engine.reconcile());assert.ok(pending);
+  if(obstruction==='credentials')continue;
+  pending.notFoundAt-=6000;
+  if(obstruction){await assert.rejects(engine.reconcile());assert.ok(pending);}
+  else{const result=await engine.reconcile();assert.equal(pending,null);assert.equal(result.status,'RECONCILED_FLAT');assert.equal(result.historicalOutcome,'UNKNOWN');assert.equal(result.executedQty,undefined);assert.equal(records.length,1);}
+ }
+});

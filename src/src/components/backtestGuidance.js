@@ -1,7 +1,7 @@
 export const definitions={
  minVolume:'Importe negociado en las últimas 24 horas, en millones de USDT. 1000 = 1.000 millones.',
  minPrice:'Precio mínimo del contrato. Con 0 no se aplica este filtro.',
- moveMin:'Límite inferior de la variación absoluta entre el cierre actual y el de hace 30 minutos. No es el recorrido máximo-mínimo.',
+ moveMin:'Porcentaje mínimo de cambio entre el cierre actual y el de hace 30 minutos. Por ejemplo 0,5 admite subidas o bajadas de al menos 0,5%, según el régimen. No es una banda Bollinger ni el recorrido máximo-mínimo. En búsqueda automática, Desde y Hasta generan porcentajes distintos para probar.',
  moveMax:'Límite superior del mismo filtro de 30 minutos. Con 0,3–1,5% solo se admiten variaciones cuya magnitud esté dentro de ese intervalo.',
  surge:'Subida mínima del precio en la ventana de régimen: por ejemplo, 1% respecto del cierre de hace 2 horas para Rápido. Es un filtro distinto del de 30 minutos.',
  fastHours:'Ventana usada para clasificar Rápido. En Lento también se usa para excluir señales rápidas. No es la duración de la operación.',
@@ -11,7 +11,7 @@ export const definitions={
  budget:'Presupuesto total del ciclo, repartido entre G1 y las reentradas, con reserva estimada para comisiones.',
  leverage:'Apalancamiento simulado. No se optimiza ni modifica Binance.',
  orders:'Cantidad total de órdenes, incluyendo la entrada G1. Tres órdenes son G1 y dos reentradas.',
- step:'Separación porcentual entre niveles del grid desde la primera entrada. Es diferente del Paso que usa la búsqueda para enumerar valores.',
+ step:'Separación porcentual entre niveles del grid desde la primera entrada. La búsqueda prueba separaciones con incrementos de 0,1.',
  factor:'Multiplicador del importe de cada nivel respecto del anterior. El presupuesto total sigue siendo el mismo.',
  tp:'Take profit fijo en porcentaje del precio promedio. 0 lo desactiva.',
  sl:'Stop loss de cada operación, calculado respecto del precio promedio. No es el límite de caída del capital acumulado.',

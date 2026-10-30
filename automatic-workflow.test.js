@@ -332,3 +332,11 @@ test('automatic grid recovers a rate-limited preparation without duplicating ini
  const result=await f.orders.executeAutomatic(f.config,f.signal,()=>{});
  assert.ok(limited);assert.equal(result.grid.status,'ACTIVE');assert.equal(f.posts.filter(p=>p.type==='MARKET').length,1);assert.equal(f.posts.filter(p=>p.type==='LIMIT').length,2);
 });
+
+test('automatic leverage includes future SHORT grid exposure before sending G1',async()=>{
+ const f=fixture(true);f.signal.side='SELL';f.state.leverage=10;
+ f.state.brackets=[{initialLeverage:10,notionalFloor:'0',notionalCap:'1000'},{initialLeverage:5,notionalFloor:'1000',notionalCap:'10000'}];
+ await f.orders.executeAutomatic(f.config,f.signal,()=>{});
+ assert.equal(f.state.leverage,9);assert.equal(f.state.settingsPosts.filter(p=>p.leverage).length,1);
+ assert.equal(f.posts.length,3);assert.equal(f.grids()[0].status,'ACTIVE');
+});

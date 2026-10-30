@@ -39,7 +39,7 @@ export default function Settings() {
       <TextField size="small" label="Precio mínimo (USDT)" type="number" inputProps={{ min: 0 }} value={draft.minPrice} onChange={signal('minPrice')} />
       <TextField size="small" label="Volumen mínimo 24 h (millones USDT)" type="number" inputProps={{ min: 0 }} value={Number(draft.minVolume || 0) / 1000000} onChange={e => setDraft(old => ({ ...old, minVolume: Number(e.target.value) * 1000000 }))} />
       <TextField size="small" label="Lista blanca" value={draft.whitelist} onChange={signal('whitelist')}
-        placeholder="BTCUSDT, ETHUSDT, SOLUSDT" helperText="Vacía = todos los contratos perpetuos USDT Futures" multiline minRows={2} />
+        placeholder="BTCUSDT, ETHUSDT, SOLUSDT" helperText="Estos pares omiten precio y volumen mínimos. Los demás pares siguen usando esos filtros. Todos deben cumplir la señal." multiline minRows={2} />
     </Box>
     <Box sx={{ display: 'grid', gap: 1.5, minWidth: 0 }}>
       <Typography variant="subtitle1">Sonidos de alerta</Typography>

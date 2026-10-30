@@ -71,7 +71,7 @@ function createAutomaticTrading({client,orders,store,credentialRevision=()=>0,no
   }
   if(!a||typeof a.id!=='string'||a.id.length>220||!/^[\p{L}\p{N}]{1,40}USDT$/u.test(a.symbol)||!Number.isSafeInteger(a.timestamp)||a.timestamp<frozen.armedAt||a.timestamp>now()+1000||!p)throw Error('Alerta antigua o de un perfil no habilitado.');
   const change=Number(a.change),price=Number(a.price),volume=Number(a.volume24h);
-  if(![change,price,volume].every(Number.isFinite)||price<=0||volume<0||Math.abs(change)<p.threshold||price<p.minPrice||volume<p.minVolume||p.direction==='UP'&&change<0||p.direction==='DOWN'&&change>0||p.whitelist.length&&!p.whitelist.includes(a.symbol)||a.type!==(change>0?'SHORT':'LONG'))throw Error('La alerta no cumple el perfil activado.');
+  if(![change,price,volume].every(Number.isFinite)||price<=0||volume<0||Math.abs(change)<p.threshold||(!p.whitelist.includes(a.symbol)&&(price<p.minPrice||volume<p.minVolume))||p.direction==='UP'&&change<0||p.direction==='DOWN'&&change>0||a.type!==(change>0?'SHORT':'LONG'))throw Error('La alerta no cumple el perfil activado.');
   for(const [id,at] of seen)if(now()-at>60000)seen.delete(id);
   if(seen.has(a.id))return {status:'DUPLICATE',message:'Alerta ya procesada.'};
   seen.set(a.id,now());

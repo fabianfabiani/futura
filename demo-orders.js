@@ -6,7 +6,7 @@ const { assessEntry, sizeBudget, checkBudget } = require('./demo-risk');
 const { diagnoseDemo } = require('./demo-diagnostics');
 const { samePosition, validateTrailing } = require('./futures-trailing');
 const { matches: matchesDcaPosition } = require('./dca-state');
-const { buildDcaPlan, addDcaCosts } = require('./dca-plan');
+const { buildDcaPlan, addDcaCosts, gridDistancePercents } = require('./dca-plan');
 const terminal = new Set(['FILLED', 'CANCELED', 'EXPIRED', 'EXPIRED_IN_MATCH', 'REJECTED']);
 // Retry only preparation before a grid has been persisted/dispatched. Never replay
 // an entry or an uncertain grid POST. A fresh preview revalidates the position.
@@ -194,20 +194,29 @@ function createDemoOrders({ client, journal, protection, trailing, dca, gridStor
       if(error.code!==-2013)throw error;
       if(entry.credentialRevision!==undefined&&entry.credentialRevision!==revision)throw Error('El envío pendiente de '+entry.symbol+' pertenece a otra revisión de claves. No se puede confirmar su ausencia con estas credenciales. Conservá el registro para diagnosticarlo; no vuelvas a enviar la orden.');
       if(entry.action!=='OPEN' || !Number.isSafeInteger(entry.createdAt) ||
-          now-entry.createdAt<60000 || now-entry.createdAt>6*86400000)throw Error('Binance no encuentra el envío pendiente de '+entry.symbol+', pero su tipo o antigüedad requiere revisión del registro antes de liberarlo. No se repitió la orden.');
+          now-entry.createdAt<60000)throw Error('Binance no encuentra el envío pendiente de '+entry.symbol+', pero su tipo o antigüedad requiere revisión del registro antes de liberarlo. No se repitió la orden.');
       if(!entry.notFoundAt || entry.notFoundRevision!==revision){
         journal.set({...entry,notFoundAt:now,notFoundRevision:revision});
         throw Error('Binance no encuentra el envío; se verificará nuevamente antes de liberar el bloqueo.');
       }
       if(now-entry.notFoundAt<5000)throw error;
+      const historicalUnknown=now-entry.createdAt>6*86400000;
       const [history,open,conditional,account]=await Promise.all([
-        client.signed('/fapi/v1/allOrders',{symbol:entry.symbol,startTime:entry.createdAt-60000,endTime:now,limit:1000}),
+        client.signed('/fapi/v1/allOrders',{symbol:entry.symbol,startTime:historicalUnknown?now-6*86400000:entry.createdAt-60000,endTime:now,limit:1000}),
         client.signed('/fapi/v1/openOrders',{symbol:entry.symbol}),client.signed('/fapi/v1/openAlgoOrders',{symbol:entry.symbol}),client.snapshot()
       ]);
       if(!Array.isArray(history)||history.length>=1000||history.some(o=>o.symbol!==entry.symbol||typeof o.clientOrderId!=='string')||
           history.some(o=>o.clientOrderId===entry.id)||!Array.isArray(open)||open.length||!Array.isArray(conditional)||conditional.length||
           !Array.isArray(account.positions)||account.positions.some(p=>p.symbol===entry.symbol)||
           revision!==(credentialRevision?.()??0)||journal.get()?.id!==entry.id)throw Error('No se pudo confirmar la ausencia del envío; se conserva el bloqueo para evitar duplicados.');
+      if(historicalUnknown){
+        // Old orders can be purged by Binance. Resolve current exposure, never
+        // invent a past rejection/fill or replay the original intent.
+        const resolved={...entry,status:'RECONCILED_FLAT',historicalOutcome:'UNKNOWN',workingLimit:false,reconciliationPending:false,gridIntentCanceled:true,updatedAt:now,resolution:'Envío antiguo archivado: Binance confirma el par sin posición ni órdenes abiertas. Resultado histórico desconocido; no se reenvió la orden.'};
+        journal.record?.(resolved);
+        journal.set(null);
+        return resolved;
+      }
       return await remember({...entry,resolution:'Binance confirmó ausencia: consultas separadas, historial completo y sin posición ni órdenes pendientes.'},{status:'REJECTED',executedQty:'0'},true);
     }
   }
@@ -517,7 +526,7 @@ function createDemoOrders({ client, journal, protection, trailing, dca, gridStor
     if(trailing?.list().some(r=>(!symbol||r.symbol===symbol)&&['REVIEW','CLOSING'].includes(r.status)))throw Error('Hay un trailing pendiente de revisión.');
     if(grid?.list().some(g=>!['FINISHED','CANCELED'].includes(g.status)&&g.levels.some(l=>(g.executionMode==='EXCHANGE'?['SENDING','UNKNOWN','SETTLING']:['SENDING','UNKNOWN','PENDING','SETTLING']).includes(l.status))))throw Error('Hay una reentrada pendiente de conciliar.');
   }
-  async function automaticSettings(config, symbol, account, check) {
+  async function automaticSettings(config, symbol, account, check, side) {
     const [current,response] = await Promise.all([symbolSettings({symbol}),client.signed('/fapi/v1/leverageBracket', {symbol})]);
     let verified=current;
     const rows = (Array.isArray(response) ? response : [response]).filter(r=>r.symbol===symbol);
@@ -531,8 +540,13 @@ function createDemoOrders({ client, journal, protection, trailing, dca, gridStor
       if(lower!==floor||upper<=lower||!Number.isInteger(b.initialLeverage)||b.initialLeverage<1||b.initialLeverage>125||b.initialLeverage>previous)throw Error('Tramos de apalancamiento inválidos.');
       floor=upper;previous=b.initialLeverage;
     }
+    // At a SHORT reentry, previous quantities are valued at the higher price.
+    // Bound the whole grid exposure, including progressive spacing, before G1.
+    const distances=config.grid?gridDistancePercents(config.grid):[];
+    const growth=side==='SELL'&&distances.length?SCALE+decimal(distances.at(-1))/100n:SCALE;
+    const exposure=lev=>(budget*BigInt(lev)*growth+SCALE-1n)/SCALE;
     let leverage=Math.min(config.leverage,current.leverage);
-    while(leverage>0&&!rows[0].brackets.some(b=>leverage<=b.initialLeverage&&budget*BigInt(leverage)<=decimal(b.notionalCap)))leverage--;
+    while(leverage>0&&!rows[0].brackets.some(b=>leverage<=b.initialLeverage&&exposure(leverage)<=decimal(b.notionalCap)))leverage--;
     if(!leverage)throw Error('El presupuesto no cabe en los límites de Binance ni a 1x.');
     const verifyFlat=async()=>{
       check();const [latest,pending]=await Promise.all([client.snapshot(),client.openOrders()]);
@@ -572,7 +586,7 @@ function createDemoOrders({ client, journal, protection, trailing, dca, gridStor
       const account=grid?grid.reserveAccount(raw):raw;
       const contract=contracts.symbols.find(c=>c.symbol===signal.symbol&&c.status==='TRADING'&&c.contractType==='PERPETUAL'&&c.quoteAsset==='USDT');
       if(!contract)throw Object.assign(Error('Contrato no disponible; alerta omitida.'),{automaticSkip:true});
-      if(!signal.manual&&!previewOnly)config=await automaticSettings(config,signal.symbol,account,check);
+      if(!signal.manual&&!previewOnly)config=await automaticSettings(config,signal.symbol,account,check,signal.side);
       const riskClient=config.entryType==='LIMIT'?{...client,markPrice:async()=>({markPrice:String(config.limitPrice)})}:client;
       const total=await sizeBudget(riskClient,account,contract,config.budget);
       let weight=SCALE,part=SCALE;

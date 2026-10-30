@@ -6,10 +6,10 @@ import BacktestSearch,{defaultSearch,searchPayload,searchFields} from './Backtes
 import BacktestSearchResults from './BacktestSearchResults';
 import {definitions,rememberedTab,btcResearchExample} from './backtestGuidance';
 const money=n=>Number(n||0).toLocaleString('es-AR',{maximumFractionDigits:2});
-const regimeName=r=>r==='FAST'?'Rápido':r==='SLOW'?'Lento':'Comparar rápido y lento';
+const regimeName=r=>r==='FAST'?'Rápido · SHORT':r==='SLOW'?'Lento · LONG/SHORT':'Comparar rápido y lento';
 export function initialBacktestConfig(now=new Date()){
  const last=new Date(Date.UTC(now.getUTCFullYear(),now.getUTCMonth(),0)),start=new Date(Date.UTC(last.getUTCFullYear(),last.getUTCMonth()-2,1));
- return {symbol:'BTCUSDT',start:start.toISOString().slice(0,10),end:last.toISOString().slice(0,10),mode:'COMPARE',capital:1000,budget:50,leverage:10,orders:6,step:2,factor:1.8,tp:8,sl:40,trailing:.65,callback:.02,maxHours:24,fee:.05,slippage:.05,maintenance:.5,minVolume:100000000,minPrice:0,moveMin:4,moveMax:6,fastHours:2,slowHours:5,surge:80,cooldown:60};
+ return {symbol:'BTCUSDT',start:start.toISOString().slice(0,10),end:last.toISOString().slice(0,10),mode:'COMPARE',capital:1000,budget:50,leverage:10,orders:6,step:2,factor:1.8,tp:8,sl:40,trailing:.65,callback:.02,maxHours:24,fee:.05,slippage:.05,maintenance:.5,minVolume:100000000,minPrice:0,moveMin:4,moveMax:6,fastHours:2,slowHours:5,surge:80,cooldown:0};
 }
 const storageKey='fs-backtest-draft-v1';
 function draft(){try{return {...initialBacktestConfig(),...JSON.parse(localStorage.getItem(storageKey)||'{}')};}catch{return initialBacktestConfig();}}
@@ -37,7 +37,7 @@ export default function Backtesting(){
  const set=(key,value)=>setConfig(c=>({...c,[key]:value}));
  const inactiveReason=key=>key==='slowHours'&&config.mode==='FAST'?'No se usa en régimen Rápido':(['step','factor'].includes(key)&&Number(config.orders)===1)?'Sin reentradas: solo G1':key==='callback'&&Number(config.trailing)===0?'Trailing desactivado':key==='fastHours'&&config.mode==='SLOW'?'Se usa para excluir el régimen Rápido':'';
  const inactive=key=>(key==='slowHours'&&config.mode==='FAST')||(['step','factor'].includes(key)&&Number(config.orders)===1)||(key==='callback'&&Number(config.trailing)===0);
- const field=(key,label,step='any')=><TextField key={key} size="small" title={inactiveReason(key)||definitions[key]||label} type="number" label={({'minVolume':'Vol. 24 h mín. · M USDT','minPrice':'Precio mínimo','moveMin':'Variación 30m mín. %','moveMax':'Variación 30m máx. %','surge':'Subida para régimen %','fastHours':'Ventana rápida h','slowHours':'Ventana lenta h','cooldown':'Pausa entradas min','capital':'Capital USDT','budget':'Presupuesto USDT','leverage':'Apalancamiento','orders':'Órdenes (incluye G1)','step':'Separación %','factor':'Factor','tp':'TP % (0 = no)','sl':'Stop loss %','trailing':'Activación trailing %','callback':'Retroceso %','maxHours':'Duración máx. h','fee':'Comisión %','slippage':'Deslizamiento %','maintenance':'Mantenimiento %'})[key]||label} value={key==='minVolume'&&config[key]!==''?Number(config[key])/1000000:config[key]} inputProps={{step,name:key}} onChange={e=>set(key,key==='minVolume'&&e.target.value!==''?Number(e.target.value)*1000000:e.target.value)} disabled={busy||inactive(key)}/>;
+ const field=(key,label,step='any')=><TextField key={key} size="small" title={inactiveReason(key)||definitions[key]||label} type="number" label={({'minVolume':'Vol. 24 h mín. · M USDT','minPrice':'Precio mínimo','moveMin':'Variación en 30 minutos %','moveMax':'Variación 30m máx. %','surge':'Subida para régimen %','fastHours':'Rápida h · SHORT','slowHours':'Lenta h · LONG/SHORT','cooldown':'Pausa entradas min','capital':'Capital USDT','budget':'Presupuesto USDT','leverage':'Apalancamiento','orders':'Órdenes (incluye G1)','step':'Separación %','factor':'Factor','tp':'TP % (0 = no)','sl':'Stop loss %','trailing':'Activación trailing %','callback':'Retroceso %','maxHours':'Duración máx. h','fee':'Comisión %','slippage':'Deslizamiento %','maintenance':'Mantenimiento %'})[key]||label} value={key==='minVolume'&&config[key]!==''?Number(config[key])/1000000:config[key]} inputProps={{step,name:key}} onChange={e=>set(key,key==='minVolume'&&e.target.value!==''?Number(e.target.value)*1000000:e.target.value)} disabled={busy||inactive(key)}/>;
  const group=(title,fields)=><Box><Typography variant="subtitle1" sx={{mb:.5,fontWeight:700,fontSize:13}}>{title}</Typography><Box sx={{display:'grid',gridTemplateColumns:'repeat(auto-fill,minmax(175px,1fr))',gap:.75}}>{fields}</Box></Box>;
  const run=result?.runs[runIndex],trade=run?.trades.find(t=>t.id===selectedTrade),running=job.status==='RUNNING';
  const candidates=(catalog?.symbols||[]).slice(0,visibleCount);if(config.symbol&&catalog?.symbols.some(s=>s.symbol===config.symbol)&&!candidates.some(s=>s.symbol===config.symbol))candidates.push(catalog.symbols.find(s=>s.symbol===config.symbol));
@@ -65,10 +65,10 @@ export default function Backtesting(){
  </Paper>}
  {view===4&&<Paper sx={{display:'grid',gap:1,overflowY:'auto'}}>
  <Typography variant="h6">Prueba manual · una configuración fija</Typography>
- <Typography>Usa estos parámetros fijos y los datos comunes. Cambiarlos no modifica la búsqueda automática. Comparar regímenes calcula ambos por separado.</Typography>
+ <Typography>Usa estos parámetros fijos y los datos comunes. La variación en 30 minutos es el porcentaje mínimo para disparar la señal, no una banda ni un indicador Bollinger. Sin precio mínimo ni pausa entre entradas. Una misma señal continua no se repite. Comparar regímenes calcula ambos por separado.</Typography>
  <Button sx={{justifySelf:'start'}} onClick={()=>setView(0)}>Editar datos comunes</Button>
  {group('Condiciones de entrada · cierre de vela',[
- field('minVolume','Volumen 24 h en millones USDT: 100 = 100.000.000 USDT'),field('minPrice','Precio mínimo (USDT)'),field('moveMin','Variación 30 min mín. (%)'),field('moveMax','Variación 30 min máx. (%)'),field('surge','Subida de régimen mín. (%)'),field('fastHours','Ventana rápida (horas)',.5),field('slowHours','Ventana lenta (horas)',.5),field('cooldown','Pausa entre entradas (min)',1)])}
+ field('minVolume','Volumen 24 h en millones USDT: 100 = 100.000.000 USDT'),field('moveMin','Variación 30 min mín. (%)'),field('surge','Subida de régimen mín. (%)'),field('fastHours','Ventana rápida (horas)',.5),field('slowHours','Ventana lenta (horas)',.5)])}
  <Typography variant="caption" color="text.secondary">Rápido → SHORT. Lento → LONG/SHORT según variación. Lento usa ambas ventanas para excluir Rápido. Campos inactivos conservan sus valores.</Typography>
  <Divider/>
  {group('Grid · estrategia manual',[
@@ -76,7 +76,7 @@ export default function Backtesting(){
  {group('Salidas',[
  field('tp','Take profit (%) · 0 desactiva'),field('sl','Stop loss (%)'),field('trailing','Activación trailing (%) · 0 no'),field('callback','Retroceso trailing (%)'),field('maxHours','Duración máxima (horas)')])}
  <Alert severity="info">Simulación con velas de un minuto y dos recorridos OHLC/OLHC; no reproduce exactamente liquidación CROSS, colas ni ejecuciones parciales.</Alert>
- <Stack direction="row" spacing={1}><Button variant="contained" disabled={!api||running||busy} onClick={()=>action(async()=>setJob(await api.start(config)))}>Hacer backtesting</Button><Button disabled={!api||!running||busy} color="error" onClick={()=>action(async()=>setJob(await api.cancel()))}>Cancelar prueba</Button></Stack>
+ <Stack direction="row" spacing={1}><Button variant="contained" disabled={!api||running||busy} onClick={()=>action(async()=>setJob(await api.start({...config,minPrice:0,cooldown:0,moveMax:200,thresholdOnly:true})))}>Hacer backtesting</Button><Button disabled={!api||!running||busy} color="error" onClick={()=>action(async()=>setJob(await api.cancel()))}>Cancelar prueba</Button></Stack>
  <Typography color={job.status==='ERROR'?'error.main':'text.secondary'}>{job.message||''}</Typography>{running&&<LinearProgress/>}
  </Paper>}
  {view===3&&<BacktestSearch config={autoConfig} onConfigChange={(key,value)=>setAutomaticConfig(c=>({...c,[key]:value}))} search={search} onChange={setSearch} available={!!api?.optimize} running={running} busy={busy} message={job.message} onStart={()=>action(async()=>setJob(await api.optimize(searchPayload(autoConfig,search))))} onCancel={()=>action(async()=>setJob(await api.cancel()))}/>}
