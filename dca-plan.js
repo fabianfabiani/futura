@@ -12,7 +12,7 @@ function gcd(a, b) { while (b) { const remainder = a % b; a = b; b = remainder; 
 // spreadsheet's SUM of gaps, not a percentage of the previous order price.
 function gridDistancePercents({count,stepPercent,initialStepPercent,distanceMultiplier}) {
   if(!Number.isInteger(count)||count<1||count>30)throw Error('Cantidad de reentradas inválida.');
-  const progressive=distanceMultiplier!==undefined&&distanceMultiplier!==null&&distanceMultiplier!=='';
+  const progressive=distanceMultiplier!==undefined&&distanceMultiplier!==null&&String(distanceMultiplier).trim()!=='';
   const ratio=progressive?number(distanceMultiplier):S;
   if(progressive&&(ratio<9n*S/10n||ratio>13n*S/10n))throw Error('Multiplicador de distancia: usá un valor entre 0,9 y 1,3.');
   let gap=number(progressive?initialStepPercent:stepPercent),total=0n;
@@ -20,7 +20,7 @@ function gridDistancePercents({count,stepPercent,initialStepPercent,distanceMult
   const result=[];
   for(let i=0;i<count;i++){
     total+=gap;
-    if(total>=100n*S)throw Error('La distancia acumulada del grid debe ser menor que 100%.');
+    if(total>=100n*S)throw Error('Grid inválido: '+count+' reentradas, separación '+String(progressive?initialStepPercent:stepPercent)+'%'+(progressive?' y multiplicador '+distanceMultiplier:' fija')+' acumulan '+text(total)+'% en G'+(i+2)+'. Debe ser menor que 100%; revisá Órdenes totales y Separación en Config. operaciones.');
     result.push(text(total));gap=gap*ratio/S;
   }
   return result;

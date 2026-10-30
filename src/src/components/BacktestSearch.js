@@ -2,7 +2,7 @@ import React,{useState,useEffect} from 'react';
 import {Alert,Box,Button,Checkbox,FormControlLabel,Paper,Stack,Tab,Tabs,MenuItem,TextField,Typography} from '@mui/material';
 import {definitions,rememberedTab} from './backtestGuidance';
 export const searchFields=[
- ['minVolume','Volumen 24 h · millones USDT','Entrada',1e6],['moveMin','Variación en 30 minutos %','Entrada'],['surge','Subida acumulada en horas %','Entrada'],['fastHours','Ventana rápida h · SHORT','Ventanas'],['slowHours','Ventana lenta h · LONG/SHORT','Ventanas'],
+ ['minVolume','Volumen 24 h · millones USDT','Entrada',1e6],['moveMin','Variación por ventana %','Entrada'],['fastHours','Ventana rápida h · SHORT','Ventanas'],['slowHours','Ventana lenta h · LONG/SHORT','Ventanas'],
  ['orders','Órdenes incluyendo G1','Grid'],['step','Separación %','Grid'],['factor','Factor','Grid'],
  ['tp','TP % (0 apaga)','Salidas'],['sl','Stop loss %','Salidas'],['trailing','Activación trailing % (0 apaga)','Salidas'],['callback','Retroceso trailing %','Salidas'],['maxHours','Duración máxima h','Salidas']
 ];
@@ -20,7 +20,7 @@ export function rangeInactive(key,config,search){
 export const fixedSearchStep=key=>['orders','fastHours','slowHours','minVolume','maxHours'].includes(key)?1:key==='callback'?.01:.1;
 export function searchPayload(config,search){
  const ranges={};for(const [key,,,scale=1] of searchFields){const r=search.ranges[key];if(r?.enabled&&!rangeInactive(key,config,search))ranges[key]={min:r.min===''?'':Number(r.min)*scale,max:r.max===''?'':Number(r.max)*scale,step:fixedSearchStep(key)*scale};}
- return {config:{...config,minPrice:0,cooldown:0,moveMax:200,thresholdOnly:true},search:{autoLimit:search.autoLimit!==false,maxCandidates:search.maxCandidates,minTrades:search.minTrades,maxDrawdown:search.maxDrawdown,ranges}};
+ return {config:{...config,minPrice:0,cooldown:0,moveMax:200,thresholdOnly:true,signalMode:'WINDOW_CHANGE'},search:{autoLimit:search.autoLimit!==false,maxCandidates:search.maxCandidates,minTrades:search.minTrades,maxDrawdown:search.maxDrawdown,ranges}};
 }
 export function combinationCount(config,search){
  const {ranges}=searchPayload(config,search).search;let count=1;
@@ -60,7 +60,7 @@ export default function BacktestSearch({config,onConfigChange,search,onChange,on
     {['min','max'].map(k=><TextField key={k} type="number" size="small" value={r[k]} inputProps={{'aria-label':`${label}: ${k}`,step:'any'}} disabled={running||busy} onChange={e=>range(key,{[k]:e.target.value})}/>)}
    </React.Fragment>;})}
   </Box>}
-  {group==='Entrada'&&<Alert severity="info">Son dos condiciones: «Variación en 30 minutos» dispara la señal; «Subida acumulada en horas» clasifica rápido/lento. Ejemplo: 0,5% en 30 minutos y 1% en la ventana de 2 o 5 horas. Ese 1 es un ejemplo para entender la regla, no un resultado validado.</Alert>}
+  {group==='Entrada'&&<Alert severity="info">Una sola condición de precio: el porcentaje de variación dentro de cada ventana. Ejemplo: 1% con ventana rápida de 2 h busca una subida de al menos 1% en esas 2 h. No se exige además una variación en 30 minutos ni otra subida acumulada.</Alert>}
   {group==='Ventanas'&&<Typography variant="body2">Rápido: solo SHORT. Lento: LONG/SHORT; también necesita la ventana rápida para excluir movimientos clasificados como rápidos. Una ventana de 0 horas no es válida.</Typography>}
   <Typography variant="caption">Mínimo y Máximo indican los valores que se probarán, incluyendo ambos extremos. Los incrementos se aplican automáticamente.</Typography>
   <Typography variant="caption">Primero se buscan candidatos en la primera mitad de las fechas. Se comprueban en el siguiente cuarto y se hace una prueba final en el último cuarto, sin ajustar sus parámetros con esos datos. En cada vela probamos qué ocurre si el precio toca primero el máximo o primero el mínimo: deben funcionar ambos casos. Se prueban como máximo 256 combinaciones (o el límite menor elegido); si hay más, se selecciona una muestra, no todas.</Typography>

@@ -21,3 +21,12 @@ test('interrupted history migration retries from the authoritative legacy copy',
  assert.throws(()=>createOperationalStore({journal,history}),/disk/);journal.fail=false;
  const store=createOperationalStore({journal,history});assert.deepEqual(store.get('closedHistoryCache'),{newest:1});assert.equal(store.get('pending').id,'keep');
 });
+
+test('selective history reads isolate returned values and do not read or copy other symbols',()=>{
+ const journal=disk({pending:null}),history=disk({data:{'scope:BTCUSDT':{data:{cycles:[{id:1}]}},'other:ETHUSDT':{data:{cycles:[{id:2}]}}}});
+ const store=createOperationalStore({journal,history}),reads=history.reads;
+ assert.deepEqual(store.closedHistoryKeys(),['scope:BTCUSDT','other:ETHUSDT']);
+ const row=store.getClosedHistoryEntry('scope:BTCUSDT');row.data.cycles[0].id=99;
+ assert.equal(store.getClosedHistoryEntry('scope:BTCUSDT').data.cycles[0].id,1);assert.equal(store.getClosedHistoryEntry('missing'),undefined);assert.equal(history.reads,reads);
+ store.set('closedHistoryCache',{'scope:BTCUSDT':{data:{cycles:[]}}});assert.equal(store.getClosedHistoryEntry('scope:BTCUSDT').data.cycles.length,0);
+});

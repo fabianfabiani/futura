@@ -74,3 +74,14 @@ test('threshold-only signals retain large moves while historical band configurat
  assert.equal(signals(rows,config())[1440],null);
  const signal=signals(rows,config({thresholdOnly:true}))[1440];assert.equal(signal.side,'SHORT');assert.equal(signal.move,300);
 });
+
+
+test('window-only strategy does not require a second 30-minute move or cumulative-rise threshold',()=>{
+ const rows=flat(),c=config({signalMode:'WINDOW_CHANGE',moveMin:1,surge:80});
+ rows[1440]=candle(rows[1440].t,102);rows[1410]=candle(rows[1410].t,102);
+ assert.equal(signals(rows,config({moveMin:1,surge:80}))[1440],null);
+ assert.deepEqual(signals(rows,c)[1440],{regime:'FAST',side:'SHORT',move:2.0000000000000018,volume:1440000,windowHours:2});
+ rows[1320]=candle(rows[1320].t,102);assert.equal(signals(rows,c)[1440].regime,'SLOW');assert.equal(signals(rows,c)[1440].side,'SHORT');
+ rows[1440]=candle(rows[1440].t,98);rows[1320]=candle(rows[1320].t,98);assert.equal(signals(rows,c)[1440].side,'LONG');
+ assert.equal(signals(rows,config({signalMode:'WINDOW_CHANGE',moveMin:1,mode:'FAST'}))[1440],null);
+});

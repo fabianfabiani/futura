@@ -123,7 +123,7 @@ function createHistoryCache({read,store,scope,now=Date.now,canRead=()=>true}){
  async function get({symbol,force=false,maxAge=300000}={}){
   if(typeof symbol!=='string'||!/^[\p{L}\p{N}]{1,40}USDT$/u.test(symbol))throw Error('Par inválido.');
   watched.add(symbol);
-  const owner=scope(),key=owner+':'+symbol,all=store.get(),cached=all[key];
+  const owner=scope(),key=owner+':'+symbol,cached=store.getEntry?store.getEntry(key):store.get()[key];
   const stale=!cached||cached.generation!==generation||(cached.revision||0)!==(revisions.get(symbol)||0)||now()-cached.savedAt>maxAge;
   if(canRead()&&(force||stale)&&!inflight.has(key)&&(force||!attempts.has(key)||now()-attempts.get(key)>(expected.has(symbol)?1500:15000))){
    attempts.set(key,now());const version=generation,revision=revisions.get(symbol)||0;
@@ -147,13 +147,13 @@ function createHistoryCache({read,store,scope,now=Date.now,canRead=()=>true}){
   refreshTask=(async()=>{do{const batch=[...queued];queued.clear();await refreshSerial(batch,force);}while(queued.size&&canRead());})().finally(()=>{refreshTask=null;});return refreshTask;
  }
  async function refreshSerial(symbols=[],force=false){
-  const owner=scope();const saved=Object.keys(store.get()).filter(k=>k.startsWith(owner+':')).map(k=>k.slice(owner.length+1));
+  const owner=scope();const saved=(store.keys?store.keys():Object.keys(store.get())).filter(k=>k.startsWith(owner+':')).map(k=>k.slice(owner.length+1));
   const active=new Set(symbols);
   for(const symbol of new Set([...dirty,...symbols,...watched,...saved])){if(!canRead()||scope()!==owner)break;try{await get({symbol,force,maxAge:active.has(symbol)?300000:86400000});await inflight.get(scope()+':'+symbol);}catch{/* Background retry leaves persistent data intact. */}}
  }
  function getAll({symbols=[],force=false,environment='REAL'}={}){
   const owner=scope(),prefix=owner+':';
-  const saved=Object.keys(store.get()).filter(k=>k.startsWith(prefix)).map(k=>k.slice(prefix.length));
+  const saved=(store.keys?store.keys():Object.keys(store.get())).filter(k=>k.startsWith(prefix)).map(k=>k.slice(prefix.length));
   const selected=new Set([...saved,...symbols]);
   void refresh(symbols,force).catch(()=>{});
   const entries=Object.entries(store.get()).filter(([k])=>k.startsWith(prefix)).map(([,v])=>v.data);

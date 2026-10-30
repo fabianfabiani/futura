@@ -6,6 +6,8 @@ function validateConfig(input,now=Date.now()){
  for(const k of ['start','end']){if(typeof c[k]!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(c[k])||new Date(c[k]+'T00:00:00Z').toISOString().slice(0,10)!==c[k])throw Error('Fechas inválidas.');}
  c.startTime=Date.parse(c.start+'T00:00:00Z');c.endTime=Date.parse(c.end+'T00:00:00Z')+DAY;
  if(c.endTime>Math.floor(now/DAY)*DAY||c.startTime<c.endTime-1096*DAY||c.startTime>=c.endTime||c.startTime<Date.UTC(2020,0,1))throw Error('Elegí entre 1 y 1096 días (hasta tres años) completos anteriores a hoy (UTC), desde 2020.');
+ if(c.signalMode!==undefined&&c.signalMode!=='WINDOW_CHANGE')throw Error('Modo de señal inválido.');
+ if(c.signalMode==='WINDOW_CHANGE'){c.surge=1;c.moveMax=200;}
  const bounds={capital:[1,1e8],budget:[1,1e7],leverage:[1,50],orders:[1,12],step:[.1,20],factor:[1,3],tp:[0,100],sl:[.1,90],trailing:[0,30],callback:[.01,10],maxHours:[.1,720],fee:[0,1],slippage:[0,2],maintenance:[.1,10],minVolume:[0,1e12],minPrice:[0,1e6],moveMin:[.01,100],moveMax:[.01,200],fastHours:[.5,24],slowHours:[1,24],surge:[.1,1000],cooldown:[0,1440]};
  const unused={...(c.mode==='FAST'?{slowHours:5}:{}),...(Number(c.orders)===1?{step:.5,factor:1}:{}),...(Number(c.trailing)===0?{callback:.02}:{})};
  for(const [k,value] of Object.entries(unused)){const [min,max]=bounds[k];if(c[k]===''||c[k]===null||!Number.isFinite(Number(c[k]))||Number(c[k])<min||Number(c[k])>max)c[k]=value;}
@@ -26,7 +28,18 @@ function signals(rows,c){
  for(let i=0;i<rows.length;i++){
   volume+=rows[i].v;if(i>=1440)volume-=rows[i-1440].v;
   if(i<1440||rows[i].t<c.startTime||rows[i].t>=c.endTime)continue;
-  const price=rows[i].c,move=(price/rows[i-30].c-1)*100;
+  const price=rows[i].c;
+  if(c.signalMode==='WINDOW_CHANGE'){
+   if(price<c.minPrice||volume<c.minVolume)continue;
+   const rapid=(price/rows[i-fast].c-1)*100;
+   if(rapid>=c.moveMin){out[i]={regime:'FAST',side:'SHORT',move:rapid,volume,windowHours:c.fastHours};}
+   else if(c.mode!=='FAST'){
+    const gradual=(price/rows[i-slow].c-1)*100;
+    if(Math.abs(gradual)>=c.moveMin)out[i]={regime:'SLOW',side:gradual>0?'SHORT':'LONG',move:gradual,volume,windowHours:c.slowHours};
+   }
+   continue;
+  }
+  const move=(price/rows[i-30].c-1)*100;
   if(price<c.minPrice||volume<c.minVolume||Math.abs(move)<c.moveMin||(!c.thresholdOnly&&Math.abs(move)>c.moveMax))continue;
   const rapid=(price/rows[i-fast].c-1)*100,gradual=c.mode==='FAST'?0:(price/rows[i-slow].c-1)*100;
   if(rapid>=c.surge){if(move>0)out[i]={regime:'FAST',side:'SHORT',move,volume,surge:rapid};}

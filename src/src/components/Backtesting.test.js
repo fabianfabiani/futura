@@ -76,10 +76,10 @@ test('manual and automatic strategies are independent while capital remains shar
  const change=async(input,value)=>act(async()=>{Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,value);input.dispatchEvent(new Event('input',{bubbles:true}));});
  await change(host.querySelector('input[name="budget"]'),'75');await manual();await change(host.querySelector('input[name="moveMin"]'),'2');
  await act(async()=>button('3. Búsqueda automática').click());await act(async()=>button('Entrada').click());
- const fixed=host.querySelector('[aria-label="Variación en 30 minutos %: fijo"]');expect(fixed.value).toBe('4');await change(fixed,'0.5');
+ const fixed=host.querySelector('[aria-label="Variación por ventana %: fijo"]');expect(fixed.value).toBe('4');await change(fixed,'0.5');
  await act(async()=>button('Iniciar búsqueda robusta').click());const payload=window.futuraBacktest.optimize.mock.calls[0][0];expect(payload.config.moveMin).toBe(.5);expect(Number(payload.config.budget)).toBe(75);
  await manual();expect(host.querySelector('input[name="moveMin"]').value).toBe('2');
- act(()=>root.unmount());root=createRoot(host);await render();await act(async()=>button('3. Búsqueda automática').click());expect(host.querySelector('[aria-label="Variación en 30 minutos %: fijo"]').value).toBe('0.5');
+ act(()=>root.unmount());root=createRoot(host);await render();await act(async()=>button('3. Búsqueda automática').click());expect(host.querySelector('[aria-label="Variación por ventana %: fijo"]').value).toBe('0.5');
 });
 
 test('new research payload uses threshold-only signals and ignores legacy hidden filters and steps',async()=>{

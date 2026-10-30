@@ -12,6 +12,8 @@ function createOperationalStore({journal, history}) {
   }
   let closed = history.get('data', {});
   return {
+    closedHistoryKeys() { return Object.keys(closed); },
+    getClosedHistoryEntry(key) { return structuredClone(closed[key]); },
     get(key, fallback) {
       const value = key === 'closedHistoryCache' ? closed : state[key];
       return structuredClone(value === undefined ? fallback : value);

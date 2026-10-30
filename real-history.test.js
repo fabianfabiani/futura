@@ -113,3 +113,9 @@ test('a symbol received during a refresh is drained before the shared task finis
 test('recovered exchange cycle replaces the same app cycle without double-counting statistics',async()=>{
  const {createHistoryCache}=require('./real-history');const old={id:'app-entry',symbol:'BTCUSDT',side:'LONG',openedAt:1,closedAt:2,fills:[{id:'100'}],net:2};let saved={'a:BTCUSDT':{savedAt:0,data:{cycles:[old]}}};const cache=createHistoryCache({scope:()=> 'a',now:()=>1000000,store:{get:()=>saved,set:v=>saved=v},read:async()=>({cycles:[{...old,id:'binance-entry',net:3}]})});cache.invalidate(['BTCUSDT']);await cache.refresh();assert.equal(saved['a:BTCUSDT'].data.cycles.length,1);assert.equal(saved['a:BTCUSDT'].data.cycles[0].id,'app-entry');assert.equal(saved['a:BTCUSDT'].data.cycles[0].net,3);
 });
+
+test('fresh symbol reads and refresh traversal use selective cache APIs instead of cloning all histories',async()=>{
+ const {createHistoryCache}=require('./real-history');const entry={savedAt:1000,generation:0,data:{symbol:'BTCUSDT',cycles:[]}};let reads=0;
+ const cache=createHistoryCache({scope:()=> 'a',now:()=>1001,store:{get:()=>assert.fail('must not copy entire history'),keys:()=>['a:BTCUSDT'],getEntry:key=>{reads++;assert.equal(key,'a:BTCUSDT');return structuredClone(entry);}},read:()=>assert.fail('fresh cache')});
+ assert.equal((await cache.get({symbol:'BTCUSDT'})).symbol,'BTCUSDT');await cache.refresh();assert.equal(reads,2);
+});

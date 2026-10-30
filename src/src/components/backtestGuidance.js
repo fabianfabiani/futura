@@ -1,7 +1,7 @@
 export const definitions={
  minVolume:'Importe negociado en las últimas 24 horas, en millones de USDT. 1000 = 1.000 millones.',
  minPrice:'Precio mínimo del contrato. Con 0 no se aplica este filtro.',
- moveMin:'Porcentaje mínimo de cambio entre el cierre actual y el de hace 30 minutos. Por ejemplo 0,5 admite subidas o bajadas de al menos 0,5%, según el régimen. No es una banda Bollinger ni el recorrido máximo-mínimo. En búsqueda automática, Desde y Hasta generan porcentajes distintos para probar.',
+ moveMin:'Porcentaje mínimo entre el cierre actual y el cierre de hace las horas de cada ventana. Rápido: subida para SHORT. Lento: subida para SHORT o bajada para LONG, excluyendo señales rápidas. Mínimo/Máximo en búsqueda son porcentajes distintos a probar.',
  moveMax:'Límite superior del mismo filtro de 30 minutos. Con 0,3–1,5% solo se admiten variaciones cuya magnitud esté dentro de ese intervalo.',
  surge:'Subida mínima del precio en la ventana de régimen: por ejemplo, 1% respecto del cierre de hace 2 horas para Rápido. Es un filtro distinto del de 30 minutos.',
  fastHours:'Ventana usada para clasificar Rápido. En Lento también se usa para excluir señales rápidas. No es la duración de la operación.',

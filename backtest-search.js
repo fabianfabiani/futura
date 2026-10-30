@@ -9,6 +9,7 @@ function validateSearch(base,input){
  for(const [key,r] of Object.entries(s.ranges||{})){
   if(!RANGES[key])throw Error('Parámetro de búsqueda no permitido: '+key);
   if(key==='slowHours'&&config.mode==='FAST')continue;
+  if(config.signalMode==='WINDOW_CHANGE'&&['surge','moveMax'].includes(key))continue;
   const [low,high,integer]=RANGES[key],a=Number(r.min),b=Number(r.max),step=Number(r.step);
   if([r.min,r.max,r.step].some(v=>v===''||v===null)||![a,b,step].every(Number.isFinite)||a<low||b>high||a>b||step<=0||(integer&&![a,b,step].every(Number.isInteger)))throw Error('Rango inválido: '+key);
   const n=Math.floor((b-a)/step+1e-8)+1;

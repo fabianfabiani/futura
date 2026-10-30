@@ -99,7 +99,7 @@ export function buildGridPlan({
   const lev = positiveNumber(leverage, 1);
   const count = clampInteger(gridOrders, 1, 30, 1);
   const mult = positiveNumber(factor, 1);
-  const progressive=distanceMultiplier!==undefined&&distanceMultiplier!==null&&distanceMultiplier!=='';
+  const progressive=distanceMultiplier!==undefined&&distanceMultiplier!==null&&String(distanceMultiplier).trim()!=='';
   const ratio=progressive?Number(distanceMultiplier):1;
   const step=Number(progressive?initialStepPercent:stepPercent);
   if(count>1&&(!(step>0)||!Number.isFinite(step)||!Number.isFinite(ratio)||(progressive&&(ratio<.9||ratio>1.3))))return {orders:[],totalNotional:0,totalInitialMargin:0};

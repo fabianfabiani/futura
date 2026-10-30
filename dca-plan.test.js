@@ -51,3 +51,9 @@ test('spreadsheet progressive gaps accumulate from G1 independently of amount fa
  }
  for(const patch of [{distanceMultiplier:'0'},{distanceMultiplier:'.8'},{distanceMultiplier:'1.31'},{initialStepPercent:'0'},{initialStepPercent:''},{initialStepPercent:'30',count:4}])assert.throws(()=>gridDistancePercents({count:3,initialStepPercent:'2',distanceMultiplier:'1.1',...patch}));
 });
+
+test('empty distance multiplier ignores inactive initial distance and gives fixed spacing',()=>{
+ const {gridDistancePercents}=require('./dca-plan');
+ for(const distanceMultiplier of ['',undefined,null,'   '])assert.deepEqual(gridDistancePercents({count:5,stepPercent:'2',distanceMultiplier,initialStepPercent:'999'}),['2','4','6','8','10']);
+ assert.throws(()=>gridDistancePercents({count:5,stepPercent:'20',distanceMultiplier:''}),/5 reentradas.*20%.*100%.*G6/);
+});
