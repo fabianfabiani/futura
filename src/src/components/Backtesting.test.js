@@ -91,3 +91,16 @@ test('new research payload uses threshold-only signals and ignores legacy hidden
  await act(async()=>button('Iniciar búsqueda robusta').click());const payload=window.futuraBacktest.optimize.mock.calls[0][0];
  expect(payload.config).toMatchObject({minPrice:0,cooldown:0,thresholdOnly:true});expect(payload.search.ranges).toEqual({moveMin:{min:.3,max:.8,step:.1}});
 });
+
+test('range bounds remain editable and deselecting a window folds its fixed value without disabling the regime',async()=>{
+ localStorage.setItem('fs-backtest-search-v1',JSON.stringify({autoLimit:true,minTrades:20,maxDrawdown:20,ranges:{fastHours:{enabled:true,min:1,max:3,step:1},slowHours:{enabled:true,min:4,max:6,step:1}}}));
+ await render();await act(async()=>button('3. Búsqueda automática').click());await act(async()=>button('Ventanas').click());
+ const input=host.querySelector('[aria-label="Ventana rápida h · SHORT: min"]');expect(input.value).toBe('1');
+ const row=input.parentElement.parentElement.previousElementSibling;await act(async()=>row.querySelector('input[type="checkbox"]').click());
+ expect(host.querySelector('[aria-label="Ventana rápida h · SHORT: min"]')).toBeNull();
+ const fixed=host.querySelector('[aria-label="Ventana rápida h · SHORT: fijo"]');expect(fixed.closest('details').open).toBe(false);expect(fixed.value).toBe('2');
+ const stored=JSON.parse(localStorage.getItem('fs-backtest-search-v1'));expect(stored.ranges.fastHours).toMatchObject({enabled:false,min:1,max:3});
+ const select=host.querySelector('[role="combobox"]');await act(async()=>select.dispatchEvent(new MouseEvent('mousedown',{bubbles:true})));
+ const option=[...document.querySelectorAll('[role="option"]')].find(e=>e.textContent==='Ventana rápida h · SHORT');await act(async()=>option.click());
+ expect(host.querySelector('[aria-label="Ventana rápida h · SHORT: min"]').value).toBe('1');expect(host.querySelector('[aria-label="Ventana rápida h · SHORT: max"]').value).toBe('3');
+});

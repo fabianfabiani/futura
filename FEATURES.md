@@ -167,3 +167,8 @@ Grid y entrada separa Factor de importe, Separación fija %, Separación inicial
 - Ajuste automático de apalancamiento considera una cota del valor nominal del grid SHORT completo, incluidas distancias progresivas, antes de G1. No modifica apalancamiento de posiciones existentes.
 - Backtesting nuevo: variación 30m como porcentaje mínimo (no banda), sin filtro de precio ni pausa adicional. Conserva la condición de subida acumulada del régimen hasta acordar su reemplazo. Resultados antiguos mantienen su configuración.
 - Búsqueda automática: Desde/Hasta, incrementos fijos: órdenes/horas/volumen en millones 1; porcentajes/factor 0,1; retroceso trailing 0,01. No se reutiliza un Paso antiguo oculto.
+
+## 1.3.6 · Rangos de búsqueda más claros
+- Mínimo/Máximo visibles en parámetros explorados; valores fijos plegados al desmarcar. El checkbox explora un rango, no desactiva una condición.
+- Volver a agregar un parámetro conserva sus límites anteriores.
+- Subida acumulada en horas reemplaza el nombre Subida del régimen y muestra un ejemplo de su diferencia con la variación de 30 minutos. Ventanas explica los lados y por qué Lento utiliza ambas ventanas.
