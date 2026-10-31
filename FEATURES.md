@@ -178,3 +178,6 @@ Grid y entrada separa Factor de importe, Separación fija %, Separación inicial
 - Multiplicador vacío (incluidos espacios) ignora la separación progresiva. Error de cobertura indica órdenes y separación para identificar un valor incorrecto.
 - Lectura de historial por par en actualizaciones de cuenta y caché; evita copiar todo el archivo por cada posición. No se borra historial.
 - Backtesting nuevo usa solo Variación por ventana: Rápido subida -> SHORT; Lento subida -> SHORT / bajada -> LONG, excluyendo Rápido. Elimina la segunda condición de 30 minutos y Subida del régimen. Resultados anteriores mantienen su modelo.
+
+## 1.3.8 · Edición de Separación fija %
+- Solo este campo en Config. operaciones conserva el texto mientras se escribe, permite borrarlo y acepta coma o punto decimal. Guarda el número válido al salir o con Enter. Vacío/inválido no sustituye el valor guardado por 1. Multiplicador, separación inicial y estrategia no cambian.

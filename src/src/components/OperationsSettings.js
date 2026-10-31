@@ -83,7 +83,7 @@ export default function OperationsSettings() {
         <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: 'repeat(3,1fr)' }, gap: 2, mt: 1 }}>
           <TextField integer label="Órdenes totales" type="number" value={settings.gridOrders} disabled={!settings.gridEnabled}
             onChange={numeric('gridOrders')} inputProps={{ min: 1, max: isReal?21:30 }} />
-          <GridDistanceFields step={settings.gridStepPercent} initial={settings.gridInitialStepPercent??1.8} multiplier={settings.gridDistanceMultiplier??''} onStep={v=>update('gridStepPercent',v)} onInitial={v=>update('gridInitialStepPercent',v)} onMultiplier={v=>update('gridDistanceMultiplier',v)} disabled={!settings.gridEnabled}/>
+          <GridDistanceFields fixedDraft step={settings.gridStepPercent} initial={settings.gridInitialStepPercent??1.8} multiplier={settings.gridDistanceMultiplier??''} onStep={v=>update('gridStepPercent',v)} onInitial={v=>update('gridInitialStepPercent',v)} onMultiplier={v=>update('gridDistanceMultiplier',v)} disabled={!settings.gridEnabled}/>
           <TextField label="Factor de importe" type="number" value={settings.gridFactor}
             disabled={!settings.gridEnabled} inputProps={{ min: 0.00000001, step: 0.01 }} onChange={numeric('gridFactor')} />
         </Box>

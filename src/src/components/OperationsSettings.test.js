@@ -45,3 +45,13 @@ test('close notice is exclusive and Binance connection stays expanded',()=>{
  choose('OFF');expect(mockSave).toHaveBeenLastCalledWith(expect.objectContaining({closeSoundEnabled:false,closeVoiceEnabled:false}));
  expect(host.textContent).toContain('Cuenta Binance');expect(host.querySelector('details')).toBe(null);
 });
+
+
+test('fixed separation can be erased and replaced without restoring 1 or dropping the decimal',()=>{
+ mockSettings.sizeUnit='MARGIN_USDT';mockSettings.gridStepPercent=1;act(()=>root.render(<OperationsSettings/>));const input=field('Separación fija %');
+ act(()=>Simulate.focus(input));
+ for(const value of ['', '2', '2,', '2,7']){act(()=>Simulate.change(input,{target:{value}}));expect(input.value).toBe(value);expect(mockSave).not.toHaveBeenCalled();}
+ act(()=>Simulate.blur(input,{target:{value:'2,7'}}));expect(mockSave).toHaveBeenLastCalledWith({...mockSettings,gridStepPercent:'2.7'});
+ mockSave.mockClear();act(()=>Simulate.focus(input));act(()=>Simulate.change(input,{target:{value:''}}));act(()=>Simulate.blur(input,{target:{value:''}}));expect(input.value).toBe('');expect(mockSave).not.toHaveBeenCalled();
+ act(()=>Simulate.change(input,{target:{value:'3.5'}}));act(()=>Simulate.keyDown(input,{key:'Enter'}));expect(mockSave).toHaveBeenLastCalledWith({...mockSettings,gridStepPercent:'3.5'});
+});
