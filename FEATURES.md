@@ -173,8 +173,8 @@ Grid y entrada separa Factor de importe, Separación fija %, Separación inicial
 - Volver a agregar un parámetro conserva sus límites anteriores.
 - Subida acumulada en horas reemplaza el nombre Subida del régimen y muestra un ejemplo de su diferencia con la variación de 30 minutos. Ventanas explica los lados y por qué Lento utiliza ambas ventanas.
 
-## 1.3.7 · Decimales del grid, rendimiento y señal por ventana
-- Corrección crítica: Config. operaciones conserva el decimal del grid mientras se escribe y guarda al salir/Enter. Evita transformar 2.7 en 27 por normalización por tecla. No modifica valores ya guardados automáticamente.
+## 1.3.7 · Rendimiento y señal por ventana
+- Separación fija conserva su edición anterior por pedido del usuario. El 27% fue un valor introducido por error, corregido por el usuario a 2,7%; no se migran valores automáticamente.
 - Multiplicador vacío (incluidos espacios) ignora la separación progresiva. Error de cobertura indica órdenes y separación para identificar un valor incorrecto.
 - Lectura de historial por par en actualizaciones de cuenta y caché; evita copiar todo el archivo por cada posición. No se borra historial.
 - Backtesting nuevo usa solo Variación por ventana: Rápido subida -> SHORT; Lento subida -> SHORT / bajada -> LONG, excluyendo Rápido. Elimina la segunda condición de 30 minutos y Subida del régimen. Resultados anteriores mantienen su modelo.

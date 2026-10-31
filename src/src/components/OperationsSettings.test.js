@@ -45,11 +45,3 @@ test('close notice is exclusive and Binance connection stays expanded',()=>{
  choose('OFF');expect(mockSave).toHaveBeenLastCalledWith(expect.objectContaining({closeSoundEnabled:false,closeVoiceEnabled:false}));
  expect(host.textContent).toContain('Cuenta Binance');expect(host.querySelector('details')).toBe(null);
 });
-
-
-test('grid decimal edits do not publish partial values and an empty multiplier restores fixed spacing',()=>{
- act(()=>root.render(<OperationsSettings/>));const input=field('Separación fija %');act(()=>Simulate.focus(input));
- for(const value of ['','2','2.','2.7']){act(()=>Simulate.change(input,{target:{value}}));expect(input.value).toBe(value);expect(mockSave).not.toHaveBeenCalled();}
- act(()=>Simulate.blur(input,{target:{value:'2.7'}}));expect(mockSave).toHaveBeenLastCalledWith(expect.objectContaining({gridStepPercent:'2.7'}));
- mockSave.mockClear();const multiplier=field('Multiplicador de distancia');act(()=>Simulate.focus(multiplier));act(()=>Simulate.change(multiplier,{target:{value:''}}));act(()=>Simulate.blur(multiplier,{target:{value:''}}));expect(mockSave).toHaveBeenLastCalledWith(expect.objectContaining({gridDistanceMultiplier:''}));
-});
