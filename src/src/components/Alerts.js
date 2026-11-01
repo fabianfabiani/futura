@@ -8,12 +8,18 @@ import { alpha } from '@mui/material/styles';
 export default function Alerts() {
   const navigate = useNavigate();
   const { setSelectedSymbol } = useTrading();
-  const { alerts, setAlerts, scanning, status, profiles } = useMarket();
+  const { alerts, setAlerts, scanning, status, profiles, lastUpdate, scannerDiagnostics:diagnostics={} } = useMarket();
   return <Paper sx={{ p: 2 }}>
     <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, flexWrap: 'wrap', mb: 2 }}>
       <Typography variant="body2" color="text.secondary">{(profiles || []).filter(p => p.enabled).map(p => `${p.name}: ${p.threshold}% / ${p.windowMinutes} min`).join(' · ') || 'Sin alertas ON'}</Typography>
       {scanning && status !== 'connected' && <Typography variant="caption" color="warning.main" role="status">Esperando conexión</Typography>}
       {!!alerts.length && <Button sx={{ ml: 'auto' }} onClick={() => setAlerts([])}>Limpiar</Button>}
+    </Box>
+    <Box role="status" sx={{mb:1,fontSize:13,color:'text.secondary'}}>
+      Última actualización: {lastUpdate?new Date(lastUpdate).toLocaleTimeString():'sin datos'} · Pares elegibles: {diagnostics.eligible||0} · Descartados por precio/volumen: {diagnostics.discarded||0}
+      {scanning&&<> · Precarga: {diagnostics.loaded||0} pares listos / {diagnostics.pending||0} perfiles pendientes</>}
+      {' · '}Reconexiones: {diagnostics.resets||0}{diagnostics.reason&&' · '+diagnostics.reason}
+      {!!diagnostics.lastError&&<Typography variant="body2" color="warning.main">Precarga incompleta: {diagnostics.lastError} Los pares sin histórico siguen desde los precios recibidos en vivo.</Typography>}
     </Box>
     <Table size="small"><TableHead><TableRow>
       <TableCell>Alerta</TableCell><TableCell>Fecha</TableCell><TableCell>Tipo</TableCell><TableCell>Par</TableCell>

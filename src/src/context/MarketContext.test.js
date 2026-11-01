@@ -9,6 +9,7 @@ jest.mock('../services/alertSound', () => ({ __esModule: true, SOUND_OPTIONS: je
 jest.mock('../services/binanceService', () => ({
   getActiveUsdtPerpetuals: jest.fn(),
   getReferencePrice: jest.fn(),
+  getAlertWindow: jest.fn(),
   connect: jest.fn(),
   disconnect: jest.fn()
 }));
@@ -41,6 +42,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   binance.getActiveUsdtPerpetuals.mockResolvedValue(['BTCUSDT', 'ETHUSDT']);
   binance.getReferencePrice.mockResolvedValue(100);
+  binance.getAlertWindow.mockResolvedValue([]);
   binance.connect.mockImplementation((onTick, onStatus) => { receive = onTick; connectionStatus = onStatus; });
   alertSound.unlock.mockResolvedValue(undefined);
   alertSound.play.mockResolvedValue(undefined);

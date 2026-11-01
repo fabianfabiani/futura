@@ -122,3 +122,17 @@ test('wrong market types, invalid prices and rejected symbols cannot signal heal
   sockets[0].onmessage({ data: payload(100) });
   expect(status).not.toHaveBeenCalledWith('connected');
 });
+
+
+test('alert warmup reads public 1m candles and never seeds unfinished or future extremes',async()=>{
+ const now=Date.UTC(2026,10,1,12,30,30);jest.setSystemTime(now);const t=Date.UTC(2026,10,1,12,29);
+ service.json=jest.fn().mockResolvedValue([[t,'100','104','99','102','10',t+59999],[t+60000,'102','200','1','103','20',t+119999]]);
+ const points=await service.getAlertWindow('BTCUSDT',30);expect(service.json.mock.calls[0][0]).toContain('interval=1m&startTime='+Date.UTC(2026,10,1,12,1));
+ expect(points.map(p=>p.price)).toEqual([100,99,104,102]);expect(points.every(p=>p.startedAt<now)).toBe(true);
+});
+test('malformed and missing internal candles fail warmup rather than imply full coverage',async()=>{
+ const now=Date.UTC(2026,10,1,12,30);jest.setSystemTime(now);const t=now-600000;
+ service.json=jest.fn().mockResolvedValue([[t,'100','104','99','102','10',t+59999],[t+120000,'102','103','101','102','20',t+179999]]);
+ await expect(service.getAlertWindow('BTCUSDT',30)).rejects.toThrow('Faltan velas');
+ service.json.mockResolvedValue([[t,'100','1','99','102','10',t+59999]]);await expect(service.getAlertWindow('BTCUSDT',30)).rejects.toThrow('Velas inválidas');
+});

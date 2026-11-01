@@ -285,3 +285,27 @@ test('old missing OPEN is archived flat without inventing a rejection or resendi
   else{const result=await engine.reconcile();assert.equal(pending,null);assert.equal(result.status,'RECONCILED_FLAT');assert.equal(result.historicalOutcome,'UNKNOWN');assert.equal(result.executedQty,undefined);assert.equal(records.length,1);}
  }
 });
+
+
+test('legacy BIRBUSDT CLOSE archives only fully verified flat exposure, never replays or invents a fill',async()=>{
+ for(const obstruction of ['', 'position','open','conditional','missingIdentity','wrongIdentity','revision','legacyMigration','missingRecord','network','history','truncated','malformed','changedDuring']){
+  const original={id:'fs-1cfd499e90864c9194283a2319646643',symbol:'BIRBUSDT',action:'CLOSE',entryType:'MARKET',side:'BUY',quantity:'4696',createdAt:1792772838242,previousPosition:{symbol:'BIRBUSDT',quantity:'-4696'}};
+  let pending={...original},changed=false;const records=[{...original,status:'UNKNOWN'}],calls=[];
+  const client={snapshot:async()=>{if(obstruction==='changedDuring')changed=true;return {positions:obstruction==='position'?[{symbol:'BIRBUSDT',quantity:'-1'}]:[]};},signed:async(path,params,method='GET')=>{
+   calls.push({path,params,method});assert.equal(method,'GET');
+   if(path.endsWith('/order'))throw Object.assign(Error('missing'),{code:-2013});
+   if(obstruction==='network')throw Error('offline');
+   if(path.endsWith('/allOrders')){assert.equal(params.startTime,original.createdAt-60000);return obstruction==='history'?[{symbol:original.symbol,clientOrderId:original.id}]:obstruction==='truncated'?Array(1000).fill({symbol:original.symbol,clientOrderId:'other'}):obstruction==='malformed'?{}:[];}
+   return obstruction==='open'&&path.endsWith('/openOrders')||obstruction==='conditional'&&path.endsWith('/openAlgoOrders')?[{symbol:original.symbol}]:[];
+  }};
+  if(obstruction==='wrongIdentity')pending.credentialFingerprint='other';
+  if(obstruction==='revision')pending.credentialRevision=2;
+  const engine=createDemoOrders({client,credentialRevision:()=>1,credentialBinding:()=>obstruction==='missingIdentity'?null:{fingerprint:changed?'changed':'bound-key',revision:1,initialBinding:obstruction!=='legacyMigration'},journal:{get:()=>pending,set:r=>pending=r,history:()=>obstruction==='missingRecord'?[]:records,record:r=>records.push(r)}});
+  await assert.rejects(engine.reconcile());assert.ok(pending);
+  if(!pending.notFoundAt)continue;
+  await assert.rejects(engine.reconcile());assert.equal(calls.filter(c=>c.path.endsWith('/allOrders')).length,0);
+  pending.notFoundAt-=6000;
+  if(obstruction){await assert.rejects(engine.reconcile());assert.ok(pending);}
+  else{const result=await engine.reconcile();assert.equal(pending,null);assert.equal(result.status,'RECONCILED_FLAT');assert.equal(result.historicalOutcome,'UNKNOWN');assert.equal(result.executedQty,undefined);assert.equal(records[0].status,'UNKNOWN');}
+ }
+});

@@ -3,7 +3,8 @@ import binance from '../services/binanceService';
 import alertSound from '../services/alertSound';
 import { loadHistoryCache, readSymbolHistory } from '../services/historyCache';
 
-import { PROFILE_KEY, signalSettings, scanRule, soundSettings } from '../services/alertProfiles';
+import {createAlertScanner} from '../services/scannerWarmup';
+import { PROFILE_KEY, signalSettings, soundSettings } from '../services/alertProfiles';
 
 const C = createContext(null);
 const DEFAULT = { threshold: 5, windowMinutes: 30, minPrice: 0, minVolume: 0, whitelist: '',
@@ -24,11 +25,9 @@ export function MarketProvider({ children }) {
     localStorage.setItem(PROFILE_KEY, JSON.stringify(value));
     const previous = currentProfiles();
     const signature = p => p ? JSON.stringify({ ...signalSettings(p), enabled: p.enabled }) : null;
-    for (const key of refs.current.keys()) {
-      const id = key.slice(0, key.indexOf(':'));
-      if (signature(previous.find(p => p.id === id)) !== signature(value.find(p => p.id === id))) refs.current.delete(key);
-    }
+    const changed=JSON.stringify(previous.map(signature))!==JSON.stringify(value.map(signature));
     profilesRef.current = value; setProfilesState(value);
+    if(changed)scannerRef.current?.refresh();
   };
   const saveProfile = (value, id) => {
     const rule = { ...signalSettings(value), ...soundSettings(value) }, previous = currentProfiles();
@@ -47,7 +46,8 @@ export function MarketProvider({ children }) {
   const [status, setStatus] = useState('connecting');
   const [scanning, setScanning] = useState(false);
   const scanRef = useRef(false);
-  const refs = useRef(new Map());
+  const scannerRef = useRef(null);
+  const [scannerDiagnostics,setScannerDiagnostics]=useState({});
   const activeSymbols = useRef(new Set());
   const [alerts, setAlerts] = useState([]);
   const [history, setHistory] = useState(loadHistoryCache);
@@ -66,7 +66,7 @@ export function MarketProvider({ children }) {
     settingsRef.current = value;
     setSettingsState(value);
     localStorage.setItem('fs-settings', JSON.stringify(value));
-    if (changedSignal) refs.current.clear();
+    if (changedSignal) scannerRef.current?.refresh();
   };
 
   const enableAudio = async () => {
@@ -96,29 +96,17 @@ export function MarketProvider({ children }) {
     const controller = new AbortController();
     const soundReady = () => { if (live) { setAudioStatus('ready'); setAudioError(''); } };
     const soundFailed = error => { if (live) { setAudioStatus('error'); setAudioError(error.message); } };
-    const process = tick => {
-      if (!scanRef.current || !activeSymbols.current.has(tick.symbol)) return;
-      const now = Date.now();
-      const generated = [];
-      for (const rule of currentProfiles()) {
-        const key = rule.id + ':' + tick.symbol;
-        const result = scanRule(rule, tick, refs.current.get(key), now);
-        if (result.reference) refs.current.set(key, result.reference); else refs.current.delete(key);
-        if (result.change === undefined) continue;
-        const type = result.change > 0 ? 'SHORT' : 'LONG';
-        generated.push({ id: key + '-' + now, profileId: rule.id, profileName: rule.name, type,
-          direction: result.change > 0 ? 'UP' : 'DOWN', symbol: tick.symbol, change: result.change,
-          volume24h: tick.volume24h, price: tick.price, timestamp: now, sound: soundSettings(rule) });
-      }
-      if (!generated.length) return;
-      setAlerts(old => [...generated, ...old].slice(0, 1000));
-      for (const alert of generated) {
-        const s = alert.sound;
-        if (!s.soundEnabled || s.soundVolume <= 0) continue;
-        (s.voiceEnabled?alertSound.announce(alert.type,alert.symbol,s.soundVolume):alertSound.play(alert.type === 'LONG' ? s.longSound : s.shortSound, s.soundVolume))
-          .then(soundReady).catch(soundFailed);
-      }
-    };
+    const scanner=createAlertScanner({rules:currentProfiles,load:(symbol,minutes,signal)=>binance.getAlertWindow(symbol,minutes,signal),emit:(rule,tick,change,now)=>{
+      if(!live)return;
+      const type=change>0?'SHORT':'LONG';
+      const alert={id:rule.id+':'+tick.symbol+'-'+now,profileId:rule.id,profileName:rule.name,type,
+        direction:change>0?'UP':'DOWN',symbol:tick.symbol,change,volume24h:tick.volume24h,price:tick.price,timestamp:now,sound:soundSettings(rule)};
+      setAlerts(old=>[alert,...old].slice(0,1000));
+      const s=alert.sound;
+      if(s.soundEnabled&&s.soundVolume>0)(s.voiceEnabled?alertSound.announce(type,tick.symbol,s.soundVolume):alertSound.play(type==='LONG'?s.longSound:s.shortSound,s.soundVolume)).then(soundReady).catch(soundFailed);
+    }});
+    scannerRef.current=scanner;
+    let connectionWasHealthy=false;
 
     const refreshHistory = async () => {
       if (!live || historyBusy) return;
@@ -134,6 +122,8 @@ export function MarketProvider({ children }) {
       let retryAfterMs = 0;
       const worker = async () => {
         while (live && !retryAfterMs && index < symbols.length) {
+          // Startup alert windows take priority over decorative 1h/4h/12h data.
+          if(scanner.busy()){await new Promise(resolve=>setTimeout(resolve,250));continue;}
           const symbol = symbols[index++];
           try {
             const [h1, h4, h12] = await Promise.all([1, 4, 12].map(hours =>
@@ -178,13 +168,13 @@ export function MarketProvider({ children }) {
           if (!live || !activeSymbols.current.has(tick.symbol)) return false;
           marketRef.current[tick.symbol] = tick;
           lastTick.current = tick.timestamp;
-          process(tick);
+          scanner.accept(tick);
           return true;
         }, value => {
           if (!live) return;
           setStatus(value);
-          // A data gap must not produce an alert against an old baseline.
-          if (value !== 'connected' && value !== 'waiting') refs.current.clear();
+          if(value==='connected')connectionWasHealthy=true;
+          else if(value!=='waiting'&&connectionWasHealthy){connectionWasHealthy=false;scanner.disconnected();}
         });
         refreshHistory();
       } catch (error) {
@@ -198,6 +188,7 @@ export function MarketProvider({ children }) {
     const publishTimer = setInterval(() => {
       setMarket({ ...marketRef.current });
       setLastUpdate(lastTick.current);
+      setScannerDiagnostics(scanner.snapshot());
     }, 1000);
     return () => {
       live = false;
@@ -205,6 +196,7 @@ export function MarketProvider({ children }) {
       clearTimeout(retryTimer);
       clearTimeout(historyTimer);
       clearInterval(publishTimer);
+      scanner.dispose();scannerRef.current=null;
       binance.disconnect();
       retryHistoryRef.current = () => {};
     };
@@ -215,22 +207,19 @@ export function MarketProvider({ children }) {
   const start = () => {
     if (currentProfiles().some(p => p.enabled && p.soundEnabled && p.soundVolume > 0)) enableAudio();
     if (status !== 'connected' || !lastTick.current || Date.now() - lastTick.current > 15000) return;
-    refs.current.clear();
-    for (const tick of Object.values(marketRef.current)) {
-      for (const rule of currentProfiles().filter(p => p.enabled)) refs.current.set(rule.id + ':' + tick.symbol, { price: tick.price, startedAt: Date.now() });
-    }
+    scannerRef.current?.start();
     scanRef.current = true;
     setScanning(true);
   };
   const stop = () => {
     scanRef.current = false;
     setScanning(false);
-    refs.current.clear();
+    scannerRef.current?.stop();
   };
 
   return <C.Provider value={{ profiles: profiles ?? currentProfiles(), saveProfile, toggleProfile, deleteProfile, isAlertEnabled, settings, setSettings, market, status, scanning, start, stop,
     alerts, setAlerts, history, historyStatus, historyRetryAt, historyProgress,
-    retryHistory: () => retryHistoryRef.current(), audioStatus, audioError, enableAudio, testSound, lastUpdate }}>{children}</C.Provider>;
+    retryHistory: () => retryHistoryRef.current(), audioStatus, audioError, enableAudio, testSound, lastUpdate, scannerDiagnostics }}>{children}</C.Provider>;
 }
 
 export const useMarket = () => useContext(C);

@@ -52,7 +52,7 @@ function reductionQuantity(position, percent, filters) {
   validateQuantity(format(quantity),filters);validateQuantity(format(original-quantity),filters);
   return format(quantity);
 }
-function createDemoOrders({ client, journal, protection, trailing, dca, gridStore, credentialRevision, gridExecutionMode="EXCHANGE", onOrderPlan=()=>{}, externalEditStore }) {
+function createDemoOrders({ client, journal, protection, trailing, dca, gridStore, credentialRevision, gridExecutionMode="EXCHANGE", credentialBinding, onOrderPlan=()=>{}, externalEditStore }) {
   let editMemory=[];const externalEdits=require('./external-order-edits').createExternalEdits({client,credentialRevision,store:externalEditStore||{get:()=>editMemory,set:r=>editMemory=r}});
   let busy = false;
   let background = null, manualWaiting = false, automaticWaiting = 0;
@@ -183,6 +183,7 @@ function createDemoOrders({ client, journal, protection, trailing, dca, gridStor
     return record;
   }
   async function reconcileEntry(entry) {
+    if(entry.credentialFingerprint&&entry.credentialFingerprint!==credentialBinding?.()?.fingerprint)throw Error('La cuenta del envío pendiente no coincide con las credenciales actuales. No se consultó ni repitió el envío.');
     try {
       const order = await client.signed('/fapi/v1/order', {symbol:entry.symbol,origClientOrderId:entry.id});
       return await remember(entry,order);
@@ -193,26 +194,39 @@ function createDemoOrders({ client, journal, protection, trailing, dca, gridStor
       const now=Date.now(),revision=credentialRevision?.()??0;
       if(error.code!==-2013)throw error;
       if(entry.credentialRevision!==undefined&&entry.credentialRevision!==revision)throw Error('El envío pendiente de '+entry.symbol+' pertenece a otra revisión de claves. No se puede confirmar su ausencia con estas credenciales. Conservá el registro para diagnosticarlo; no vuelvas a enviar la orden.');
-      if(entry.action!=='OPEN' || !Number.isSafeInteger(entry.createdAt) ||
+      const closing=entry.action==='CLOSE';
+      const binding=closing?credentialBinding?.():null;
+      if(closing){
+        const prior=Number(entry.previousPosition?.quantity);
+        const legacy=!entry.credentialFingerprint;
+        const matchingRecord=journal.history?.().some(r=>r.id===entry.id&&r.symbol===entry.symbol&&r.action==='CLOSE'&&r.createdAt===entry.createdAt&&r.side===entry.side&&r.quantity===entry.quantity&&r.entryType===entry.entryType);
+        if(!binding?.fingerprint||binding.revision!==revision||
+          (entry.credentialFingerprint&&entry.credentialFingerprint!==binding.fingerprint)||
+          (legacy&&(!binding.initialBinding||!matchingRecord))||
+          entry.entryType!=='MARKET'||!Number.isFinite(prior)||prior===0||
+          Math.abs(prior)!==Number(entry.quantity)||entry.side!==(prior<0?'BUY':'SELL'))
+          throw Error('El cierre pendiente de '+entry.symbol+' no tiene identidad de cuenta o datos de origen suficientes. Se conserva para revisión; no se reenvió.');
+      }
+      if(!['OPEN','CLOSE'].includes(entry.action) || !Number.isSafeInteger(entry.createdAt) ||
           now-entry.createdAt<60000)throw Error('Binance no encuentra el envío pendiente de '+entry.symbol+', pero su tipo o antigüedad requiere revisión del registro antes de liberarlo. No se repitió la orden.');
-      if(!entry.notFoundAt || entry.notFoundRevision!==revision){
-        journal.set({...entry,notFoundAt:now,notFoundRevision:revision});
+      if(!entry.notFoundAt || entry.notFoundRevision!==revision || (closing&&entry.notFoundFingerprint!==binding.fingerprint)){
+        journal.set({...entry,notFoundAt:now,notFoundRevision:revision,...(closing?{notFoundFingerprint:binding.fingerprint}:{})});
         throw Error('Binance no encuentra el envío; se verificará nuevamente antes de liberar el bloqueo.');
       }
       if(now-entry.notFoundAt<5000)throw error;
       const historicalUnknown=now-entry.createdAt>6*86400000;
       const [history,open,conditional,account]=await Promise.all([
-        client.signed('/fapi/v1/allOrders',{symbol:entry.symbol,startTime:historicalUnknown?now-6*86400000:entry.createdAt-60000,endTime:now,limit:1000}),
+        client.signed('/fapi/v1/allOrders',{symbol:entry.symbol,startTime:closing?entry.createdAt-60000:historicalUnknown?now-6*86400000:entry.createdAt-60000,endTime:closing?Math.min(now,entry.createdAt+6*86400000-60000):now,limit:1000}),
         client.signed('/fapi/v1/openOrders',{symbol:entry.symbol}),client.signed('/fapi/v1/openAlgoOrders',{symbol:entry.symbol}),client.snapshot()
       ]);
       if(!Array.isArray(history)||history.length>=1000||history.some(o=>o.symbol!==entry.symbol||typeof o.clientOrderId!=='string')||
           history.some(o=>o.clientOrderId===entry.id)||!Array.isArray(open)||open.length||!Array.isArray(conditional)||conditional.length||
           !Array.isArray(account.positions)||account.positions.some(p=>p.symbol===entry.symbol)||
-          revision!==(credentialRevision?.()??0)||journal.get()?.id!==entry.id)throw Error('No se pudo confirmar la ausencia del envío; se conserva el bloqueo para evitar duplicados.');
-      if(historicalUnknown){
+          revision!==(credentialRevision?.()??0)||(closing&&credentialBinding?.()?.fingerprint!==binding.fingerprint)||journal.get()?.id!==entry.id)throw Error('No se pudo confirmar la ausencia del envío; se conserva el bloqueo para evitar duplicados.');
+      if(historicalUnknown||closing){
         // Old orders can be purged by Binance. Resolve current exposure, never
         // invent a past rejection/fill or replay the original intent.
-        const resolved={...entry,status:'RECONCILED_FLAT',historicalOutcome:'UNKNOWN',workingLimit:false,reconciliationPending:false,gridIntentCanceled:true,updatedAt:now,resolution:'Envío antiguo archivado: Binance confirma el par sin posición ni órdenes abiertas. Resultado histórico desconocido; no se reenvió la orden.'};
+        const resolved={...entry,status:'RECONCILED_FLAT',historicalOutcome:'UNKNOWN',...(closing?{reconciledCredentialFingerprint:binding.fingerprint,priorStatus:entry.status||'UNKNOWN'}:{}),workingLimit:false,reconciliationPending:false,gridIntentCanceled:true,updatedAt:now,resolution:'Envío ambiguo archivado: Binance confirma el par sin posición ni órdenes abiertas. Resultado histórico desconocido; no se reenvió la orden.'};
         journal.record?.(resolved);
         journal.set(null);
         return resolved;
@@ -326,7 +340,7 @@ function createDemoOrders({ client, journal, protection, trailing, dca, gridStor
         type: entryType, quantity, ...(entryType==='LIMIT'?{price:String(input.limitPrice),timeInForce:'GTC'}:{}),newClientOrderId: id, newOrderRespType: 'RESULT',
         ...(['CLOSE','REDUCE'].includes(action) ? { reduceOnly: 'true' } : {}) };
       // Persist BEFORE dispatch. Ambiguous responses never cause an automatic resend.
-      const entry = { id, symbol, action, entryType, credentialRevision:credentialRevision?.()??0, takerCommissionRate:estimate?.takerCommissionRate, side: params.side, quantity, protection: requestedProtection, createdAt: Date.now(), ...(input.gridIntent?{gridIntent:input.gridIntent}:{}), ...(input.autoSignalId?{autoSignalId:input.autoSignalId}:{}),...(input.strategyId?{strategyId:input.strategyId}:{}),
+      const entry = { id, symbol, action, entryType, credentialRevision:credentialRevision?.()??0, credentialFingerprint:credentialBinding?.()?.fingerprint, takerCommissionRate:estimate?.takerCommissionRate, side: params.side, quantity, protection: requestedProtection, createdAt: Date.now(), ...(input.gridIntent?{gridIntent:input.gridIntent}:{}), ...(input.autoSignalId?{autoSignalId:input.autoSignalId}:{}),...(input.strategyId?{strategyId:input.strategyId}:{}),
         ...(['CLOSE','REDUCE','ADD'].includes(action)?{previousPosition:{...position},protectionGroupId:reductionGroup?.id,...(action==='ADD'?{lastTradeId}: {})}:{}),
         ...(trailingRow ? { trailingId: trailingRow.id } : {}) };
       journal.set(entry);

@@ -48,18 +48,18 @@ test('robust search starts an isolated job with ranges and supports cancellation
  expect(button('Iniciar búsqueda robusta').disabled).toBe(true);
  await act(async()=>button('Cancelar búsqueda').click());expect(window.futuraBacktest.cancel).toHaveBeenCalledTimes(1);
 });
-test('navigation restores both the active main tab and the search group after remount',async()=>{
- await render();await act(async()=>button('3. Búsqueda automática').click());await act(async()=>button('Salidas').click());
- await manual();await act(async()=>button('3. Búsqueda automática').click());expect(button('Salidas').getAttribute('aria-selected')).toBe('true');
- act(()=>root.unmount());root=createRoot(host);await render();
- expect(button('3. Búsqueda automática').getAttribute('aria-selected')).toBe('true');expect(button('Salidas').getAttribute('aria-selected')).toBe('true');
- expect(host.querySelector('[aria-label="TP % (0 apaga): step"]')).toBeNull();
+test('automatic tab survives navigation and shows every group without inner tabs or checkboxes',async()=>{
+ await render();await act(async()=>button('3. Búsqueda automática').click());
+ expect(host.querySelectorAll('input[type="checkbox"]')).toHaveLength(0);
+ for(const label of ['Volumen 24 h · millones USDT','Ventana rápida h · SHORT','Órdenes incluyendo G1','Stop loss %'])expect(host.querySelector(`[aria-label="${label}: min"]`)).not.toBeNull();
+ await manual();await act(async()=>button('3. Búsqueda automática').click());act(()=>root.unmount());root=createRoot(host);await render();
+ expect(button('3. Búsqueda automática').getAttribute('aria-selected')).toBe('true');expect(host.querySelector('[aria-label="TP % (0 apaga): step"]')).toBeNull();
 });
 test('BTC example fills shared data and automatic ranges without submitting or modifying trading',async()=>{
  window.futuraBacktest.optimize=jest.fn();await render();await act(async()=>button('Cargar ejemplo BTC para investigar').click());
  expect(host.querySelector('input[name="minVolume"]')).toBeNull();
  const c=JSON.parse(localStorage.getItem('fs-backtest-draft-v1'));expect(c.budget).toBe(100);expect(c.leverage).toBe(2);expect(c.surge).toBe(1);
- await act(async()=>button('3. Búsqueda automática').click());expect(host.textContent).toContain('180');expect(host.querySelector('[aria-label="Órdenes incluyendo G1: step"]')).toBeNull();await act(async()=>button('Entrada').click());expect(host.textContent).not.toContain('Valor fijo compartido');expect(host.textContent).toContain('No hay rangos seleccionados');
+ await act(async()=>button('3. Búsqueda automática').click());expect(host.textContent).toContain('180');expect(host.querySelector('[aria-label="Órdenes incluyendo G1: step"]')).toBeNull();expect(host.textContent).not.toContain('Valor fijo compartido');expect(host.querySelector('[aria-label="Volumen 24 h · millones USDT: min"]').value).toBe('1000');
  expect(window.futuraBacktest.start).not.toHaveBeenCalled();expect(window.futuraBacktest.optimize).not.toHaveBeenCalled();
  expect(host.querySelector('[aria-label="Órdenes incluyendo G1: step"]')).toBeNull();
 });
@@ -75,11 +75,11 @@ test('manual and automatic strategies are independent while capital remains shar
  expect(host.querySelector('input[name="orders"]')).toBeNull();expect(host.querySelector('input[name="moveMin"]')).toBeNull();
  const change=async(input,value)=>act(async()=>{Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,value);input.dispatchEvent(new Event('input',{bubbles:true}));});
  await change(host.querySelector('input[name="budget"]'),'75');await manual();await change(host.querySelector('input[name="moveMin"]'),'2');
- await act(async()=>button('3. Búsqueda automática').click());await act(async()=>button('Entrada').click());
- const fixed=host.querySelector('[aria-label="Variación por ventana %: fijo"]');expect(fixed.value).toBe('4');await change(fixed,'0.5');
+ await act(async()=>button('3. Búsqueda automática').click());
+ const fixed=host.querySelector('[aria-label="Variación por ventana %: min"]');expect(fixed.value).toBe('4');await change(fixed,'0.5');await change(host.querySelector('[aria-label="Variación por ventana %: max"]'),'0.5');
  await act(async()=>button('Iniciar búsqueda robusta').click());const payload=window.futuraBacktest.optimize.mock.calls[0][0];expect(payload.config.moveMin).toBe(.5);expect(Number(payload.config.budget)).toBe(75);
  await manual();expect(host.querySelector('input[name="moveMin"]').value).toBe('2');
- act(()=>root.unmount());root=createRoot(host);await render();await act(async()=>button('3. Búsqueda automática').click());expect(host.querySelector('[aria-label="Variación por ventana %: fijo"]').value).toBe('0.5');
+ act(()=>root.unmount());root=createRoot(host);await render();await act(async()=>button('3. Búsqueda automática').click());expect(host.querySelector('[aria-label="Variación por ventana %: min"]').value).toBe('0.5');
 });
 
 test('new research payload uses threshold-only signals and ignores legacy hidden filters and steps',async()=>{
@@ -92,15 +92,13 @@ test('new research payload uses threshold-only signals and ignores legacy hidden
  expect(payload.config).toMatchObject({minPrice:0,cooldown:0,thresholdOnly:true});expect(payload.search.ranges).toEqual({moveMin:{min:.3,max:.8,step:.1}});
 });
 
-test('range bounds remain editable and deselecting a window folds its fixed value without disabling the regime',async()=>{
- localStorage.setItem('fs-backtest-search-v1',JSON.stringify({autoLimit:true,minTrades:20,maxDrawdown:20,ranges:{fastHours:{enabled:true,min:1,max:3,step:1},slowHours:{enabled:true,min:4,max:6,step:1}}}));
- await render();await act(async()=>button('3. Búsqueda automática').click());await act(async()=>button('Ventanas').click());
- const input=host.querySelector('[aria-label="Ventana rápida h · SHORT: min"]');expect(input.value).toBe('1');
- const row=input.parentElement.parentElement.previousElementSibling;await act(async()=>row.querySelector('input[type="checkbox"]').click());
- expect(host.querySelector('[aria-label="Ventana rápida h · SHORT: min"]')).toBeNull();
- const fixed=host.querySelector('[aria-label="Ventana rápida h · SHORT: fijo"]');expect(fixed.closest('details').open).toBe(false);expect(fixed.value).toBe('2');
- const stored=JSON.parse(localStorage.getItem('fs-backtest-search-v1'));expect(stored.ranges.fastHours).toMatchObject({enabled:false,min:1,max:3});
- const select=host.querySelector('[role="combobox"]');await act(async()=>select.dispatchEvent(new MouseEvent('mousedown',{bubbles:true})));
- const option=[...document.querySelectorAll('[role="option"]')].find(e=>e.textContent==='Ventana rápida h · SHORT');await act(async()=>option.click());
- expect(host.querySelector('[aria-label="Ventana rápida h · SHORT: min"]').value).toBe('1');expect(host.querySelector('[aria-label="Ventana rápida h · SHORT: max"]').value).toBe('3');
+test('blank optional ranges are ignored while missing required ranges block submission',async()=>{
+ window.futuraBacktest.optimize=jest.fn().mockResolvedValue({status:'IDLE'});await render();await act(async()=>button('3. Búsqueda automática').click());
+ const change=async(label,k,value)=>act(async()=>{const input=host.querySelector(`[aria-label="${label}: ${k}"]`);Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,value);input.dispatchEvent(new Event('input',{bubbles:true}));});
+ for(const label of ['Volumen 24 h · millones USDT','TP % (0 apaga)','Activación trailing % (0 apaga)'])for(const k of ['min','max'])await change(label,k,'');
+ expect(host.querySelector('[aria-label="Retroceso trailing %: min"]').disabled).toBe(true);
+ await act(async()=>button('Iniciar búsqueda robusta').click());expect(window.futuraBacktest.optimize.mock.calls[0][0].config).toMatchObject({minVolume:0,tp:0,trailing:0});
+ await change('Ventana rápida h · SHORT','min','');expect(button('Iniciar búsqueda robusta').disabled).toBe(true);expect(host.querySelector('[aria-label="Ventana rápida h · SHORT: min"]').getAttribute('aria-invalid')).toBe('true');
+ await change('Ventana rápida h · SHORT','min','1');await change('Ventana rápida h · SHORT','max','3');
+ const stored=JSON.parse(localStorage.getItem('fs-backtest-search-v1'));expect(stored.formVersion).toBe(2);expect(stored.ranges.fastHours).toEqual({min:'1',max:'3'});
 });

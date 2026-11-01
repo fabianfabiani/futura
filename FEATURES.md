@@ -181,3 +181,9 @@ Grid y entrada separa Factor de importe, Separación fija %, Separación inicial
 
 ## 1.3.8 · Edición de Separación fija %
 - Solo este campo en Config. operaciones conserva el texto mientras se escribe, permite borrarlo y acepta coma o punto decimal. Guarda el número válido al salir o con Enter. Vacío/inválido no sustituye el valor guardado por 1. Multiplicador, separación inicial y estrategia no cambian.
+
+
+### 1.3.9 · Precarga de alertas, cierre ambiguo y búsqueda unificada
+- Escanear recupera la ventana anterior de cada perfil elegible con velas públicas de un minuto. Solo evalúa la señal contra el precio actual; no reproduce cruces históricos. Precarga gradual (dos trabajadores), filtros intactos, diagnóstico de cobertura y reconexiones en Alertas. Las fallas/pausas de REST no desactivan el seguimiento en vivo.
+- Cierres MARKET ambiguos: reconciliación de identidad local vinculada a credenciales, orden original, historial acotado y exposición actual normal/condicional. Requiere dos consultas separadas; evidencia incompleta conserva bloqueo. Los registros heredados sin revisión requieren vínculo inicial sin migraciones e historial coincidente. Archivo RECONCILED_FLAT con resultado histórico UNKNOWN, sin reenviar ni inventar ejecución/rechazo.
+- Búsqueda automática: Entrada, Ventanas, Grid y Salidas en dos columnas, sin casillas ni pestañas internas. Requeridos con asterisco rojo, opcionales vacíos sin efecto, mínimo=máximo como fijo. Conserva valores efectivos de borradores anteriores. Capital y pruebas manuales independientes no cambian.

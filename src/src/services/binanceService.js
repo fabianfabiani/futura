@@ -116,6 +116,28 @@ export class BinanceService {
     return price;
   }
 
+  async getAlertWindow(symbol, minutes, signal) {
+    if(!(minutes>0)||minutes>1440)throw Error('Precarga disponible hasta 24 horas; seguimiento en vivo activo.');
+    const end=Date.now(),start=Math.ceil((end-minutes*60000)/60000)*60000,points=[];
+    let cursor=start;
+    while(cursor<end){
+      const rows=await this.json('/fapi/v1/klines?symbol='+encodeURIComponent(symbol)+'&interval=1m&startTime='+cursor+'&endTime='+end+'&limit='+Math.min(499,Math.ceil((end-cursor)/60000)),signal);
+      if(!Array.isArray(rows))throw Error('Histórico de alertas inválido.');
+      if(!rows.length)break;
+      let last=cursor-1;
+      for(const r of rows){
+        const t=Number(r[0]),close=Number(r[6]),o=Number(r[1]),h=Number(r[2]),l=Number(r[3]),c=Number(r[4]);
+        if(!Number.isSafeInteger(t)||t<cursor||t<=last||close!==t+59999||![o,h,l,c].every(n=>Number.isFinite(n)&&n>0)||h<Math.max(o,c)||l>Math.min(o,c)||h<l)throw Error('Velas inválidas en la precarga de alertas.');
+        if(last>=cursor&&t!==last+60000)throw Error('Faltan velas en la precarga de alertas.');
+        last=t;
+        if(close>=end)continue;
+        points.push({price:o,startedAt:t},{price:l,startedAt:close},{price:h,startedAt:close},{price:c,startedAt:close});
+      }
+      cursor=last+60000;if(rows.length<499)break;
+    }
+    return points;
+  }
+
   connect(onTick, onStatus) {
     this.disconnect();
     let stopped = false;

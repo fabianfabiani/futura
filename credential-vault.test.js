@@ -63,3 +63,12 @@ test('verifying the same key preserves revision and outstanding reconciliation s
  await vault.verifyAndSave(pair,async()=>({positions:[{}],orders:[{}]}));
  assert.equal(data.get('credentialRevision'),pending.credentialRevision);assert.deepEqual(data.get('pending'),pending);
 });
+
+
+test('linking a key after an unbound pending journal cannot prove legacy account ownership',async()=>{
+ const {data,vault}=fixture();data.set('pending',{id:'legacy-close',action:'CLOSE'});
+ await vault.verifyAndSave(pair,async()=>({positions:[],orders:[]}));
+ assert.equal(data.get('legacyBindingUncertain'),true);
+ await vault.verifyAndSave(pair,async()=>({positions:[],orders:[]}));
+ assert.equal(data.get('legacyBindingUncertain'),true);assert.equal(data.get('pending').id,'legacy-close');
+});

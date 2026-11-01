@@ -43,6 +43,7 @@ const demo = createFuturesClient({ environment: runtime.environment, credentials
  return { apiKey, secret };
 }, onAuthenticated: () => {
  if (!orderStore.get('keyFingerprint', null)) {
+  if(orderStore.get('pending',null))orderStore.set('legacyBindingUncertain',true);
   orderStore.set('keyFingerprint', createHash('sha256').update(credentials().apiKey).digest('hex'));
  }
 } });
@@ -58,7 +59,11 @@ const trailing = createTrailing({ now: () => demo.serverNow(), store: {
 const dca = createDcaState({ store: { get: () => orderStore.get('dcaPlans', []), set: value => orderStore.set('dcaPlans', value) } });
 let mainWindow;
 require('./portability-diagnostics').registerDiagnostics({ipcMain,app,safeStorage,allowedURL,getWindow:()=>mainWindow,environment:runtime.environment});
-const orders = createDemoOrders({ externalEditStore:{get:()=>orderStore.get('externalOrderEdits',[]),set:r=>orderStore.set('externalOrderEdits',r)}, onOrderPlan: data=>{const win=mainWindow;if(win&&!win.isDestroyed()&&sameInterface(win.webContents.getURL?.(),allowedURL))win.webContents.send('binance-demo:orderPlan',data);}, client: demo, protection, trailing, dca, credentialRevision:()=>orderStore.get('credentialRevision',0), gridStore: { get: () => orderStore.get('gridExecutions', []), set: value => { orderStore.set('gridExecutions', value); const win=mainWindow; if(win&&!win.isDestroyed()&&sameInterface(win.webContents.getURL?.(),allowedURL))win.webContents.send('binance-demo:gridChanged',value); } }, journal: {
+const orders = createDemoOrders({ credentialBinding:()=>{
+ const pair=credentials(),fingerprint=pair.apiKey&&createHash('sha256').update(pair.apiKey).digest('hex');
+ const revision=orderStore.get('credentialRevision',0);
+ return fingerprint&&fingerprint===orderStore.get('keyFingerprint',null)?{fingerprint,revision,initialBinding:revision<=1&&!orderStore.get('legacyBindingUncertain',false)&&orderStore.get('credentialArchives',[]).length===0}:null;
+}, externalEditStore:{get:()=>orderStore.get('externalOrderEdits',[]),set:r=>orderStore.set('externalOrderEdits',r)}, onOrderPlan: data=>{const win=mainWindow;if(win&&!win.isDestroyed()&&sameInterface(win.webContents.getURL?.(),allowedURL))win.webContents.send('binance-demo:orderPlan',data);}, client: demo, protection, trailing, dca, credentialRevision:()=>orderStore.get('credentialRevision',0), gridStore: { get: () => orderStore.get('gridExecutions', []), set: value => { orderStore.set('gridExecutions', value); const win=mainWindow; if(win&&!win.isDestroyed()&&sameInterface(win.webContents.getURL?.(),allowedURL))win.webContents.send('binance-demo:gridChanged',value); } }, journal: {
  get: () => orderStore.get('pending', null), set: value => orderStore.set('pending', value),
  history: () => orderStore.get('history', []),
  record: record => orderStore.set('history', [record, ...orderStore.get('history', []).filter(item => item.id !== record.id && (item.workingLimit||item.reconciliationPending)), ...orderStore.get('history', []).filter(item => item.id !== record.id&&!item.workingLimit&&!item.reconciliationPending).slice(0,200)])
