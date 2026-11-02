@@ -118,7 +118,7 @@ function createDemoProtection({ client, store }) {
       if (!Number.isFinite(mark) || mark <= 0 || (firesAbove ? mark >= trigger : mark <= trigger)) {
         throw Error('El precio ya alcanzó el nivel previsto. Revisá o cerrá la posición en la cuenta conectada.');
       }
-      leg.status = 'SENDING'; save(group);
+      leg.status = 'SENDING'; leg.submittedAt=Date.now(); save(group);
       try {
         const result = await client.signed('/fapi/v1/algoOrder', leg.params, 'POST');
         if (result.clientAlgoId !== leg.params.clientAlgoId || result.symbol !== group.symbol || result.algoStatus !== 'NEW') {
@@ -173,7 +173,7 @@ function createDemoProtection({ client, store }) {
       // Revalidate after cancellation; never resurrect a closed or changed position.
       try { await validateMove(group, change.params); }
       catch (error) { change.error = 'Nivel anterior cancelado. ' + error.message; save(group); throw Error(change.error); }
-      change.phase = 'SENDING'; save(group);
+      change.phase = 'SENDING'; change.submittedAt=Date.now(); save(group);
       try {
         const result = await client.signed('/fapi/v1/algoOrder', change.params, 'POST');
         if (result.clientAlgoId !== change.params.clientAlgoId || result.symbol !== group.symbol || result.algoStatus !== 'NEW') throw Error('Respuesta sin confirmar');
@@ -384,6 +384,31 @@ function createDemoProtection({ client, store }) {
     }
     save(group);
   }
+  async function reconcileMissingFlat(group) {
+    // A missing historical algo must not prevent checking current exposure.
+    // Never infer that an UNKNOWN order was filled, rejected or canceled.
+    const first=await client.snapshot();
+    if(!Array.isArray(first?.positions))throw Error('No se pudo comprobar la posición actual.');
+    if(first.positions.some(p=>p.symbol===group.symbol&&Number(p.quantity)!==0))return false;
+    const ambiguous=group.legs.filter(l=>['SENDING','UNKNOWN','CANCELING'].includes(l.status));
+    const changed=group.change&&!['CONFIRMED','FAILED'].includes(group.change.phase);
+    const legacyReplacement=(changed&&!group.change.submittedAt)||((group.retired?.length||0)>0&&ambiguous.some(l=>!l.submittedAt));
+    if(legacyReplacement&&!group.flatObservedAt){group.flatObservedAt=Date.now();save(group);}
+    const lastDispatch=Math.max(Number(group.createdAt)||Date.now(),...ambiguous.map(l=>Number(l.submittedAt)||0),changed?Number(group.change.submittedAt)||0:0,legacyReplacement?group.flatObservedAt:0);
+    if(Date.now()-lastDispatch<60000)throw Error('El par está sin posición; verificando que no quede un envío reciente de protección. Se revisa automáticamente, sin reenviar.');
+    const [normal,conditional]=await Promise.all([
+      client.signed('/fapi/v1/openOrders',{symbol:group.symbol}),
+      client.signed('/fapi/v1/openAlgoOrders',{symbol:group.symbol})
+    ]);
+    if(!Array.isArray(normal)||!Array.isArray(conditional))throw Error('La consulta de órdenes no está completa; se conserva el registro.');
+    if(normal.length||conditional.length)throw Error('Binance todavía informa órdenes abiertas en '+group.symbol+'; no se archiva el ciclo como vacío.');
+    const final=await client.snapshot();
+    if(!Array.isArray(final?.positions))throw Error('No se pudo reconfirmar la posición actual.');
+    if(final.positions.some(p=>p.symbol===group.symbol&&Number(p.quantity)!==0))throw Error('La posición cambió durante la comprobación; se conserva el ciclo.');
+    group.closed=true;group.resolution='RECONCILED_FLAT';group.resolvedAt=Date.now();group.historicalOutcome='UNKNOWN';
+    group.message='Ciclo archivado: Binance confirmó el par sin posición ni órdenes normales/condicionales. No se recrean protecciones; resultado histórico desconocido.';
+    save(group);return true;
+  }
   async function monitor(symbol,shouldYield=()=>false) {
     const warnings = [];
     for (const group of list().filter(g => !g.closed&&(!symbol||g.symbol===symbol))) {
@@ -411,7 +436,12 @@ function createDemoProtection({ client, store }) {
           save(group);
           if (!group.legs.every(l => l.status === 'NEW') || !samePosition(group, position)) warnings.push(group.symbol + ': ' + group.message);
         }
-      } catch (error) { group.message = error.message; save(group); warnings.push(group.symbol + ': ' + error.message); }
+      } catch (error) {
+        if(error.code===-2013){
+          try{if(await reconcileMissingFlat(group))continue;}catch(verificationError){error=verificationError;}
+        }
+        group.message=error.message;save(group);warnings.push(group.symbol+': '+error.message);
+      }
     }
     return warnings;
   }

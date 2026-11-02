@@ -187,3 +187,9 @@ Grid y entrada separa Factor de importe, Separación fija %, Separación inicial
 - Escanear recupera la ventana anterior de cada perfil elegible con velas públicas de un minuto. Solo evalúa la señal contra el precio actual; no reproduce cruces históricos. Precarga gradual (dos trabajadores), filtros intactos, diagnóstico de cobertura y reconexiones en Alertas. Las fallas/pausas de REST no desactivan el seguimiento en vivo.
 - Cierres MARKET ambiguos: reconciliación de identidad local vinculada a credenciales, orden original, historial acotado y exposición actual normal/condicional. Requiere dos consultas separadas; evidencia incompleta conserva bloqueo. Los registros heredados sin revisión requieren vínculo inicial sin migraciones e historial coincidente. Archivo RECONCILED_FLAT con resultado histórico UNKNOWN, sin reenviar ni inventar ejecución/rechazo.
 - Búsqueda automática: Entrada, Ventanas, Grid y Salidas en dos columnas, sin casillas ni pestañas internas. Requeridos con asterisco rojo, opcionales vacíos sin efecto, mínimo=máximo como fijo. Conserva valores efectivos de borradores anteriores. Capital y pruebas manuales independientes no cambian.
+
+
+### 1.3.10 · Activación con ciclo de protección huérfano
+- Corrige el bloqueo AINUSDT: si consultar un SL/TP devuelve -2013, el monitor comprueba posición y órdenes normales/condicionales, vuelve a comprobar posición y archiva el ciclo si el par está vacío y el envío no es reciente. No inventa ejecución/cancelación de las órdenes históricas ni reenvía protecciones.
+- Los ciclos archivados no vuelven a gestionarse ni bloquean Automático o nuevas entradas. Si falta evidencia, el bloqueo muestra el motivo concreto de la verificación.
+- Se registra el momento de envío de cada protección/reemplazo para distinguir un envío reciente de un ciclo antiguo. Reemplazos heredados ambiguos conservan un período de observación.

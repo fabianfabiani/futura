@@ -535,7 +535,7 @@ function createDemoOrders({ client, journal, protection, trailing, dca, gridStor
       if(symbol&&g.symbol!==symbol)continue;
       if(g.closed)continue;
       const position=account?.positions.find(p=>p.symbol===g.symbol);
-      if(g.legs.some(l=>l.status!=='NEW')||g.change&&!['CONFIRMED','FAILED'].includes(g.change.phase)||account&&!samePosition({...g,positionVersion:Number(g.positionVersion)},position))throw Error('Hay una protección o posición propia por verificar: '+g.symbol);
+      if(g.legs.some(l=>l.status!=='NEW')||g.change&&!['CONFIRMED','FAILED'].includes(g.change.phase)||account&&!samePosition({...g,positionVersion:Number(g.positionVersion)},position))throw Error('Hay una protección o posición propia por verificar: '+g.symbol+(g.message?' · '+g.message:''));
     }
     if(trailing?.list().some(r=>(!symbol||r.symbol===symbol)&&['REVIEW','CLOSING'].includes(r.status)))throw Error('Hay un trailing pendiente de revisión.');
     if(grid?.list().some(g=>!['FINISHED','CANCELED'].includes(g.status)&&g.levels.some(l=>(g.executionMode==='EXCHANGE'?['SENDING','UNKNOWN','SETTLING']:['SENDING','UNKNOWN','PENDING','SETTLING']).includes(l.status))))throw Error('Hay una reentrada pendiente de conciliar.');

@@ -448,3 +448,51 @@ test('canceled replacement with FAILED change adopts the current full-position S
   if(scenario==='valid'){await f.protection.monitor();assert.equal(f.store.get()[0].retired.length,1);}
  }
 });
+
+
+function missingFlatFixture(obstruction='',symbol='AINUSDT'){
+ const group={id:'orphan-'+symbol,symbol,direction:'SHORT',entryPrice:'0.3176323956443',quantity:'-551',positionVersion:1793554608417,createdAt:Date.now()-120000,closed:false,settings:{tpPercent:'8',slPercent:'60',trailing:true,activationPercent:'0.65',callbackPercent:'0.02'},legs:[
+  {kind:'SL',status:'UNKNOWN',params:{clientAlgoId:'missing-sl',symbol,type:'STOP_MARKET',side:'BUY',closePosition:'true',triggerPrice:'0.50821'}},
+  {kind:'TP',status:'PLANNED',params:{clientAlgoId:'never-sent-tp',symbol,type:'TAKE_PROFIT_MARKET',side:'BUY',closePosition:'true',triggerPrice:'0.29222'}}]};
+ if(obstruction==='recent')group.legs[0].submittedAt=Date.now();
+ if(obstruction==='replacement')group.change={phase:'UNKNOWN',kind:'SL',oldId:'missing-sl',params:{...group.legs[0].params,clientAlgoId:'new-missing'}};
+ let groups=[group],snapshots=0;const requests=[];
+ const client={environment:'REAL',snapshot:async()=>{
+  snapshots++;if(obstruction==='snapshot')throw Error('offline');
+  return {assets:[{asset:'USDT',availableBalance:'5000'}],positions:obstruction==='position'||(obstruction==='race'&&snapshots>=2)?[{symbol,quantity:'-551',entryPrice:group.entryPrice}]:[]};
+ },signed:async(path,params,method='GET')=>{
+  requests.push({path,method});assert.equal(method,'GET','reconciliation must never send/cancel a real order');
+  if(obstruction==='credentials')throw Object.assign(Error('account changed'),{code:'ACCOUNT_CHANGED'});
+  if(path.endsWith('/algoOrder'))throw Object.assign(Error('Binance -2013'),{code:-2013});
+  if(path.endsWith('/dual'))return {dualSidePosition:false};
+  if(path.endsWith('/multiAssetsMargin'))return {multiAssetsMargin:false};
+  if(obstruction==='network')throw Error('network');
+  if(obstruction==='malformed')return {};
+  if(path.endsWith('/openOrders'))return obstruction==='normal'?[{symbol,clientOrderId:'external'}]:[];
+  if(path.endsWith('/openAlgoOrders'))return obstruction==='conditional'?[{symbol,clientAlgoId:'external'}]:[];
+  throw Error('Unexpected read '+path);
+ }};
+ const store={get:()=>structuredClone(groups),set:value=>groups=structuredClone(value)};
+ return {client,store,requests,protection:createDemoProtection({client,store})};
+}
+test('missing SL and never-sent TP archive a verified flat cycle without fabricating order outcomes',async()=>{
+ for(const symbol of ['AINUSDT','ORDERUSDT','BIRBUSDT']){
+  const f=missingFlatFixture('',symbol),before=f.store.get()[0];assert.deepEqual(await f.protection.monitor(symbol),[]);
+  const after=f.store.get()[0];assert.equal(after.closed,true);assert.equal(after.resolution,'RECONCILED_FLAT');assert.equal(after.historicalOutcome,'UNKNOWN');assert.deepEqual(after.legs,before.legs);assert.equal(f.protection.active(symbol),undefined);
+  assert.ok(f.requests.some(r=>r.path.endsWith('/openOrders')));assert.ok(f.requests.some(r=>r.path.endsWith('/openAlgoOrders')));
+  const n=f.requests.length;await f.protection.monitor();assert.equal(f.requests.length,n,'archived cycle never resumes');
+ }
+});
+test('missing protection never archives live exposure, incomplete evidence, changed accounts or a recent send',async()=>{
+ for(const obstruction of ['position','normal','conditional','snapshot','network','malformed','credentials','recent','race','replacement']){
+  const f=missingFlatFixture(obstruction);const warnings=await f.protection.monitor('AINUSDT');
+  assert.ok(warnings.length,obstruction);assert.equal(f.store.get()[0].closed,false,obstruction);
+ }
+});
+test('automatic activation reconciles the AINUSDT orphan first and arms without sending any order',async()=>{
+ const f=missingFlatFixture();const {createDemoOrders}=require('./demo-orders');const {createAutomaticTrading}=require('./automatic-trading');
+ const orders=createDemoOrders({client:f.client,protection:f.protection,journal:{get:()=>null,history:()=>[]}});let records=[];
+ const automatic=createAutomaticTrading({client:f.client,orders,store:{get:()=>records,set:r=>records=r}});
+ const result=await automatic.arm({entryType:'MARKET',firstPricePercent:0,maxOpenPositions:5,leverage:20,marginType:'CROSSED',budget:{unit:'USDT',amount:'10'},protection:{tpPercent:'8',slPercent:'60'},profiles:[{id:'alert',enabled:true,direction:'BOTH',threshold:3,windowMinutes:30,minPrice:0,minVolume:0}]});
+ assert.equal(result.enabled,true);assert.equal(f.store.get()[0].closed,true);assert.ok(f.requests.every(r=>r.method==='GET'));automatic.stop();
+});
