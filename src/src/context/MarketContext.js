@@ -78,7 +78,7 @@ export function MarketProvider({ children }) {
     setAudioStatus('testing');
     setAudioError('');
     try {
-      if(s.voiceEnabled)await alertSound.announce(type,'BRUSDT',s.soundVolume??70);
+      if(s.voiceEnabled)await alertSound.announce(type,'BRUSDT',s.soundVolume??70,s.voiceStyle);
       else await alertSound.play(type === 'LONG' ? s.longSound || 'ascenso' : s.shortSound || 'descenso', s.soundVolume ?? 70);
       setAudioStatus('ready');
       return true;
@@ -103,7 +103,7 @@ export function MarketProvider({ children }) {
         direction:change>0?'UP':'DOWN',symbol:tick.symbol,change,volume24h:tick.volume24h,price:tick.price,timestamp:now,sound:soundSettings(rule)};
       setAlerts(old=>[alert,...old].slice(0,1000));
       const s=alert.sound;
-      if(s.soundEnabled&&s.soundVolume>0)(s.voiceEnabled?alertSound.announce(type,tick.symbol,s.soundVolume):alertSound.play(type==='LONG'?s.longSound:s.shortSound,s.soundVolume)).then(soundReady).catch(soundFailed);
+      if(s.soundEnabled&&s.soundVolume>0)(s.voiceEnabled?alertSound.announce(type,tick.symbol,s.soundVolume,s.voiceStyle):alertSound.play(type==='LONG'?s.longSound:s.shortSound,s.soundVolume)).then(soundReady).catch(soundFailed);
     }});
     scannerRef.current=scanner;
     let connectionWasHealthy=false;

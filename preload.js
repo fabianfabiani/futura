@@ -40,7 +40,7 @@ contextBridge.exposeInMainWorld('binanceDemo', Object.freeze({
   reconcile: () => ipcRenderer.invoke('binance-demo:reconcile')
 }));
 
-contextBridge.exposeInMainWorld('futuraNews',Object.freeze({read:()=>ipcRenderer.invoke('futura-news:read'),speak:text=>ipcRenderer.invoke('futura-news:speak',text),open:url=>ipcRenderer.invoke('futura-news:open',url)}));
+contextBridge.exposeInMainWorld('futuraNews',Object.freeze({read:()=>ipcRenderer.invoke('futura-news:read'),article:url=>ipcRenderer.invoke('futura-news:article',url),speak:text=>ipcRenderer.invoke('futura-news:speak',text),open:url=>ipcRenderer.invoke('futura-news:open',url)}));
 
 contextBridge.exposeInMainWorld('futuraSupport',Object.freeze({diagnose:()=>ipcRenderer.invoke('futura-support:diagnose')}));
 

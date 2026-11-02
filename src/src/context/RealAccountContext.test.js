@@ -34,7 +34,7 @@ test('operation settings uses authenticated futures wallet, stays read-only and 
  await act(async () => root.render(<RealAccountProvider><Probe /><OperationsSettings /></RealAccountProvider>));
  const field = host.querySelector('input[value="1209.79"]');
  expect(field).not.toBeNull(); expect(field.readOnly).toBe(true);
- expect(host.textContent).toContain('Cuenta Binance Futures');
+ expect(host.textContent).not.toContain('Cuenta Binance Futures');
  act(() => field.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowUp',bubbles:true})));
  expect(mockSave).not.toHaveBeenCalled();
  window.binanceDemo.snapshot.mockResolvedValue({ok:false,error:'Sin conexión'});

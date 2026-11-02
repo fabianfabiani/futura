@@ -147,3 +147,11 @@ Búsqueda automática usa borradores `formVersion:2` en localStorage: cada pará
 
 #### Revisión 1.3.10: protecciones inexistentes de posiciones terminadas
 `demo-protection.monitor` antes abortaba ante -2013 antes de consultar la posición. Ahora ese error lleva a reconciliación sin mutaciones en Binance: snapshot autenticado, openOrders y openAlgoOrders vacíos para el símbolo y nuevo snapshot plano. Un envío reciente o un reemplazo heredado sin fecha de envío conserva la espera. Se guardan `submittedAt` en legs/change; el ciclo verificado se marca `closed`, `resolution: RECONCILED_FLAT`, `historicalOutcome: UNKNOWN` sin alterar sus órdenes históricas. El mismo recorrido se utiliza al activar Automático y en mantenimiento; no requiere borrar JSON ni suprimir verificaciones de cuenta. La prueba integrada reproduce AINUSDT con SL UNKNOWN y TP PLANNED y verifica que arm quede habilitado usando solo GET.
+
+## Actualización 1.3.11 · preferencias, accesibilidad y audio
+
+Statistics usa fs-statistics-view en localStorage (period/date), calendario local y periodBounds para impedir avanzar más allá del período actual. MovableDialog usa Pointer Events sobre DialogTitle y acota su desplazamiento al viewport; no incorpora una dependencia de arrastre.
+
+La voz femenina usa Microsoft Helena Desktop/SAPI, WAV mono 22.05 kHz procesados por process-robot-tokens.py con el mismo efecto Androide. Los 40 tokens viven en src/public/sounds/robot-female y se incluyen en src/build. voiceStyle male/female se normaliza por perfil; Web Audio conserva colas y prioridad sobre noticias, sin modificar reglas de señales.
+
+futura-news:article valida trustedFrame y URL HTTPS de los dos dominios originales (sin credenciales, puertos alternativos ni redirecciones), timeout 10 s y máximo 2 MB de HTML. articleText analiza DOM inerte, elimina navegación/scripts y extrae bloques del cuerpo reconocido. No renderiza HTML externo. Limita texto a 50.000 caracteres, lo sintetiza en fragmentos de hasta 1.700 para no truncarlo; detener o audio prioritario invalida la generación y cancela la secuencia. readFullArticle del ticker se guarda en fs-news-settings. El modo automático article es explícito. Sin base de datos ni servicio TTS remoto nuevo.

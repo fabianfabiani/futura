@@ -15,3 +15,22 @@ test('empty statistics has no invented profit or percentage',async()=>{
 test('statistics reacts to persisted history immediately and unsubscribes on exit',async()=>{
  jest.useFakeTimers();let receive;const off=jest.fn();window.binanceDemo={config:jest.fn().mockResolvedValue({ok:true,data:{environment:'REAL'}}),closedHistory:jest.fn().mockResolvedValue({ok:true,data:{environment:'REAL',symbol:null,cycles:[]}}),onAccountChanged:fn=>{receive=fn;return off;}};const host=document.createElement('div'),root=createRoot(host);try{await act(async()=>root.render(<Statistics/>));expect(window.binanceDemo.closedHistory).toHaveBeenCalledTimes(1);await act(async()=>{receive({environment:'REAL',historyUpdated:true});jest.advanceTimersByTime(100);});expect(window.binanceDemo.closedHistory).toHaveBeenCalledTimes(2);}finally{act(()=>root.unmount());expect(off).toHaveBeenCalledTimes(1);delete window.binanceDemo;jest.useRealTimers();}
 });
+
+test('future navigation is disabled for each period and the selected view survives remount',async()=>{
+ localStorage.clear();const host=document.createElement('div');document.body.append(host);let root=createRoot(host);
+ try{
+  await act(async()=>root.render(<StatisticsView rows={[]} mode="SIMULATION"/>));
+  for(const label of ['Diario','Semanal','Mensual']){
+   act(()=>[...host.querySelectorAll('button')].find(b=>b.textContent===label).click());
+   expect(host.querySelector('[aria-label="Período siguiente"]').disabled).toBe(true);
+   act(()=>host.querySelector('[aria-label="Período anterior"]').click());
+   expect(host.querySelector('[aria-label="Período siguiente"]').disabled).toBe(false);
+   act(()=>host.querySelector('[aria-label="Período siguiente"]').click());
+   expect(host.querySelector('[aria-label="Período siguiente"]').disabled).toBe(true);
+  }
+  act(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Diario').click());
+  act(()=>root.unmount());root=createRoot(host);await act(async()=>root.render(<StatisticsView rows={[]} mode="SIMULATION"/>));
+  expect([...host.querySelectorAll('button')].find(b=>b.textContent==='Diario').getAttribute('aria-pressed')).toBe('true');
+  expect(host.querySelector('input[type="date"]').max).toBeTruthy();
+ }finally{act(()=>root.unmount());host.remove();localStorage.clear();}
+});

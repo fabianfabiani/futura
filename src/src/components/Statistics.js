@@ -3,13 +3,19 @@ import {Alert,Box,Button,MenuItem,Paper,Table,TableBody,TableCell,TableHead,Tabl
 import {useTrading} from '../context/TradingContext';
 import {useRealAccount} from '../context/RealAccountContext';
 import {createRealTradingActions} from '../services/realTradingActions';
-import {statistics,localDate} from '../services/tradingStatistics';
+import {statistics,localDate,periodBounds} from '../services/tradingStatistics';
 import {displayMoney} from '../services/displayNumbers';
 const reader=createRealTradingActions({bridge:()=>window.binanceDemo,isActive:()=>true});
 const money=n=>displayMoney(n)+' USDT';
+const STATS_KEY='fs-statistics-view';
+function savedView(){try{return JSON.parse(localStorage.getItem(STATS_KEY))||{};}catch{return {};}}
 export function StatisticsView({rows,mode,error='',loading=false}) {
- const [period,setPeriod]=useState('month'),[date,setDate]=useState(localDate()),[symbol,setSymbol]=useState(''),[hover,setHover]=useState(null);
+ const [period,setPeriod]=useState(()=>['day','week','month'].includes(savedView().period)?savedView().period:'month'),[date,setDate]=useState(()=>{const d=savedView().date;return /^\d{4}-\d{2}-\d{2}$/.test(d)&&Number.isFinite(Date.parse(d))&&d<=localDate()?d:localDate();}),[symbol,setSymbol]=useState(''),[hover,setHover]=useState(null);
  const data=useMemo(()=>statistics(rows,date,period,symbol),[rows,date,period,symbol]);
+ useEffect(()=>{try{localStorage.setItem(STATS_KEY,JSON.stringify({period,date}));}catch{}},[period,date]);
+ const [today,setToday]=useState(localDate());
+ useEffect(()=>{const timer=setInterval(()=>setToday(localDate()),30000);return()=>clearInterval(timer);},[]);
+ const canNext=data.end<=periodBounds(today,period).start;
  const symbols=[...new Set(rows.map(r=>r.symbol))].sort();
  const width=1000,height=270,left=85,right=20,top=20,bottom=35;
  const values=[0,...data.bins.map(b=>b.cumulative)];
@@ -18,11 +24,11 @@ export function StatisticsView({rows,mode,error='',loading=false}) {
  const path=values.map((v,i)=>i?`H${x(i)} V${y(v)}`:`M${x(0)} ${y(v)}`).join(' ');
  const color=data.total>=0?'#0ecb81':'#f6465d';
  const label=at=>new Date(at).toLocaleString('es-AR',period==='day'?{hour:'2-digit',minute:'2-digit'}:{day:'2-digit',month:'2-digit'});
- const shift=delta=>{const d=new Date(data.start);if(period==='month')d.setMonth(d.getMonth()+delta);else d.setDate(d.getDate()+delta*(period==='week'?7:1));setDate(localDate(d));setHover(null);};
+ const shift=delta=>{if(delta>0&&!canNext)return;const d=new Date(data.start);if(period==='month')d.setMonth(d.getMonth()+delta);else d.setDate(d.getDate()+delta*(period==='week'?7:1));setDate(localDate(d)>localDate()?localDate():localDate(d));setHover(null);};
  return <Box sx={{maxWidth:1400,mx:'auto',display:'grid',gap:2}}>
   <Box sx={{display:'flex',gap:2,alignItems:'center',flexWrap:'wrap'}}><Typography variant="h5">Estadísticas</Typography><Typography color="text.secondary">{mode==='REAL'?'Binance REAL':'Simulación'}</Typography>
    <ToggleButtonGroup exclusive size="small" value={period} onChange={(_,p)=>{if(p){setPeriod(p);setHover(null);}}}>{[['day','Diario'],['week','Semanal'],['month','Mensual']].map(([p,l])=><ToggleButton key={p} value={p}>{l}</ToggleButton>)}</ToggleButtonGroup>
-   <Button aria-label="Período anterior" onClick={()=>shift(-1)}>‹</Button><TextField size="small" type="date" label="Fecha" value={date} InputLabelProps={{shrink:true}} onChange={e=>{if(e.target.value){setDate(e.target.value);setHover(null);}}}/><Button aria-label="Período siguiente" onClick={()=>shift(1)}>›</Button><Button onClick={()=>setDate(localDate())}>Hoy</Button>
+   <Button aria-label="Período anterior" onClick={()=>shift(-1)}>‹</Button><TextField size="small" type="date" inputProps={{max:today}} label="Fecha" value={date} InputLabelProps={{shrink:true}} onChange={e=>{if(e.target.value&&e.target.value<=localDate()){setDate(e.target.value);setHover(null);}}}/><Button aria-label="Período siguiente" disabled={!canNext} onClick={()=>shift(1)}>›</Button><Button onClick={()=>setDate(localDate())}>Hoy</Button>
    <TextField select SelectProps={{displayEmpty:true}} InputLabelProps={{shrink:true}} size="small" label="Par" value={symbol} onChange={e=>setSymbol(e.target.value)} sx={{minWidth:160}}><MenuItem value="">Todos los pares</MenuItem>{symbols.map(s=><MenuItem key={s} value={s}>{s}</MenuItem>)}</TextField>
   </Box>
   {error&&<Alert severity="warning">{error}</Alert>}

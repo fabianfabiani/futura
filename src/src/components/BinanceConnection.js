@@ -34,12 +34,11 @@ export default function BinanceConnection({ onConnected, symbol = 'BTCUSDT' }) {
       setDiagnosis(result.data);
     } catch(e) { setError(e.message); } finally { setBusy(false); }
   };
-  return <Box sx={{ display: 'grid', gap: 1, maxWidth: '100%', mb: 2 }}>
-    <Typography variant="subtitle1">Cuenta Binance · USDⓈ-M Futures</Typography>
+  return <Box sx={{ display: 'grid', gap: 1, maxWidth: '100%', mb: 0 }}>
     {!window.binanceDemo?.saveCredentials ? <Alert severity="info">Abrí FuturaSignals.exe para conectar tu cuenta. Las claves no se ingresan en la vista del navegador.</Alert> : <>
       <Typography variant="caption">{status?.saved ? 'Hay claves protegidas guardadas para este usuario de Windows.' : 'Conectá tu cuenta. La comprobación solo consulta datos; no abre operaciones.'}</Typography>
       {status?.environment !== 'REAL' && status && <Alert severity="info">Esta sesión usa el entorno de pruebas. Cerrala y abrí el nuevo portable directamente para configurar REAL.</Alert>}
-      <Box sx={{display:'grid',gridTemplateColumns:{xs:'1fr',sm:'repeat(2,minmax(0,1fr))'},gap:1}}>
+      <Box sx={{display:'grid',gridTemplateColumns:{xs:'1fr',sm:'repeat(2,minmax(0,380px))'},gap:1}}>
       <TextField size="small" label="API Key" type="password" value={apiKey} onChange={e => setKey(e.target.value)} autoComplete="off" />
       <TextField size="small" label="API Secret" type="password" value={secret} onChange={e => setSecret(e.target.value)} autoComplete="new-password" />
       </Box>
@@ -48,11 +47,12 @@ export default function BinanceConnection({ onConnected, symbol = 'BTCUSDT' }) {
       <Box sx={{display:'flex',gap:1,flexWrap:'wrap'}}>
       <Button variant="contained" disabled={busy || !apiKey.trim() || !secret.trim() || !status?.protectedStorage || status?.environment !== 'REAL'} onClick={save}>{busy ? 'Comprobando cuenta…' : 'Verificar y guardar claves'}</Button>
       <Button disabled={busy || !status?.saved || status?.environment !== 'REAL'} onClick={diagnose}>Diagnóstico de conexión</Button>
+      {window.futuraSupport&&<Button disabled={supportBusy} onClick={portability}>{supportBusy?'Comprobando…':'Diagnóstico del portable'}</Button>}
       </Box>
       {diagnosis && <Box role="status">{diagnosis.checks?.map(c => <Typography key={c.id} variant="caption" display="block" color={c.status === 'error' ? 'error.main' : c.status === 'warning' ? 'warning.main' : 'text.secondary'}>{c.label}: {c.detail}</Typography>)}</Box>}
       {status && !status.protectedStorage && <Alert severity="error">El almacenamiento protegido no está disponible. No se guardarán claves.</Alert>}
     </>}
-    {window.futuraSupport&&<Box><Button disabled={supportBusy} onClick={portability}>{supportBusy?'Comprobando…':'Diagnóstico del portable'}</Button>{support&&<><Button onClick={copyReport}>{copied?'Informe copiado':'Copiar informe'}</Button><Typography variant="caption" display="block">Versión {support.version} · {support.environment} · {support.architecture}. Sin claves, rutas personales ni datos de cuenta.</Typography>{support.checks.map(c=><Typography key={c.name} variant="body2" color={c.ok?'success.main':'warning.main'}>{c.ok?'✓':'!'} {c.name}: {c.detail}</Typography>)}<Box component="pre" sx={{fontSize:11,whiteSpace:'pre-wrap',overflowWrap:'anywhere',maxHeight:180,overflow:'auto'}}>{supportText}</Box></>}</Box>}
+    {window.futuraSupport&&<Box>{!window.binanceDemo?.saveCredentials&&<Button disabled={supportBusy} onClick={portability}>Diagnóstico del portable</Button>}{support&&<><Button onClick={copyReport}>{copied?'Informe copiado':'Copiar informe'}</Button><Typography variant="caption" display="block">Versión {support.version} · {support.environment} · {support.architecture}. Sin claves, rutas personales ni datos de cuenta.</Typography>{support.checks.map(c=><Typography key={c.name} variant="body2" color={c.ok?'success.main':'warning.main'}>{c.ok?'✓':'!'} {c.name}: {c.detail}</Typography>)}<Box component="pre" sx={{fontSize:11,whiteSpace:'pre-wrap',overflowWrap:'anywhere',maxHeight:180,overflow:'auto'}}>{supportText}</Box></>}</Box>}
     {error && <Alert severity="error">{error}</Alert>}
     {message && <Alert severity="success">{message}</Alert>}
   </Box>;

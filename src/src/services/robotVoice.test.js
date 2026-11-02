@@ -31,3 +31,8 @@ test('missing recording reports failure and does not poison next voice request',
  const p=new AlertSound();p.unlock=jest.fn().mockResolvedValue();p.context={};
  try{await expect(p.announce('LONG','BRUSDT')).rejects.toThrow('cargar');expect(p.pending.size).toBe(0);expect(p.voiceCount).toBe(0);}finally{global.fetch=old;}
 });
+
+test('female voice uses its own packaged recordings',async()=>{
+ const old=global.fetch;global.fetch=jest.fn(async()=>({ok:false}));const p=new AlertSound();p.unlock=jest.fn().mockResolvedValue();p.context={};
+ try{await expect(p.announce('LONG','BRUSDT',70,'female')).rejects.toThrow('cargar');expect(global.fetch.mock.calls.every(([url])=>url.includes('/robot-female/'))).toBe(true);}finally{global.fetch=old;}
+});

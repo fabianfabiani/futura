@@ -1,5 +1,5 @@
 import React,{createContext,useContext,useEffect,useRef,useState} from 'react';
-import {NEWS_DEFAULTS,parseNews} from '../services/news';
+import {NEWS_DEFAULTS,parseNews,articleText,speechChunks} from '../services/news';
 import alertSound from '../services/alertSound';
 import {watchVoice} from '../services/voiceActivity';
 const Context=createContext(null);
@@ -9,11 +9,19 @@ export function NewsProvider({children}){
  const player=useRef({generation:0}),seen=useRef(new Set(stored('fs-news-seen',[]))),initial=useRef(true);
  const stop=()=>{const p=player.current;p.generation++;try{p.source?.stop();}catch{}p.cleanup?.();p.source=null;p.cleanup=null;setSpeaking(false);};
  const speak=async(item,mode=settings.voice)=>{if(alertSound.pending.size || Date.now()<(player.current.priorityUntil||0))return;stop();const p=player.current,version=p.generation;setError('');setSpeaking(true);
- try{if(!window.futuraNews)throw Error('La lectura necesita la aplicación de escritorio.');const text=('Noticias. '+item.title+(mode==='read'&&item.summary?'. '+item.summary:'')).slice(0,1900);
- const wav=await window.futuraNews.speak(text);if(version!==p.generation)return;
+ try{if(!window.futuraNews)throw Error('La lectura necesita la aplicación de escritorio.');
+ let body=mode==='read'?item.summary||'':'';
+ if(mode==='article'){body=articleText(await window.futuraNews.article(item.url));if(version!==p.generation)return;}
+ const text='Noticias. '+item.title+(body?'. '+body:'');
+ for(const chunk of speechChunks(text)){
+ const wav=await window.futuraNews.speak(chunk);if(version!==p.generation)return;
  const Audio=window.AudioContext||window.webkitAudioContext;p.ctx=p.ctx||new Audio();await p.ctx.resume();const buffer=await p.ctx.decodeAudioData(new Uint8Array(wav).buffer);if(version!==p.generation)return;
  const gain=p.ctx.createGain();gain.gain.value=Math.max(0,Math.min(100,settings.volume))/100;gain.connect(p.ctx.destination);
- const source=p.ctx.createBufferSource();source.buffer=buffer;source.connect(gain);p.source=source;const meter=watchVoice(p.ctx,gain);p.cleanup=()=>{meter();source.disconnect();gain.disconnect();};source.onended=()=>{if(version===p.generation)stop();};source.start();
+ const source=p.ctx.createBufferSource();source.buffer=buffer;source.connect(gain);p.source=source;const meter=watchVoice(p.ctx,gain);
+ await new Promise(resolve=>{let cleaned=false;p.cleanup=()=>{if(cleaned)return;cleaned=true;meter();source.disconnect();gain.disconnect();resolve();};source.onended=()=>p.cleanup?.();source.start();});
+ if(version!==p.generation)return;p.source=null;p.cleanup=null;
+ }
+ if(version===p.generation)stop();
  }catch(e){if(version===p.generation){setError(e.message);stop();}}};
  const {enabled,minutes,crypto,fed,voice}=settings;
  const speakRef=useRef(speak);speakRef.current=speak;

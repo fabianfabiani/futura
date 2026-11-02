@@ -22,6 +22,10 @@ test('explicit voice or sound choice is previewed and saved per alert without ch
   act(()=>{selector.value='VOICE';selector.dispatchEvent(new Event('change',{bubbles:true}));});
   await act(async()=>button('Probar LONG').click());
   expect(mockTestSound).toHaveBeenLastCalledWith('LONG',expect.objectContaining({voiceEnabled:true}));
+  act(()=>{selector.value='FEMALE';selector.dispatchEvent(new Event('change',{bubbles:true}));});
+  await act(async()=>button('Probar SHORT').click());
+  expect(mockTestSound).toHaveBeenLastCalledWith('SHORT',expect.objectContaining({voiceEnabled:true,voiceStyle:'female'}));
+  act(()=>button('Guardar cambios').click());expect(mockSave).toHaveBeenLastCalledWith(expect.objectContaining({voiceStyle:'female',direction:'UP',threshold:3}),'one');
  }finally{act(()=>root.unmount());mockSave.mockClear();}
 });
 test('one editor saves a named rule and separate controls toggle or delete it', () => {

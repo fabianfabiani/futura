@@ -170,8 +170,8 @@ test('saved profiles have independent baselines, OFF suppresses signals, delete 
 
 test('robot voice is the default and says only actual side and pair; muting remains effective',async()=>{
  localStorage.clear();await mount();await send(100);await act(async()=>state.start());await send(106);
- expect(alertSound.announce).toHaveBeenLastCalledWith('SHORT','BTCUSDT',70);expect(alertSound.play).not.toHaveBeenCalled();
- await send(99);expect(alertSound.announce).toHaveBeenLastCalledWith('LONG','BTCUSDT',70);
+ expect(alertSound.announce).toHaveBeenLastCalledWith('SHORT','BTCUSDT',70,'male');expect(alertSound.play).not.toHaveBeenCalled();
+ await send(99);expect(alertSound.announce).toHaveBeenLastCalledWith('LONG','BTCUSDT',70,'male');
  await act(async()=>state.setSettings({...state.settings,soundEnabled:false}));alertSound.announce.mockClear();await send(110);expect(alertSound.announce).not.toHaveBeenCalled();
 });
 

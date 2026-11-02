@@ -193,3 +193,12 @@ Grid y entrada separa Factor de importe, Separación fija %, Separación inicial
 - Corrige el bloqueo AINUSDT: si consultar un SL/TP devuelve -2013, el monitor comprueba posición y órdenes normales/condicionales, vuelve a comprobar posición y archiva el ciclo si el par está vacío y el envío no es reciente. No inventa ejecución/cancelación de las órdenes históricas ni reenvía protecciones.
 - Los ciclos archivados no vuelven a gestionarse ni bloquean Automático o nuevas entradas. Si falta evidencia, el bloqueo muestra el motivo concreto de la verificación.
 - Se registra el momento de envío de cada protección/reemplazo para distinguir un envío reciente de un ciclo antiguo. Reemplazos heredados ambiguos conservan un período de observación.
+
+## 1.3.11 · 2 de noviembre de 2026
+
+- Estadísticas conserva vista y fecha en localStorage y bloquea fechas/períodos futuros.
+- Config. operaciones aprovecha el ancho disponible, compacta controles y mantiene Conexión Binance visible; diagnósticos pueden ampliar el panel. Retira las leyendas solicitadas y traslada la explicación RSS a Ayuda.
+- Configuración del gráfico se arrastra desde el título, limitada a la pantalla.
+- Noticias: altavoz sobre el titular visible, detener lectura y círculo independiente para leer el artículo público completo. Si no se puede extraer, informa el error; no reemplaza silenciosamente por un resumen. Conserva modal de noticias y enlaces.
+- Voicebox transparente sobre el gris de navegación, LEDs de ancho doble. Alertas con voz femenina Androide digital además de masculina y sonidos. Selección por perfil, audios empaquetados offline.
+- Sin cambios de estrategia, ejecución de órdenes ni backtesting en esta entrega.

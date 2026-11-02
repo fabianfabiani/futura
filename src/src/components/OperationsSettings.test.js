@@ -43,7 +43,7 @@ test('close notice is exclusive and Binance connection stays expanded',()=>{
  const choose=value=>{act(()=>Simulate.mouseDown(select,{button:0}));act(()=>document.querySelector(`[role="option"][data-value="${value}"]`).click());};
  choose('SOUND');expect(mockSave).toHaveBeenLastCalledWith(expect.objectContaining({closeSoundEnabled:true,closeVoiceEnabled:false}));
  choose('OFF');expect(mockSave).toHaveBeenLastCalledWith(expect.objectContaining({closeSoundEnabled:false,closeVoiceEnabled:false}));
- expect(host.textContent).toContain('Cuenta Binance');expect(host.querySelector('details')).toBe(null);
+ expect(host.textContent).toContain('Conexión Binance');expect(host.querySelector('details')).toBe(null);
 });
 
 

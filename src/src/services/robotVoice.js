@@ -8,13 +8,13 @@ export function robotTokens(side,symbol) {
   return [side.toLowerCase(),...pair.slice(0,-4).toLowerCase().split(''),'usdt'];
 }
 
-export async function playRobot(player,side,symbol,volume) {
-  const tokens=robotTokens(side,symbol);
+export async function playRobot(player,side,symbol,volume,voiceStyle='male') {
+  const tokens=robotTokens(side,symbol),folder=voiceStyle==='female'?'robot-female':'robot';
   await player.unlock();
   const buffers=await Promise.all(tokens.map(async token=>{
-    const key='robot:'+token;
+    const key=folder+':'+token;
     if(!player.buffers.has(key)){
-      const response=await fetch((process.env.PUBLIC_URL||'.')+'/sounds/robot/'+token+'.wav');
+      const response=await fetch((process.env.PUBLIC_URL||'.')+'/sounds/'+folder+'/'+token+'.wav');
       if(!response.ok)throw Error('No se pudo cargar la voz Androide digital.');
       player.buffers.set(key,await player.context.decodeAudioData(await response.arrayBuffer()));
     }

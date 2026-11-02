@@ -10,11 +10,11 @@ export const SOUND_OPTIONS = [
 export class AlertSound {
   constructor() { this.context = null; this.buffers = new Map(); this.nextStart = 0; this.pending = new Set(); }
 
-  announce(side,symbol,volume=70) {
+  announce(side,symbol,volume=70,voiceStyle='male') {
     interruptNews();
     if((this.voiceCount||0)>=20)return Promise.reject(Error('Hay demasiados avisos de voz pendientes.'));
     this.voiceCount=(this.voiceCount||0)+1;
-    const task=(this.voiceQueue||Promise.resolve()).catch(()=>{}).then(()=>playRobot(this,side,symbol,volume));
+    const task=(this.voiceQueue||Promise.resolve()).catch(()=>{}).then(()=>playRobot(this,side,symbol,volume,voiceStyle));
     this.voiceQueue=task;this.pending.add(task);
     const release=()=>{this.pending.delete(task);this.voiceCount--;};task.then(release,release);
     return task;

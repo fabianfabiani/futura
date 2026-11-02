@@ -1,8 +1,15 @@
 const fs=require('node:fs/promises'),os=require('node:os'),path=require('node:path'),{execFile}=require('node:child_process');
 const SOURCES=[{id:'crypto',name:'CriptoNoticias',language:'es',url:'https://www.criptonoticias.com/feed/'},{id:'fed',name:'Reserva Federal',language:'en',url:'https://www.federalreserve.gov/feeds/press_monetary.xml'}];
-function allowedLink(value){try{const u=new URL(value);return u.protocol==='https:'&&!u.username&&!u.password&&['www.criptonoticias.com','www.federalreserve.gov'].includes(u.hostname);}catch{return false;}}
+function allowedLink(value){try{const u=new URL(value);return u.protocol==='https:'&&!u.username&&!u.password&&!u.port&&['www.criptonoticias.com','www.federalreserve.gov'].includes(u.hostname);}catch{return false;}}
 function createNewsService(fetcher=fetch){let cache=[],last=0,pending,speaking=false;
- return {async read(){if(pending)return pending;if(Date.now()-last<60000&&cache.length)return cache;
+ return {async article(url){
+ if(!allowedLink(url))throw Error('Enlace no autorizado.');
+ const response=await fetcher(url,{signal:AbortSignal.timeout(10000),redirect:'error'});
+ if(!response.ok)throw Error('No se pudo obtener el artículo: HTTP '+response.status);
+ if(!(response.headers.get('content-type')||'').includes('text/html'))throw Error('Formato de artículo no compatible.');
+ let size=0;const chunks=[];for await(const chunk of response.body){size+=chunk.length;if(size>2000000)throw Error('Artículo demasiado grande');chunks.push(Buffer.from(chunk));}
+ return Buffer.concat(chunks).toString('utf8');
+ },async read(){if(pending)return pending;if(Date.now()-last<60000&&cache.length)return cache;
  pending=Promise.all(SOURCES.map(async source=>{try{const response=await fetcher(source.url,{signal:AbortSignal.timeout(8000),redirect:'error'});if(!response.ok)throw Error('HTTP '+response.status);let size=0,chunks=[];for await(const chunk of response.body){size+=chunk.length;if(size>1000000)throw Error('RSS demasiado grande');chunks.push(Buffer.from(chunk));}return {...source,xml:Buffer.concat(chunks).toString('utf8'),fetchedAt:Date.now()};}catch(e){return {...source,...cache.find(x=>x.id===source.id),error:String(e.message).slice(0,180)};}})).then(rows=>{cache=rows;last=Date.now();return rows;}).finally(()=>{pending=null;});return pending;},
  async synthesize(text){if(typeof text!=='string'||!text.trim()||text.length>2000)throw Error('Texto de noticia inválido.');if(speaking)throw Error('La voz está preparando otra noticia.');speaking=true;let dir;
  try{dir=await fs.mkdtemp(path.join(os.tmpdir(),'futura-news-'));const output=path.join(dir,'voice.wav');

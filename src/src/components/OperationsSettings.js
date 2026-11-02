@@ -12,7 +12,7 @@ import { useTrading } from '../context/TradingContext';
 import { useRealAccount } from '../context/RealAccountContext';
 import { formatUsdt } from '../services/gridMath';
 
-const TextField = ({sx,...props}) => <EditableField size="small" {...props} sx={{width:'100%',maxWidth:props.select||String(props.label).length>25?210:180,...sx}}/>;
+const TextField = ({sx,...props}) => <EditableField size="small" {...props} sx={{width:'100%',maxWidth:props.select||String(props.label).length>25?220:170,...sx}}/>;
 
 export default function OperationsSettings() {
   const { settings: storedSettings, setSettings, testEntrySound, playCloseSound, availableSimulationMargin, simulationBalance } = useTrading();
@@ -29,16 +29,16 @@ export default function OperationsSettings() {
   const update = (key, value) => { setSettings({ ...settings, [key]: value }); setSaved(Date.now()); };
   const numeric = key => event => update(key, event.target.value);
 
-  return <Paper sx={{ p: 1.5, maxWidth: 1100, mx: 'auto', '& .MuiFormControl-root':{minWidth:0}, '& .MuiInputBase-root':{fontSize:14}, '& .MuiTypography-h6':{fontSize:17,mb:1}, '& .MuiFormControlLabel-label':{fontSize:14} }}>
-    
-    
+  return <Paper sx={{ p: 1.5, maxWidth: 1800, mx: 'auto', '& .MuiFormControl-root':{minWidth:0}, '& .MuiInputBase-root':{fontSize:14}, '& .MuiInputBase-inputSizeSmall':{py:.8}, '& .MuiButton-root':{fontSize:12}, '& .MuiSlider-root':{py:1}, '& .MuiFormHelperText-root':{fontSize:11,lineHeight:1.3}, '& .MuiTypography-h6':{fontSize:16,mb:.6}, '& .MuiFormControlLabel-label':{fontSize:13} }}>
+
+
 
     <Snackbar key={saved} open={!!saved} autoHideDuration={3000} onClose={(_, reason) => { if (reason !== 'clickaway') setSaved(0); }} message="Guardado" />
-    <Box sx={{ display: 'grid', gridTemplateColumns:{xs:'minmax(0,1fr)',lg:'repeat(2,minmax(0,1fr))'}, gap: 1.5, '& > hr':{display:'none'}, '& > div':{minWidth:0}, '& .full-row':{gridColumn:'1 / -1'} }}>
+    <Box sx={{ display: 'grid', gridTemplateColumns:{xs:'minmax(0,1fr)',md:'repeat(2,minmax(0,1fr))'}, gap: 1, '& > hr':{display:'none'}, '& > div':{minWidth:0}, '& .full-row':{gridColumn:'1 / -1'} }}>
       <Box>
         <Typography variant="h6">Saldo</Typography>
         <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(2,minmax(0,1fr))' }, gap: 1.5 }}>
-<TextField label="Saldo (USDT)" helperText={isReal ? accountError ? 'Saldo sin actualizar · ' + accountError : usdt ? 'Cuenta Binance Futures · solo lectura' : 'Esperando saldo de Binance' : undefined} type={isReal ? 'text' : 'number'} value={isReal ? usdt ? Number(Number(usdt.walletBalance).toFixed(2)) : '' : settings.simulatedBalance} InputProps={{ readOnly: isReal }}
+<TextField label="Saldo (USDT)" helperText={isReal ? accountError ? 'Saldo sin actualizar · ' + accountError : usdt ? undefined : 'Esperando saldo de Binance' : undefined} type={isReal ? 'text' : 'number'} value={isReal ? usdt ? Number(Number(usdt.walletBalance).toFixed(2)) : '' : settings.simulatedBalance} InputProps={{ readOnly: isReal }}
             inputProps={{ min: 0.00000001, step: 0.01 }} onChange={isReal ? undefined : numeric('simulatedBalance')} />
           <TextField integer label="Máx. posiciones abiertas" type="number" value={settings.maxOpenPositions}
             onChange={numeric('maxOpenPositions')} inputProps={{ min: 1, max: 50 }} />
@@ -60,7 +60,7 @@ export default function OperationsSettings() {
       <Box className="full-row">
         <Typography variant="h6">Estrategia automática · nuevas entradas</Typography>
         {settings.sizingNotice && <Alert severity="info" onClose={() => update('sizingNotice', '')} sx={{ py: 0, mb: 1 }}>{settings.sizingNotice}</Alert>}
-        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: 'repeat(4,1fr)' }, gap: 2 }}>
+        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: 'repeat(4,1fr)' }, gap: 1 }}>
           <TextField select label="Importe en" value={settings.sizeUnit} onChange={e => update('sizeUnit', e.target.value)}>
             <MenuItem value="MARGIN_USDT">USDT</MenuItem><MenuItem value="BALANCE_MARGIN_PERCENT">{isReal?'% del disponible':'% del saldo'}</MenuItem>
           </TextField>
@@ -75,27 +75,27 @@ export default function OperationsSettings() {
       <Divider />
 
       <Box>
-        <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 2 }}>
+        <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1 }}>
           <Typography variant="h6">Grid / DCA</Typography>
           <FormControlLabel control={<Switch checked={settings.gridEnabled}
             onChange={(_, checked) => update('gridEnabled', checked)} />} label="Activado" />
         </Box>
-        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: 'repeat(3,1fr)' }, gap: 2, mt: 1 }}>
+        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: 'repeat(3,minmax(0,1fr))',xl:'repeat(4,minmax(0,1fr))' }, gap: 1, mt: .5 }}>
           <TextField integer label="Órdenes totales" type="number" value={settings.gridOrders} disabled={!settings.gridEnabled}
             onChange={numeric('gridOrders')} inputProps={{ min: 1, max: isReal?21:30 }} />
           <GridDistanceFields fixedDraft step={settings.gridStepPercent} initial={settings.gridInitialStepPercent??1.8} multiplier={settings.gridDistanceMultiplier??''} onStep={v=>update('gridStepPercent',v)} onInitial={v=>update('gridInitialStepPercent',v)} onMultiplier={v=>update('gridDistanceMultiplier',v)} disabled={!settings.gridEnabled}/>
           <TextField label="Factor de importe" type="number" value={settings.gridFactor}
             disabled={!settings.gridEnabled} inputProps={{ min: 0.00000001, step: 0.01 }} onChange={numeric('gridFactor')} />
         </Box>
-        <Typography variant="body2" sx={{ mt: 1 }} color={required > availableMargin ? 'warning.main' : 'text.secondary'}>
+        {!isReal&&<Typography variant="body2" sx={{ mt: 1 }} color={required > availableMargin ? 'warning.main' : 'text.secondary'}>
           {isReal ? usdt ? `Disponible ${formatUsdt(availableMargin)} USDT${accountError ? ' · sin actualizar' : ''}` : 'Disponible: esperando Binance' : `Requerido con costos ≈ ${formatUsdt(required)} USDT · Disponible ${formatUsdt(availableMargin)} USDT`}
-        </Typography>      </Box>
+        </Typography>}      </Box>
 
       <Divider />
 
       <Box>
         <Typography variant="h6">Protección</Typography>
-        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: 'repeat(3,1fr)' }, gap: 2, mt: 1 }}>
+        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: 'repeat(3,1fr)' }, gap: 1, mt: 1, '& > div':{display:'flex',flexDirection:'column',alignItems:'flex-start'} }}>
           <Box><FormControlLabel control={<Switch checked={settings.tpEnabled}
             onChange={(_, checked) => update('tpEnabled', checked)} />} label="Take Profit" />
             <TextField fullWidth type="number" label="Take Profit fijo (%)" value={settings.tpPercent}
@@ -120,7 +120,7 @@ export default function OperationsSettings() {
         <TextField select label="Aviso de cierre" value={!settings.closeSoundEnabled?'OFF':settings.closeVoiceEnabled?'VOICE':'SOUND'} onChange={e=>{const mode=e.target.value;setSettings({...settings,closeSoundEnabled:mode!=='OFF',closeVoiceEnabled:mode==='VOICE'});setSaved(Date.now());}}>
           <MenuItem value="OFF">Silencio</MenuItem><MenuItem value="VOICE">Voz: par cerrado</MenuItem><MenuItem value="SOUND">Sonido</MenuItem>
         </TextField>
-        <Box sx={{ display: 'flex', gap: 2, alignItems: 'center', flexWrap: 'wrap' }}>
+        <Box sx={{ display: 'flex', gap: 1, alignItems: 'center', flexWrap: 'wrap' }}>
           <TextField select disabled={!settings.closeSoundEnabled||!!settings.closeVoiceEnabled} sx={{width:{xs:'100%',sm:190}}} label="Sonido de cierre" value={settings.closeSoundChoice} onChange={e => update('closeSoundChoice', Number(e.target.value))}>
             {['Descenso suave', 'Ascenso suave', 'Toque breve', 'Doble tono', 'Tres notas'].map((name, index) => <MenuItem key={name} value={index + 1}>{index + 1} · {name}</MenuItem>)}
           </TextField>
@@ -133,7 +133,7 @@ export default function OperationsSettings() {
         <Typography variant="h6">Sonido de ejecución</Typography>
         <FormControlLabel control={<Switch checked={settings.entrySoundEnabled}
           onChange={(_, checked) => update('entrySoundEnabled', checked)} />} label="Sonido corto al ejecutarse una entrada o DCA" />
-        <Box sx={{ display: 'flex', gap: 2, alignItems: 'center' }}>
+        <Box sx={{ display: 'flex', gap: 1, alignItems: 'center' }}>
           <Box sx={{ flex: 1 }}>
             <Typography variant="body2">Volumen ejecución · {settings.entrySoundVolume}%</Typography>
             <Slider aria-label="Volumen de ejecución" value={Number(settings.entrySoundVolume)} min={0} max={100} onChange={(_, value) => update('entrySoundVolume', value)} />
@@ -145,7 +145,7 @@ export default function OperationsSettings() {
       </Box>
     </Box>
   <NewsSettings/>
-  {isReal&&<Box sx={{mt:1.5}}><Typography variant="h6" sx={{mb:1}}>Conexión Binance</Typography><BinanceConnection onConnected={reset}/></Box>}</Paper>;
+  {isReal&&<Box sx={{mt:1}}><Typography variant="h6" sx={{mb:1}}>Conexión Binance</Typography><BinanceConnection onConnected={reset}/></Box>}</Paper>;
 }
 
 
