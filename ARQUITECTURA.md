@@ -155,3 +155,10 @@ Statistics usa fs-statistics-view en localStorage (period/date), calendario loca
 La voz femenina usa Microsoft Helena Desktop/SAPI, WAV mono 22.05 kHz procesados por process-robot-tokens.py con el mismo efecto Androide. Los 40 tokens viven en src/public/sounds/robot-female y se incluyen en src/build. voiceStyle male/female se normaliza por perfil; Web Audio conserva colas y prioridad sobre noticias, sin modificar reglas de señales.
 
 futura-news:article valida trustedFrame y URL HTTPS de los dos dominios originales (sin credenciales, puertos alternativos ni redirecciones), timeout 10 s y máximo 2 MB de HTML. articleText analiza DOM inerte, elimina navegación/scripts y extrae bloques del cuerpo reconocido. No renderiza HTML externo. Limita texto a 50.000 caracteres, lo sintetiza en fragmentos de hasta 1.700 para no truncarlo; detener o audio prioritario invalida la generación y cancela la secuencia. readFullArticle del ticker se guarda en fs-news-settings. El modo automático article es explícito. Sin base de datos ni servicio TTS remoto nuevo.
+
+## 1.3.12 · 2 de noviembre de 2026
+
+- Voicebox de 171 × 48 px (ancho anterior 114 × 1,5), transparente en silencio; cursor grab/grabbing en el título de Configuración del gráfico.
+- Búsqueda automática sin campos de mínimo de cierres ni caída máxima. validateSearch normaliza referencias informativas 20 cierres /20% independientemente de borradores anteriores; evaluationPolicy PROFIT_WITH_WARNINGS y resultado version 2. qualifies exige net>0, sin agotamiento de margen y sin caída total. Los filtros de rentabilidad por tramos, vecinos, costos duplicados y holdout se conservan.
+- Resultados muestran advertencias por tramo y cierres/caída en candidatos, sin presentar un resultado con advertencias como robustez demostrada. No cambia datos históricos guardados ni estrategia de señales.
+- Cinco muestras de Helena natural generadas fuera del portable para elegir; voz de noticias y alertas permanece sin cambios hasta elección. Celebración del león solo propuesta, no implementada.

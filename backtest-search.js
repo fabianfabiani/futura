@@ -3,8 +3,8 @@ const RANGES={orders:[1,12,true],step:[.1,20],factor:[1,3],tp:[0,100],sl:[.1,90]
 const date=t=>new Date(t).toISOString().slice(0,10);
 function validateSearch(base,input){
  const config=validateConfig(base),s=input||{},ranges={};
- const count=s.autoLimit===true?2:Number(s.maxCandidates),minTrades=Number(s.minTrades),maxDrawdown=Number(s.maxDrawdown);
- if(!Number.isInteger(count)||count<2||count>256||!Number.isInteger(minTrades)||minTrades<10||minTrades>500||!Number.isFinite(maxDrawdown)||maxDrawdown<=0||maxDrawdown>50)throw Error('Búsqueda: elegí 2–256 combinaciones, 10–500 operaciones mínimas y caída máxima mayor a 0 y hasta 50%.');
+ const count=s.autoLimit===true?2:Number(s.maxCandidates),minTrades=20,maxDrawdown=20;
+ if(!Number.isInteger(count)||count<2||count>256)throw Error('Búsqueda: elegí 2–256 combinaciones.');
  if((config.endTime-config.startTime)/DAY<120)throw Error('La búsqueda necesita al menos 120 días para separar ajuste, validación y prueba final.');
  for(const [key,r] of Object.entries(s.ranges||{})){
   if(!RANGES[key])throw Error('Parámetro de búsqueda no permitido: '+key);
@@ -23,7 +23,7 @@ function validateSearch(base,input){
  if(!Object.values(ranges).some(r=>r.values.length>1))throw Error('Activá al menos un rango con dos valores distintos.');
  const combinations=Object.values(ranges).reduce((n,r)=>n*r.values.length,1);
  if(!Number.isSafeInteger(combinations)||combinations>1e12)throw Error('Demasiadas combinaciones posibles: reducí los rangos.');
- return {ranges,maxCandidates:s.autoLimit===true?Math.max(2,Math.min(256,combinations)):count,autoLimit:s.autoLimit===true,minTrades,maxDrawdown,combinations,seed:20261027};
+ return {ranges,maxCandidates:s.autoLimit===true?Math.max(2,Math.min(256,combinations)):count,autoLimit:s.autoLimit===true,evaluationPolicy:'PROFIT_WITH_WARNINGS',minTrades,maxDrawdown,combinations,seed:20261027};
 }
 function splitPeriods(c){
  const days=(c.endTime-c.startTime)/DAY,a=c.startTime+Math.floor(days*.5)*DAY,b=c.startTime+Math.floor(days*.75)*DAY;
@@ -45,7 +45,7 @@ function summary(runs){
  const metrics=runs.map(r=>r.metrics);
  return {net:Math.min(...metrics.map(m=>m.net)),returnPercent:Math.min(...metrics.map(m=>m.returnPercent)),drawdown:Math.max(...metrics.map(m=>m.maxDrawdownPercent)),trades:Math.min(...metrics.map(m=>m.trades)),exhaustions:Math.max(...metrics.map(m=>m.marginExhaustions)),paths:runs.map(r=>({scenario:r.scenario,...r.metrics}))};
 }
-function qualifies(s,settings){return s.net>0&&s.trades>=settings.minTrades&&s.drawdown<=settings.maxDrawdown&&s.exhaustions===0;}
+function qualifies(s,settings){return s.net>0&&s.exhaustions===0&&s.drawdown<100;}
 function score(s){return s.returnPercent-.5*s.drawdown;}
 function neighbors(c,settings){
  const out=[],seen=new Set();
@@ -95,14 +95,16 @@ async function searchRobust(rows,funding,input,searchInput,report=()=>{},hooks={
  report('Prueba final reservada: configuración congelada…');
  const test=await evaluate(selected.config,'test');
  const passed=selected.validationPassed&&near.length>0&&neighborPassed/near.length>=.6&&qualifies(stress,settings)&&qualifies(test,settings);
+ const warnings=[];
+ for(const [label,m] of [['Ajuste',selected.train],['Validación',selected.validation],['Costos duplicados',stress],['Prueba final',test]]){if(m.trades<settings.minTrades)warnings.push(`${label}: ${m.trades} cierres; poca evidencia (referencia: ${settings.minTrades}).`);if(m.drawdown>settings.maxDrawdown)warnings.push(`${label}: caída de ${m.drawdown.toFixed(2)}%; retroceso elevado (referencia: ${settings.maxDrawdown}%).`);}
  const reasons=[];
- if(!selected.validationPassed)reasons.push('No superó ajuste y validación con los mínimos exigidos.');
+ if(!selected.validationPassed)reasons.push('No superó ajuste y validación con ganancia neta y margen suficiente.');
  if(!near.length||neighborPassed/near.length<.6)reasons.push('Menos del 60% de vecinos válidos superó la validación, o no hubo vecinos válidos.');
  if(!qualifies(stress,settings))reasons.push('No superó la validación con costos duplicados.');
  if(!qualifies(test,settings))reasons.push('No superó la prueba final reservada.');
  const finalConfig=validateConfig({...selected.config,...periods.test});
  const result=hooks.detail?await hooks.detail(finalConfig):runBacktest(views.test.rows,views.test.funding,finalConfig);
- result.kind='ROBUST_SEARCH';result.search={version:1,baseConfig:base,settings,periods,generated:{...generated,configs:undefined},tested:total,ranking:ranked,selectedId:selected.id,neighbors:neighborResults,neighborPassed,stress,test,passed,reasons,objective:'Menor retorno de OHLC/OLHC menos la mitad de la mayor caída porcentual. Selección sin consultar la prueba final.',holdoutUsedForSelection:false};
+ result.kind='ROBUST_SEARCH';result.search={version:2,baseConfig:base,settings,periods,generated:{...generated,configs:undefined},tested:total,ranking:ranked,selectedId:selected.id,neighbors:neighborResults,neighborPassed,stress,test,passed,reasons,warnings,objective:'Menor retorno de OHLC/OLHC menos la mitad de la mayor caída porcentual. Selección sin consultar la prueba final.',holdoutUsedForSelection:false};
  result.limitations=['Búsqueda exploratoria: pasar estos controles no garantiza rentabilidad ni estima probabilidad futura.','División cronológica 50/25/25; posiciones reiniciadas en cada tramo. No es walk-forward continuo.','Repetir búsquedas mirando la prueba final convierte ese período en datos de ajuste. Validar después con datos nuevos.',...(result.limitations||[]).filter(t=>!t.startsWith('No es optimización'))];
  return result;
 }

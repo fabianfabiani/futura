@@ -12,7 +12,7 @@ test('ranges are bounded, reproducible and invalid risk combinations are exclude
  const c=validateConfig(base),s=validateSearch(c,{...search,maxCandidates:4,ranges:{orders:{min:1,max:8,step:1},step:{min:1,max:4,step:1}}});
  assert.deepEqual(candidates(c,s),candidates(c,s));assert.equal(candidates(c,s).sampled,4);assert.equal(candidates(c,s).exhaustive,false);
  const invalid=candidates(c,validateSearch(c,{...search,ranges:{step:{min:10,max:11,step:1}}}));assert.equal(invalid.configs.length,0);assert.equal(invalid.invalid,2);
- for(const patch of [{maxCandidates:257},{minTrades:0},{maxDrawdown:99},{ranges:{capital:{min:1,max:2,step:1}}},{ranges:{step:{min:1,max:3,step:0}}}])assert.throws(()=>validateSearch(c,{...search,...patch}));
+ for(const patch of [{maxCandidates:257},{ranges:{capital:{min:1,max:2,step:1}}},{ranges:{step:{min:1,max:3,step:0}}}])assert.throws(()=>validateSearch(c,{...search,...patch}));
  assert.throws(()=>validateSearch({...base,end:'2025-02-02'},search),/120/);
 });
 test('split dates are chronological, disjoint and cover the requested period',()=>{
@@ -52,4 +52,18 @@ test('automatic limit follows inclusive ranges and remains bounded for large gri
  assert.equal(s.combinations,12);assert.equal(s.maxCandidates,12);assert.equal(candidates(c,s).sampled,12);
  const large=validateSearch(c,{...search,autoLimit:true,ranges:{orders:{min:2,max:4,step:1},factor:{min:1,max:2,step:.01}}});
  assert.equal(large.combinations,303);assert.equal(large.maxCandidates,256);
+});
+
+test('profitable candidates with few closes or large drawdown remain visible with warnings',async()=>{
+ const rows=bars(validateConfig(base));
+ const result=await searchRobust(rows,[],base,{...search,minTrades:500,maxDrawdown:1},()=>{},{evaluate:()=>({net:10,returnPercent:1,drawdown:65,trades:2,exhaustions:0,paths:[]}),detail:c=>({config:c,runs:[],limitations:[]})});
+ assert.equal(result.search.passed,true);assert.equal(result.search.settings.evaluationPolicy,'PROFIT_WITH_WARNINGS');
+ assert.ok(result.search.warnings.some(w=>w.includes('poca evidencia')));assert.ok(result.search.warnings.some(w=>w.includes('retroceso elevado')));
+ assert.equal(result.search.holdoutUsedForSelection,false);
+});
+
+test('profit warnings never qualify losses, zero gain or exhausted margin',()=>{
+ const {qualifies}=require('./backtest-search');
+ for(const metrics of [{net:-1,drawdown:0,exhaustions:0},{net:0,drawdown:0,exhaustions:0},{net:5,drawdown:1,exhaustions:1},{net:5,drawdown:100,exhaustions:0}])assert.equal(qualifies(metrics,{}),false);
+ assert.equal(qualifies({net:5,trades:1,drawdown:80,exhaustions:0},{}),true);
 });

@@ -202,3 +202,10 @@ Grid y entrada separa Factor de importe, Separación fija %, Separación inicial
 - Noticias: altavoz sobre el titular visible, detener lectura y círculo independiente para leer el artículo público completo. Si no se puede extraer, informa el error; no reemplaza silenciosamente por un resumen. Conserva modal de noticias y enlaces.
 - Voicebox transparente sobre el gris de navegación, LEDs de ancho doble. Alertas con voz femenina Androide digital además de masculina y sonidos. Selección por perfil, audios empaquetados offline.
 - Sin cambios de estrategia, ejecución de órdenes ni backtesting en esta entrega.
+
+## 1.3.12 · 2 de noviembre de 2026
+
+- Voicebox de 171 × 48 px (ancho anterior 114 × 1,5), transparente en silencio; cursor grab/grabbing en el título de Configuración del gráfico.
+- Búsqueda automática sin campos de mínimo de cierres ni caída máxima. validateSearch normaliza referencias informativas 20 cierres /20% independientemente de borradores anteriores; evaluationPolicy PROFIT_WITH_WARNINGS y resultado version 2. qualifies exige net>0, sin agotamiento de margen y sin caída total. Los filtros de rentabilidad por tramos, vecinos, costos duplicados y holdout se conservan.
+- Resultados muestran advertencias por tramo y cierres/caída en candidatos, sin presentar un resultado con advertencias como robustez demostrada. No cambia datos históricos guardados ni estrategia de señales.
+- Cinco muestras de Helena natural generadas fuera del portable para elegir; voz de noticias y alertas permanece sin cambios hasta elección. Celebración del león solo propuesta, no implementada.

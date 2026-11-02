@@ -38,7 +38,7 @@ export function searchPayload(config,search){
   base[key]=['sl','trailing','slowHours'].includes(key)?max:min;
   if(min!==max)ranges[key]={min,max,step:fixedSearchStep(key)*scale};
  }
- return {config:base,search:{autoLimit:s.autoLimit!==false,maxCandidates:s.maxCandidates,minTrades:s.minTrades,maxDrawdown:s.maxDrawdown,ranges}};
+ return {config:base,search:{autoLimit:s.autoLimit!==false,maxCandidates:s.maxCandidates,ranges}};
 }
 const bounds={minVolume:[0,1e6],moveMin:[.01,100],fastHours:[.5,24],slowHours:[1,24],orders:[1,12],step:[.1,20],factor:[1,3],tp:[0,100],sl:[.1,90],trailing:[0,30],callback:[.01,10],maxHours:[.1,720]};
 function invalidRange(key,config,s){
@@ -87,12 +87,10 @@ export default function BacktestSearch({config,search,onChange,onStart,onCancel,
    </Box>)}
   </Box>
   <Typography variant="caption">Rápida: SHORT tras una subida. Lenta: LONG/SHORT; usa también la rápida para excluir esos movimientos. Ventanas mayores que 0. Una sola condición de variación, sin filtro adicional de 30 minutos.</Typography>
-  <details><summary>Criterios de evaluación y límite de trabajo</summary><Stack direction="row" spacing={1} sx={{my:1}} flexWrap="wrap">
+  <details><summary>Límite de trabajo y evaluación</summary><Stack direction="row" spacing={1} sx={{my:1}} flexWrap="wrap">
    <TextField select size="small" label="Cantidad de combinaciones" value={automatic?'AUTO':'MANUAL'} disabled={running||busy} onChange={e=>patch('autoLimit',e.target.value==='AUTO')}><MenuItem value="AUTO">Automática · hasta 256</MenuItem><MenuItem value="MANUAL">Límite manual</MenuItem></TextField>
    {!automatic&&<TextField size="small" type="number" label="Límite de combinaciones" value={s.maxCandidates} inputProps={{min:2,max:256}} onChange={e=>patch('maxCandidates',e.target.value)} disabled={running||busy}/>}
-   <TextField size="small" type="number" label="Mín. cierres por tramo" value={s.minTrades} inputProps={{min:10,max:500}} onChange={e=>patch('minTrades',e.target.value)} disabled={running||busy}/>
-   <TextField size="small" type="number" label="Caída máxima del capital %" value={s.maxDrawdown} inputProps={{min:.1,max:50}} onChange={e=>patch('maxDrawdown',e.target.value)} disabled={running||busy}/>
-  </Stack><Typography variant="body2">Estos criterios califican el resultado; no crean operaciones ni detienen el período. Primero se buscan candidatos en la primera mitad de las fechas, se validan en el siguiente cuarto y se hace una prueba final en el último cuarto. Se simula cada vela tocando primero el máximo o primero el mínimo: deben funcionar ambos casos. Por encima del límite se usa una muestra reproducible, no todas las combinaciones.</Typography></details>
+  </Stack><Typography variant="body2">Se exige ganancia neta después de costos y margen suficiente. La cantidad de cierres y la caída del capital se muestran como advertencias; no descartan por sí solas un candidato. No crean operaciones ni detienen el período. Primero se buscan candidatos en la primera mitad de las fechas, se validan en el siguiente cuarto y se hace una prueba final en el último cuarto. Se simula cada vela tocando primero el máximo o primero el mínimo: deben funcionar ambos casos. Por encima del límite se usa una muestra reproducible, no todas las combinaciones.</Typography></details>
   {count!==null&&count<2&&<Typography color="warning.main">Completá un rango con al menos dos valores diferentes.</Typography>}
   <Typography variant="caption">Puede no encontrar candidatos que pasen los controles. La tasa de aciertos no determina el ganador. Reajustar mirando la prueba final deja de ser validación independiente.</Typography>
   <Stack direction="row" spacing={1} alignItems="center"><Button variant="contained" disabled={!available||running||busy||count===null||count<2} onClick={onStart}>Iniciar búsqueda robusta</Button><Button disabled={!running||busy} color="error" onClick={onCancel}>Cancelar búsqueda</Button><Typography variant="caption">{message}</Typography></Stack>
