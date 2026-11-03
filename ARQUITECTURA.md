@@ -162,3 +162,12 @@ futura-news:article valida trustedFrame y URL HTTPS de los dos dominios original
 - Búsqueda automática sin campos de mínimo de cierres ni caída máxima. validateSearch normaliza referencias informativas 20 cierres /20% independientemente de borradores anteriores; evaluationPolicy PROFIT_WITH_WARNINGS y resultado version 2. qualifies exige net>0, sin agotamiento de margen y sin caída total. Los filtros de rentabilidad por tramos, vecinos, costos duplicados y holdout se conservan.
 - Resultados muestran advertencias por tramo y cierres/caída en candidatos, sin presentar un resultado con advertencias como robustez demostrada. No cambia datos históricos guardados ni estrategia de señales.
 - Cinco muestras de Helena natural generadas fuera del portable para elegir; voz de noticias y alertas permanece sin cambios hasta elección. Celebración del león solo propuesta, no implementada.
+
+
+### 1.3.13 · Señales por ventana y dirección
+
+- Investigación nueva: `DIRECTIONAL_WINDOW`, ventana de 1–1440 minutos (30 iniciales), dirección LONG tras bajada, SHORT tras subida o BOTH con un único capital y una posición simultánea por escenario. Variación es cambio entre cierres, no rango máximo/mínimo.
+- Manual y búsqueda automática mantienen estrategias independientes y comparten dirección, par, fechas y capital. Búsqueda explora minutos enteros; desaparece el grupo rápida/lenta. Resultados antiguos siguen usando sus reglas originales; al cargar perfiles antiguos se informa la adaptación a 30 minutos.
+- Cierres y caída del capital son advertencias informativas, no filtros configurables. Se mantienen validación, prueba final, vecinos, costos y dos recorridos de vela.
+- Voicebox SVG ocupa el ancho disponible del espacio central de navegación; LEDs transparentes al estar en silencio.
+- Muestras femeninas latinoamericanas externas para elegir; todavía no integradas. Sidebar y animación del león pendientes de aprobación/diseño.

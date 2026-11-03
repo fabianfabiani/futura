@@ -2,7 +2,7 @@ import React from 'react';
 import {Box,Button,Paper,Stack,MenuItem,TextField,Typography} from '@mui/material';
 import {definitions} from './backtestGuidance';
 export const searchFields=[
- ['minVolume','Volumen 24 h · millones USDT','Entrada',1e6],['moveMin','Variación por ventana %','Entrada'],['fastHours','Ventana rápida h · SHORT','Ventanas'],['slowHours','Ventana lenta h · LONG/SHORT','Ventanas'],
+ ['minVolume','Volumen 24 h · millones USDT','Entrada',1e6],['moveMin','Variación por ventana %','Entrada'],['windowMinutes','Ventana · minutos','Entrada'],
  ['orders','Órdenes incluyendo G1','Grid'],['step','Separación %','Grid'],['factor','Factor','Grid'],
  ['tp','TP % (0 apaga)','Salidas'],['sl','Stop loss %','Salidas'],['trailing','Activación trailing % (0 apaga)','Salidas'],['callback','Retroceso trailing %','Salidas'],['maxHours','Duración máxima h','Salidas']
 ];
@@ -13,10 +13,10 @@ export function defaultSearch(config){
 }
 // Convert old checkbox-based drafts once, preserving their effective values.
 export function unifiedSearch(config,search){
- if(search.formVersion===2)return search;
+ if(search.formVersion===3)return search;
  const ranges={};
- for(const [key,,,scale=1] of searchFields){const old=search.ranges?.[key],value=config[key]===''?'':Number(config[key])/scale;ranges[key]=old?.enabled?{min:old.min,max:old.max}:{min:value,max:value};}
- return {...search,formVersion:2,ranges};
+ for(const [key,,,scale=1] of searchFields){const old=search.ranges?.[key],value=config[key]===''?'':Number(config[key])/scale;ranges[key]=(old&&(search.formVersion===2||old.enabled))?{min:old.min,max:old.max}:{min:value,max:value};}
+ return {...search,formVersion:3,ranges};
 }
 const empty=v=>v===''||v===null||v===undefined;
 const number=v=>Number(String(v).replace(',','.'));
@@ -25,10 +25,10 @@ export function rangeInactive(key,config,search){
  const s=unifiedSearch(config,search);
  return (key==='slowHours'&&config.mode==='FAST')||(['step','factor'].includes(key)&&upper(s,'orders')===1)||(key==='callback'&&(!upper(s,'trailing')||empty(s.ranges.trailing?.min)));
 }
-export const fixedSearchStep=key=>['orders','fastHours','slowHours','minVolume','maxHours'].includes(key)?1:key==='callback'?.01:.1;
+export const fixedSearchStep=key=>['orders','windowMinutes','minVolume','maxHours'].includes(key)?1:key==='callback'?.01:.1;
 export function requiredRange(key,config,search){return !rangeInactive(key,config,search)&&!['minVolume','tp','trailing'].includes(key);}
 export function searchPayload(config,search){
- const s=unifiedSearch(config,search),ranges={},base={...config,minPrice:0,cooldown:0,moveMax:200,thresholdOnly:true,signalMode:'WINDOW_CHANGE'};
+ const s=unifiedSearch(config,search),ranges={},base={...config,minPrice:0,cooldown:0,moveMax:200,thresholdOnly:true,signalMode:'DIRECTIONAL_WINDOW'};
  for(const [key,,,scale=1] of searchFields){
   const r=s.ranges[key]||{},inactive=rangeInactive(key,config,s);
   if(inactive){base[key]=key==='slowHours'?5:key==='callback'?.02:key==='factor'?1:.5;continue;}
@@ -40,13 +40,13 @@ export function searchPayload(config,search){
  }
  return {config:base,search:{autoLimit:s.autoLimit!==false,maxCandidates:s.maxCandidates,ranges}};
 }
-const bounds={minVolume:[0,1e6],moveMin:[.01,100],fastHours:[.5,24],slowHours:[1,24],orders:[1,12],step:[.1,20],factor:[1,3],tp:[0,100],sl:[.1,90],trailing:[0,30],callback:[.01,10],maxHours:[.1,720]};
+const bounds={minVolume:[0,1e6],moveMin:[.01,100],windowMinutes:[1,1440],orders:[1,12],step:[.1,20],factor:[1,3],tp:[0,100],sl:[.1,90],trailing:[0,30],callback:[.01,10],maxHours:[.1,720]};
 function invalidRange(key,config,s){
  if(rangeInactive(key,config,s))return false;
  const r=s.ranges[key]||{};
  if(empty(r.min))return requiredRange(key,config,s)||!empty(r.max);
  const a=number(r.min),b=empty(r.max)?a:number(r.max),[lo,hi]=bounds[key];
- return ![a,b].every(Number.isFinite)||a<lo||b>hi||b<a||(key==='orders'&&(!Number.isInteger(a)||!Number.isInteger(b)));
+ return ![a,b].every(Number.isFinite)||a<lo||b>hi||b<a||(['orders','windowMinutes'].includes(key)&&(!Number.isInteger(a)||!Number.isInteger(b)));
 }
 export function combinationCount(config,search){
  const s=unifiedSearch(config,search);let count=1;
@@ -71,8 +71,8 @@ export default function BacktestSearch({config,search,onChange,onStart,onCancel,
    <Button disabled={running||busy} onClick={()=>onChange(unifiedSearch(config,defaultSearch(config)))}>Restablecer rangos</Button>
   </Stack>
   <Typography variant="caption">Mínimo = Máximo prueba un valor fijo. Máximo vacío usa Mínimo. Los opcionales vacíos se omiten. <Box component="span" sx={{color:'error.light'}}>* Requerido</Box> · Usa par, fechas y capital de Datos comunes.</Typography>
-  <Box sx={{display:'grid',gridTemplateColumns:{xs:'1fr',md:'1fr 1fr'},gap:2,alignItems:'start'}}>
-   {['Entrada','Ventanas','Grid','Salidas'].map(group=><Box key={group}>
+  <Box sx={{display:'grid',gridTemplateColumns:{xs:'1fr',md:'1fr 1fr'},gridTemplateAreas:{xs:'"entry" "grid" "exits"',md:'"entry exits" "grid exits"'},gap:2,alignItems:'start'}}>
+   {['Entrada','Grid','Salidas'].map(group=><Box key={group} sx={{gridArea:({Entrada:'entry',Grid:'grid',Salidas:'exits'})[group]}}>
     <Typography sx={{color:'primary.main',fontWeight:600,fontSize:14,mb:.75,borderBottom:1,borderColor:'divider',pb:.4}}>{group}</Typography>
     <Box sx={{display:'grid',gridTemplateColumns:'minmax(170px,1fr) minmax(70px,110px) minmax(70px,110px)',gap:.65,alignItems:'center'}}>
      <Typography variant="caption">Parámetro</Typography><Typography variant="caption">Mínimo</Typography><Typography variant="caption">Máximo</Typography>
@@ -86,7 +86,7 @@ export default function BacktestSearch({config,search,onChange,onStart,onCancel,
     </Box>
    </Box>)}
   </Box>
-  <Typography variant="caption">Rápida: SHORT tras una subida. Lenta: LONG/SHORT; usa también la rápida para excluir esos movimientos. Ventanas mayores que 0. Una sola condición de variación, sin filtro adicional de 30 minutos.</Typography>
+  <Typography variant="caption">La ventana se expresa en minutos. Subida → SHORT; bajada → LONG, según la dirección de Datos comunes. Mínimo y Máximo de variación son porcentajes a probar, no una banda de entrada.</Typography>
   <details><summary>Límite de trabajo y evaluación</summary><Stack direction="row" spacing={1} sx={{my:1}} flexWrap="wrap">
    <TextField select size="small" label="Cantidad de combinaciones" value={automatic?'AUTO':'MANUAL'} disabled={running||busy} onChange={e=>patch('autoLimit',e.target.value==='AUTO')}><MenuItem value="AUTO">Automática · hasta 256</MenuItem><MenuItem value="MANUAL">Límite manual</MenuItem></TextField>
    {!automatic&&<TextField size="small" type="number" label="Límite de combinaciones" value={s.maxCandidates} inputProps={{min:2,max:256}} onChange={e=>patch('maxCandidates',e.target.value)} disabled={running||busy}/>}

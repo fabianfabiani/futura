@@ -67,3 +67,10 @@ test('profit warnings never qualify losses, zero gain or exhausted margin',()=>{
  for(const metrics of [{net:-1,drawdown:0,exhaustions:0},{net:0,drawdown:0,exhaustions:0},{net:5,drawdown:1,exhaustions:1},{net:5,drawdown:100,exhaustions:0}])assert.equal(qualifies(metrics,{}),false);
  assert.equal(qualifies({net:5,trades:1,drawdown:80,exhaustions:0},{}),true);
 });
+test('directional search explores minute windows and ignores obsolete regime ranges',async()=>{
+ const c=validateConfig({...base,signalMode:'DIRECTIONAL_WINDOW',mode:'BOTH',windowMinutes:30});
+ const s=validateSearch(c,{autoLimit:true,ranges:{windowMinutes:{min:29,max:31,step:1},fastHours:{min:1,max:3,step:1}}});
+ const configs=candidates(c,s).configs;assert.deepEqual(configs.map(x=>x.windowMinutes).sort((a,b)=>a-b),[29,30,31]);assert.ok(configs.every(x=>x.mode==='BOTH'));
+ const result=await searchRobust(bars(c),[],c,{autoLimit:true,ranges:{windowMinutes:{min:29,max:31,step:1}}});
+ assert.equal(result.runs.length,2);assert.equal(result.config.mode,'BOTH');assert.equal(result.search.passed,false);
+});

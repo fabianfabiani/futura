@@ -1,5 +1,5 @@
 const {validateConfig,validateCandles,signals,simulate,runBacktest,DAY}=require('./backtest-engine');
-const RANGES={orders:[1,12,true],step:[.1,20],factor:[1,3],tp:[0,100],sl:[.1,90],trailing:[0,30],callback:[.01,10],maxHours:[.1,720],minVolume:[0,1e12],minPrice:[0,1e6],moveMin:[.01,100],moveMax:[.01,200],fastHours:[.5,24],slowHours:[1,24],surge:[.1,1000],cooldown:[0,1440]};
+const RANGES={windowMinutes:[1,1440,true],orders:[1,12,true],step:[.1,20],factor:[1,3],tp:[0,100],sl:[.1,90],trailing:[0,30],callback:[.01,10],maxHours:[.1,720],minVolume:[0,1e12],minPrice:[0,1e6],moveMin:[.01,100],moveMax:[.01,200],fastHours:[.5,24],slowHours:[1,24],surge:[.1,1000],cooldown:[0,1440]};
 const date=t=>new Date(t).toISOString().slice(0,10);
 function validateSearch(base,input){
  const config=validateConfig(base),s=input||{},ranges={};
@@ -9,7 +9,8 @@ function validateSearch(base,input){
  for(const [key,r] of Object.entries(s.ranges||{})){
   if(!RANGES[key])throw Error('Parámetro de búsqueda no permitido: '+key);
   if(key==='slowHours'&&config.mode==='FAST')continue;
-  if(config.signalMode==='WINDOW_CHANGE'&&['surge','moveMax'].includes(key))continue;
+  if(['WINDOW_CHANGE','DIRECTIONAL_WINDOW'].includes(config.signalMode)&&['surge','moveMax'].includes(key))continue;
+  if(config.signalMode==='DIRECTIONAL_WINDOW'&&['fastHours','slowHours'].includes(key))continue;
   const [low,high,integer]=RANGES[key],a=Number(r.min),b=Number(r.max),step=Number(r.step);
   if([r.min,r.max,r.step].some(v=>v===''||v===null)||![a,b,step].every(Number.isFinite)||a<low||b>high||a>b||step<=0||(integer&&![a,b,step].every(Number.isInteger)))throw Error('Rango inválido: '+key);
   const n=Math.floor((b-a)/step+1e-8)+1;
@@ -70,7 +71,7 @@ async function searchRobust(rows,funding,input,searchInput,report=()=>{},hooks={
  const evaluate=async(c,segment)=>{
   if(hooks.evaluate)return hooks.evaluate(c,segment,periods[segment]);
   const v=views[segment],cfg=validateConfig({...c,...v.period,fee:Math.min(1,c.fee),slippage:Math.min(2,c.slippage)});cfg.fee=c.fee;cfg.slippage=c.slippage;
-  const key=JSON.stringify([segment,c.mode,c.minVolume,c.minPrice,c.moveMin,c.moveMax,c.fastHours,c.slowHours,c.surge]);
+  const key=JSON.stringify([segment,c.signalMode,c.windowMinutes,c.mode,c.minVolume,c.minPrice,c.moveMin,c.moveMax,c.fastHours,c.slowHours,c.surge]);
   if(key!==cachedKey){cachedSignals=signals(v.rows,cfg);cachedKey=key;}
   const runs=['OHLC','OLHC'].map(s=>simulate(v.rows,v.funding,cfg,c.mode,s,cachedSignals,{collect:false}));
   return summary(runs);
@@ -79,7 +80,7 @@ async function searchRobust(rows,funding,input,searchInput,report=()=>{},hooks={
  let done=0;const total=unique.size;
  for(const c of unique.values()){
   const mode=c.mode,train=await evaluate(c,'train');ranked.push({id:++done,config:c,train});
-  report(`Ajuste ${done}/${total} · ${mode==='FAST'?'Rápido':'Lento'} · quedan validación y prueba final`);
+  report(`Ajuste ${done}/${total} · ${mode==='FAST'?'Rápido':mode==='SLOW'?'Lento':mode==='BOTH'?'LONG / SHORT':mode} · quedan validación y prueba final`);
  }
  ranked.sort((a,b)=>Number(qualifies(b.train,settings))-Number(qualifies(a.train,settings))||score(b.train)-score(a.train)||a.id-b.id);
  // Training chooses a bounded shortlist; no test/holdout observation is used

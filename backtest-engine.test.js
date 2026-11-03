@@ -85,3 +85,19 @@ test('window-only strategy does not require a second 30-minute move or cumulativ
  rows[1440]=candle(rows[1440].t,98);rows[1320]=candle(rows[1320].t,98);assert.equal(signals(rows,c)[1440].side,'LONG');
  assert.equal(signals(rows,config({signalMode:'WINDOW_CHANGE',moveMin:1,mode:'FAST'}))[1440],null);
 });
+
+test('directional window uses past closes, exact thresholds, selected side and no future data',()=>{
+ const rows=flat();rows[1440]=candle(rows[1440].t,101);rows[1500]=candle(rows[1500].t,99);
+ const c=config({signalMode:'DIRECTIONAL_WINDOW',mode:'BOTH',windowMinutes:30,moveMin:1});
+ assert.equal(signals(rows,c)[1440].side,'SHORT');assert.equal(signals(rows,c)[1500].side,'LONG');
+ assert.equal(signals(rows,{...c,mode:'LONG'})[1440],null);assert.equal(signals(rows,{...c,mode:'SHORT'})[1500],null);
+ const before=signals(rows,c)[1440];for(let i=1441;i<rows.length;i++)rows[i]=candle(rows[i].t,900);assert.deepEqual(signals(rows,c)[1440],before);
+ rows[1410]=candle(rows[1410].t,100.9);assert.equal(signals(rows,c)[1440],null);
+});
+test('directional windows validate integer minutes and BOTH uses one scenario per price path',()=>{
+ for(const windowMinutes of ['',null,0,1.5,1441])assert.throws(()=>config({signalMode:'DIRECTIONAL_WINDOW',mode:'BOTH',windowMinutes}));
+ assert.throws(()=>config({signalMode:'DIRECTIONAL_WINDOW',mode:'COMPARE',windowMinutes:30}));
+ for(const windowMinutes of [1,30,1440])assert.equal(config({signalMode:'DIRECTIONAL_WINDOW',mode:'BOTH',windowMinutes}).windowMinutes,windowMinutes);
+ const c=config({signalMode:'DIRECTIONAL_WINDOW',mode:'BOTH',windowMinutes:30,moveMin:1,orders:1,tp:.5});const rows=flat();rows[1440]=candle(rows[1440].t,102);rows[1500]=candle(rows[1500].t,98);
+ const r=runBacktest(rows,[],c);assert.equal(r.runs.length,2);for(const run of r.runs){assert.equal(run.regime,'BOTH');assert.ok(run.trades.some(t=>t.side==='LONG'));assert.ok(run.trades.some(t=>t.side==='SHORT'));}
+});

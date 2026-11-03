@@ -6,15 +6,21 @@ function validateConfig(input,now=Date.now()){
  for(const k of ['start','end']){if(typeof c[k]!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(c[k])||new Date(c[k]+'T00:00:00Z').toISOString().slice(0,10)!==c[k])throw Error('Fechas inválidas.');}
  c.startTime=Date.parse(c.start+'T00:00:00Z');c.endTime=Date.parse(c.end+'T00:00:00Z')+DAY;
  if(c.endTime>Math.floor(now/DAY)*DAY||c.startTime<c.endTime-1096*DAY||c.startTime>=c.endTime||c.startTime<Date.UTC(2020,0,1))throw Error('Elegí entre 1 y 1096 días (hasta tres años) completos anteriores a hoy (UTC), desde 2020.');
- if(c.signalMode!==undefined&&c.signalMode!=='WINDOW_CHANGE')throw Error('Modo de señal inválido.');
- if(c.signalMode==='WINDOW_CHANGE'){c.surge=1;c.moveMax=200;}
+ if(c.signalMode!==undefined&&!['WINDOW_CHANGE','DIRECTIONAL_WINDOW'].includes(c.signalMode))throw Error('Modo de señal inválido.');
+ if(['WINDOW_CHANGE','DIRECTIONAL_WINDOW'].includes(c.signalMode)){c.surge=1;c.moveMax=200;}
+ if(c.signalMode==='DIRECTIONAL_WINDOW'){
+  c.windowMinutes=Number(c.windowMinutes);
+  if(!Number.isInteger(c.windowMinutes)||c.windowMinutes<1||c.windowMinutes>1440)throw Error('La ventana debe tener entre 1 y 1440 minutos enteros.');
+  if(!['LONG','SHORT','BOTH'].includes(c.mode))throw Error('Dirección inválida.');
+  c.fastHours=2;c.slowHours=5;
+ }
  const bounds={capital:[1,1e8],budget:[1,1e7],leverage:[1,50],orders:[1,12],step:[.1,20],factor:[1,3],tp:[0,100],sl:[.1,90],trailing:[0,30],callback:[.01,10],maxHours:[.1,720],fee:[0,1],slippage:[0,2],maintenance:[.1,10],minVolume:[0,1e12],minPrice:[0,1e6],moveMin:[.01,100],moveMax:[.01,200],fastHours:[.5,24],slowHours:[1,24],surge:[.1,1000],cooldown:[0,1440]};
  const unused={...(c.mode==='FAST'?{slowHours:5}:{}),...(Number(c.orders)===1?{step:.5,factor:1}:{}),...(Number(c.trailing)===0?{callback:.02}:{})};
  for(const [k,value] of Object.entries(unused)){const [min,max]=bounds[k];if(c[k]===''||c[k]===null||!Number.isFinite(Number(c[k]))||Number(c[k])<min||Number(c[k])>max)c[k]=value;}
  for(const [k,[min,max]] of Object.entries(bounds)){if(c[k]===''||c[k]===null||!Number.isFinite(Number(c[k]))||Number(c[k])<min||Number(c[k])>max)throw Error('Valor fuera de rango: '+k);c[k]=Number(c[k]);}
  if(!Number.isInteger(c.orders)||!Number.isInteger(c.leverage)||c.budget>c.capital||c.moveMax<c.moveMin||(c.mode!=='FAST'&&c.fastHours>=c.slowHours)||!Number.isInteger(c.fastHours*60)||(c.mode!=='FAST'&&!Number.isInteger(c.slowHours*60))||c.callback>=c.trailing&&c.trailing>0)throw Error('Revisá presupuesto, ventanas, órdenes y retroceso del trailing.');
  if(c.step*(c.orders-1)>=c.sl)throw Error('Las reentradas deben quedar antes del SL.');
- if(!['FAST','SLOW','COMPARE'].includes(c.mode))throw Error('Régimen inválido.');
+ if(c.signalMode!=='DIRECTIONAL_WINDOW'&&!['FAST','SLOW','COMPARE'].includes(c.mode))throw Error('Régimen inválido.');
  return c;
 }
 function validateCandles(rows,start,end){
@@ -29,6 +35,12 @@ function signals(rows,c){
   volume+=rows[i].v;if(i>=1440)volume-=rows[i-1440].v;
   if(i<1440||rows[i].t<c.startTime||rows[i].t>=c.endTime)continue;
   const price=rows[i].c;
+  if(c.signalMode==='DIRECTIONAL_WINDOW'){
+   const move=(price/rows[i-c.windowMinutes].c-1)*100;
+   const side=move>0?'SHORT':'LONG';
+   if(price>=c.minPrice&&volume>=c.minVolume&&Math.abs(move)+1e-10>=c.moveMin&&(c.mode==='BOTH'||c.mode===side))out[i]={regime:c.mode,side,move,volume,windowMinutes:c.windowMinutes};
+   continue;
+  }
   if(c.signalMode==='WINDOW_CHANGE'){
    if(price<c.minPrice||volume<c.minVolume)continue;
    const rapid=(price/rows[i-fast].c-1)*100;

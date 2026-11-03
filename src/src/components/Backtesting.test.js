@@ -13,22 +13,15 @@ test('starts a research job once and allows cancel without trading IPC',async()=
 test('restores running job after navigation and exposes backend failure',async()=>{window.futuraBacktest.state.mockResolvedValue({status:'RUNNING',message:'Caché verificado'});await render();await manual();expect(button('Hacer backtesting').disabled).toBe(true);expect(button('Cancelar prueba').disabled).toBe(false);expect(host.textContent).toContain('Caché verificado');});
 test('download start failure stays visible and does not claim a completed test',async()=>{window.futuraBacktest.start.mockRejectedValue(Error('Archivo no disponible'));await render();await manual();await act(async()=>button('Hacer backtesting').click());expect(host.textContent).toContain('Archivo no disponible');expect(button('Hacer backtesting').disabled).toBe(false);});
 test('saved research remains accessible when public catalog is unavailable',async()=>{window.futuraBacktest.catalog.mockRejectedValue(Error('Catálogo no disponible'));window.futuraBacktest.results.mockResolvedValue([{id:'saved',symbol:'ETHUSDT',start:'2025-01-01',end:'2025-01-02',mode:'FAST',createdAt:1}]);await render();expect(host.textContent).toContain('Catálogo no disponible');expect(window.futuraBacktest.results).toHaveBeenCalledTimes(1);await manual();expect(button('Hacer backtesting').disabled).toBe(false);});
-test('FAST and inactive grid/trailing disable only unused fields and retain draft values',async()=>{
+test('legacy draft migrates to explicit direction and 30 minute window while unused grid and trailing retain values',async()=>{
  localStorage.setItem('fs-backtest-draft-v1',JSON.stringify({mode:'FAST',orders:1,trailing:0,slowHours:7,step:2.4,factor:1.8,callback:.15}));
  await render();await manual();
- for(const key of ['slowHours','step','factor','callback'])expect(host.querySelector(`input[name="${key}"]`).disabled).toBe(true);
- for(const key of ['fastHours','sl','tp','maxHours'])expect(host.querySelector(`input[name="${key}"]`).disabled).toBe(false);
- expect(host.querySelector('input[name="slowHours"]').value).toBe('7');
- expect(JSON.parse(localStorage.getItem('fs-backtest-draft-v1')).callback).toBe(.15);
- // Switching regime re-enables the stored slow window, without clearing it.
- await act(async()=>button('1. Datos comunes').click());
- const select=host.querySelector('[role="combobox"][aria-haspopup="listbox"]');
- await act(async()=>select.dispatchEvent(new MouseEvent('mousedown',{bubbles:true})));
- const option=[...document.querySelectorAll('[role="option"]')].find(e=>e.textContent==='Lento · LONG/SHORT');
- await act(async()=>option.click());await manual();
- expect(host.querySelector('input[name="slowHours"]').disabled).toBe(false);
- expect(host.querySelector('input[name="slowHours"]').value).toBe('7');
- expect(host.querySelector('input[name="fastHours"]').disabled).toBe(false);
+ for(const key of ['step','factor','callback'])expect(host.querySelector(`input[name="${key}"]`).disabled).toBe(true);
+ for(const key of ['windowMinutes','sl','tp','maxHours'])expect(host.querySelector(`input[name="${key}"]`).disabled).toBe(false);
+ expect(host.querySelector('input[name="fastHours"]')).toBeNull();expect(host.querySelector('input[name="slowHours"]')).toBeNull();
+ expect(host.querySelector('input[name="windowMinutes"]').value).toBe('30');
+ const draft=JSON.parse(localStorage.getItem('fs-backtest-draft-v1'));expect(draft.mode).toBe('SHORT');expect(draft.callback).toBe(.15);
+ await act(async()=>button('Hacer backtesting').click());expect(window.futuraBacktest.start.mock.calls[0][0]).toMatchObject({mode:'SHORT',signalMode:'DIRECTIONAL_WINDOW',windowMinutes:30});
 });
 test('volume displays millions while preserving absolute USDT in requests and saved drafts',async()=>{
  localStorage.setItem('fs-backtest-draft-v1',JSON.stringify({minVolume:1000000000}));await render();await manual();
@@ -51,7 +44,7 @@ test('robust search starts an isolated job with ranges and supports cancellation
 test('automatic tab survives navigation and shows every group without inner tabs or checkboxes',async()=>{
  await render();await act(async()=>button('3. Búsqueda automática').click());
  expect(host.querySelectorAll('input[type="checkbox"]')).toHaveLength(0);
- for(const label of ['Volumen 24 h · millones USDT','Ventana rápida h · SHORT','Órdenes incluyendo G1','Stop loss %'])expect(host.querySelector(`[aria-label="${label}: min"]`)).not.toBeNull();
+ for(const label of ['Volumen 24 h · millones USDT','Ventana · minutos','Órdenes incluyendo G1','Stop loss %'])expect(host.querySelector(`[aria-label="${label}: min"]`)).not.toBeNull();
  await manual();await act(async()=>button('3. Búsqueda automática').click());act(()=>root.unmount());root=createRoot(host);await render();
  expect(button('3. Búsqueda automática').getAttribute('aria-selected')).toBe('true');expect(host.querySelector('[aria-label="TP % (0 apaga): step"]')).toBeNull();
 });
@@ -98,7 +91,7 @@ test('blank optional ranges are ignored while missing required ranges block subm
  for(const label of ['Volumen 24 h · millones USDT','TP % (0 apaga)','Activación trailing % (0 apaga)'])for(const k of ['min','max'])await change(label,k,'');
  expect(host.querySelector('[aria-label="Retroceso trailing %: min"]').disabled).toBe(true);
  await act(async()=>button('Iniciar búsqueda robusta').click());expect(window.futuraBacktest.optimize.mock.calls[0][0].config).toMatchObject({minVolume:0,tp:0,trailing:0});
- await change('Ventana rápida h · SHORT','min','');expect(button('Iniciar búsqueda robusta').disabled).toBe(true);expect(host.querySelector('[aria-label="Ventana rápida h · SHORT: min"]').getAttribute('aria-invalid')).toBe('true');
- await change('Ventana rápida h · SHORT','min','1');await change('Ventana rápida h · SHORT','max','3');
- const stored=JSON.parse(localStorage.getItem('fs-backtest-search-v1'));expect(stored.formVersion).toBe(2);expect(stored.ranges.fastHours).toEqual({min:'1',max:'3'});
+ await change('Ventana · minutos','min','');expect(button('Iniciar búsqueda robusta').disabled).toBe(true);expect(host.querySelector('[aria-label="Ventana · minutos: min"]').getAttribute('aria-invalid')).toBe('true');
+ await change('Ventana · minutos','min','1');await change('Ventana · minutos','max','3');
+ const stored=JSON.parse(localStorage.getItem('fs-backtest-search-v1'));expect(stored.formVersion).toBe(3);expect(stored.ranges.windowMinutes).toEqual({min:'1',max:'3'});
 });
