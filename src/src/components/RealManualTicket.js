@@ -1,10 +1,10 @@
 import GridDistanceFields from './GridDistanceFields';
 import React, { useEffect, useRef, useState } from 'react';
-import { Alert, Box, Button, FormControlLabel, Switch, MenuItem, TextField, Typography } from '@mui/material';
-import { TicketFrame, TicketGrid, TicketSection } from './TerminalPresentation';
+import { Alert, Box, Button, FormControlLabel, Switch, Tabs, Tab, MenuItem, TextField, Typography } from '@mui/material';
+import { TicketGrid } from './TerminalPresentation';
 import RealGridControls from './RealGridControls';
 import RealProtectionControls from './RealProtectionControls';
-import { displayMoney } from '../services/displayNumbers';
+
 function loadPresets() { try { return JSON.parse(localStorage.getItem('fs-real-manual-presets-v1')) || []; } catch { return []; } }
 function useDraft(key, initial) {
   const storageKey='fs-real-ticket-v1:'+key;
@@ -13,6 +13,7 @@ function useDraft(key, initial) {
   return [value,setValue];
 }
 export default function RealManualTicket({ engine }) {
+  const [panel,setPanel]=useDraft('panel','GRID');
   const [withGrid,setWithGrid]=useDraft('withGrid',false),[gridCount,setGridCount]=useDraft('gridCount','4'),[gridStep,setGridStep]=useDraft('gridStep','0.5'),[gridFactor,setGridFactor]=useDraft('gridFactor','1.8'),[maxPositions,setMaxPositions]=useDraft('maxPositions','5');
   const [gridInitial,setGridInitial]=useDraft('gridInitial','1.8'),[gridMultiplier,setGridMultiplier]=useDraft('gridMultiplier','');
   const spacing=gridMultiplier!==''?{initialStepPercent:gridInitial,distanceMultiplier:gridMultiplier}:{};
@@ -67,51 +68,55 @@ export default function RealManualTicket({ engine }) {
   const ready = engine.capabilities.create && !busy;
   const input = (label,value,setter) => <TextField size="small" label={label} value={value} onChange={change(setter)} disabled={busy} inputProps={{ inputMode:'decimal' }} />;
   const savePreset = () => {
+    if(!withGrid){setMessage('Las plantillas se guardan únicamente para Grid.');return;}
     if(!name.trim()){setMessage('Dale un nombre a la plantilla.');return;}
     const next=[...presets.filter(p=>p.name!==name.trim()),{name:name.trim(),values:{entryType,limitPrice,withGrid,gridCount,gridStep,gridFactor,gridInitial,gridMultiplier,maxPositions,unit,amount,tpEnabled,slEnabled,tp,sl,trailing,activation,callback,leverage,marginType}}];
     try { localStorage.setItem('fs-real-manual-presets-v1',JSON.stringify(next));setPresets(next);setSelected(name.trim());setMessage('Plantilla guardada.'); } catch { setError('No se pudo guardar la plantilla.'); }
   };
   const choosePreset = name => {
-    const preset=presets.find(p=>p.name===name);if(!preset)return;
+    const preset=presets.find(p=>p.name===name);if(!preset||!preset.values.withGrid)return;
     const v=preset.values;
     setEntryType(v.entryType||'MARKET');setLimitPrice(v.limitPrice||'');
     if(v.leverage)setLeverage(v.leverage);if(v.marginType)setMarginType(v.marginType);setWithGrid(v.withGrid);setGridCount(v.gridCount);setGridStep(v.gridStep);setGridFactor(v.gridFactor);setGridInitial(v.gridInitial??'1.8');setGridMultiplier(v.gridMultiplier??'');setMaxPositions(v.maxPositions);setUnit(v.unit);setAmount(v.amount);setTp(v.tp);setSl(v.sl);setTpEnabled(v.tpEnabled!==false);setSlEnabled(v.slEnabled!==false);setTrailing(v.trailing);setActivation(v.activation);setCallback(v.callback);setSelected(name);setName(name);
   };
-  return <TicketFrame symbol={engine.selectedSymbol}>
-    <TextField select size="small" label="Plantilla" value={selected} disabled={busy} onChange={e=>choosePreset(e.target.value)}><MenuItem value="">Personalizada</MenuItem>{presets.map(p=><MenuItem key={p.name} value={p.name}>{p.name}</MenuItem>)}</TextField>
+  const gridFields=<TicketGrid>{input('Órdenes',gridCount,setGridCount)}<GridDistanceFields step={gridStep} initial={gridInitial} multiplier={gridMultiplier} onStep={setGridStep} onInitial={setGridInitial} onMultiplier={setGridMultiplier} disabled={busy}/>{input('Factor de importe',gridFactor,setGridFactor)}{input('Máx. posiciones',maxPositions,setMaxPositions)}</TicketGrid>;
+  return <Box data-testid="real-ticket" sx={{height:'100%',minHeight:0,display:'flex',flexDirection:'column',gap:1,'& .MuiInputBase-root':{fontSize:13,borderRadius:2},'& .MuiInputBase-input':{py:1},'& .MuiFormControl-root':{minWidth:0},'& .MuiAccordion-root':{m:0}}}>
+    <Box sx={{flexShrink:0,maxHeight:'55%',overflowY:'auto',p:.5}}>
+    <Typography variant="subtitle2" sx={{mb:1}}>Orden manual · {engine.selectedSymbol}</Typography>
     <TicketGrid>
-      <TextField select size="small" label="Estrategia" value={withGrid?'GRID':'SINGLE'} disabled={busy} onChange={e=>{setWithGrid(e.target.value==='GRID');}}><MenuItem value="SINGLE">Orden única</MenuItem><MenuItem value="GRID">Grid</MenuItem></TextField>
+      <TextField select size="small" label="Estrategia" value={withGrid?'GRID':'SINGLE'} disabled={busy} onChange={e=>setWithGrid(e.target.value==='GRID')}><MenuItem value="SINGLE">Orden única</MenuItem><MenuItem value="GRID">Grid</MenuItem></TextField>
       <TextField select size="small" label={withGrid?'Entrada inicial':'Entrada'} value={entryType} disabled={busy} onChange={e=>setEntryType(e.target.value)}><MenuItem value="MARKET">Mercado</MenuItem><MenuItem value="LIMIT">Límite</MenuItem></TextField>
       {entryType==='LIMIT'&&input(withGrid?'Precio de G1':'Precio límite',limitPrice,setLimitPrice)}
-      <TextField select size="small" label="Importe en" value={unit} disabled={busy} onChange={e=>{setUnit(e.target.value);}}><MenuItem value="USDT">USDT</MenuItem><MenuItem value="PERCENT">% disponible</MenuItem></TextField>
+      <TextField select size="small" label="Importe en" value={unit} disabled={busy} onChange={e=>setUnit(e.target.value)}><MenuItem value="USDT">USDT</MenuItem><MenuItem value="PERCENT">% disponible</MenuItem></TextField>
       {input(unit==='PERCENT'?'Porcentaje':'Importe USDT',amount,setAmount)}
-      <TextField size="small" label="Apalancamiento" value={position?.leverage??leverage} placeholder="Cargando…" disabled={busy||!!position} onChange={change(setLeverage)} inputProps={{inputMode:'numeric'}} title={settingsError||"Se aplica en Binance al pulsar LONG o SHORT"}/>
-      <TextField select size="small" label="Margen" value={position?.marginType??marginType} disabled={busy||!!position} onChange={e=>setMarginType(e.target.value)} title={settingsError||"Se aplica en Binance al pulsar LONG o SHORT"}><MenuItem value="">Cargando…</MenuItem><MenuItem value="CROSSED">CROSS</MenuItem><MenuItem value="ISOLATED">ISOLATED</MenuItem></TextField>
-    </TicketGrid>
-    {!position&&<>
-      <TicketSection title="Grid y entrada" defaultExpanded={withGrid}>
-        <TicketGrid>
-          {withGrid&&<>{input('Órdenes',gridCount,setGridCount)}<GridDistanceFields step={gridStep} initial={gridInitial} multiplier={gridMultiplier} onStep={setGridStep} onInitial={setGridInitial} onMultiplier={setGridMultiplier} disabled={busy}/>{input('Factor de importe',gridFactor,setGridFactor)}{input('Máx. posiciones',maxPositions,setMaxPositions)}</>}
-          
-          
-        </TicketGrid>
-        
-      </TicketSection>
-      <TicketSection title="TP · Trailing · SL">
-        <TicketGrid><FormControlLabel label="TP fijo" control={<Switch size="small" checked={tpEnabled} disabled={busy} onChange={e=>setTpEnabled(e.target.checked)}/>}/>{input('TP %',tp,setTp)}</TicketGrid>
-        <FormControlLabel label="Trailing" control={<Switch size="small" checked={trailing} disabled={busy} onChange={e=>{setTrailing(e.target.checked);}}/>}/>
-        {trailing&&<TicketGrid>{input('Activación %',activation,setActivation)}{input('Retroceso %',callback,setCallback)}</TicketGrid>}
-        <TicketGrid><FormControlLabel label="Stop Loss" control={<Switch size="small" checked={slEnabled} disabled={busy} onChange={e=>setSlEnabled(e.target.checked)}/>}/>{input('SL %',sl,setSl)}</TicketGrid>
-      </TicketSection>
-    </>}
-    <Typography variant="caption" title="Incluye margen y comisiones estimadas">Disponible {displayMoney(engine.account?.available)} USDT</Typography>
-    <TicketGrid><Button fullWidth variant="contained" disabled={!ready} color="success" onClick={()=>send('BUY')}>{busy?'Enviando…':'LONG'}</Button><Button fullWidth variant="contained" disabled={!ready} color="error" onClick={()=>send('SELL')}>{busy?'Enviando…':'SHORT'}</Button></TicketGrid>
-    {position && <Box sx={{display:'flex',gap:.5,flexWrap:'wrap'}}>{[25,50,75,100].map(n=><Button key={n} size="small" variant={Number(reducePercent)===n?'contained':'outlined'} disabled={busy} onClick={()=>setReducePercent(String(n))}>{n}%</Button>)}<Button color="error" disabled={!ready} onClick={()=>run(async()=>receipt(await engine.actions.reducePosition(position,reducePercent)))}>Cerrar</Button></Box>}
-    {message && <Alert severity="info">{message}</Alert>}{error && <Alert severity="error">{error}</Alert>}
-    {position && withGrid && <TicketSection title="Reentradas" defaultExpanded><TicketGrid>{input('Órdenes',gridCount,setGridCount)}<GridDistanceFields step={gridStep} initial={gridInitial} multiplier={gridMultiplier} onStep={setGridStep} onInitial={setGridInitial} onMultiplier={setGridMultiplier} disabled={busy}/>{input('Factor de importe',gridFactor,setGridFactor)}</TicketGrid></TicketSection>}
-    {position && <TicketSection title="Grid y entrada"><RealGridControls key={`grid-${position.id}`} engine={engine} position={position} /></TicketSection>}
-    {position && <TicketSection title="TP · Trailing · SL"><RealProtectionControls key={position.id} engine={engine} position={position} /></TicketSection>}
-    <TicketSection title="Revisión de órdenes"><Typography variant="caption" display="block">LONG/SHORT valida fondos y límites y envía la orden. Verificar última orden consulta un envío anterior sin repetirlo.</Typography><Button disabled={busy} onClick={()=>run(async()=>{receipt(await engine.actions.reconcile());})}>Verificar última orden</Button></TicketSection>
-    <TicketSection title="Guardar plantilla"><TextField fullWidth size="small" label="Nombre" value={name} disabled={busy} onChange={e=>setName(e.target.value)}/><Button disabled={busy} onClick={savePreset}>Guardar cambios</Button><Typography variant="caption">Guarda el formulario REAL; no modifica posiciones ni el automático. Apalancamiento y margen se aplican al enviar una nueva entrada.</Typography></TicketSection>
-  </TicketFrame>;
+      <TextField size="small" label="Apalancamiento" value={position?.leverage??leverage} placeholder="Cargando…" disabled={busy||!!position} onChange={change(setLeverage)} inputProps={{inputMode:'numeric'}} title={settingsError||'Se aplica al enviar una entrada'}/>
+      <TextField select size="small" label="Margen" value={position?.marginType??marginType} disabled={busy||!!position} onChange={e=>setMarginType(e.target.value)}><MenuItem value="">Cargando…</MenuItem><MenuItem value="CROSSED">CROSS</MenuItem><MenuItem value="ISOLATED">ISOLATED</MenuItem></TextField>
+    </TicketGrid></Box>
+    <Tabs value={panel} onChange={(_,v)=>setPanel(v)} variant="fullWidth" sx={{flexShrink:0,minHeight:34,'& .MuiTab-root':{minWidth:0,minHeight:34,px:.4,py:.5,fontSize:11,textTransform:'none'}}}><Tab value="GRID" label="Grid"/><Tab value="PROTECTION" label="TP · Trailing · SL"/><Tab value="PRESETS" label="Plantillas"/></Tabs>
+    <Box sx={{flex:1,minHeight:0,overflowY:'auto',overflowX:'hidden',p:.5}}>
+      {message&&<Alert severity="info" onClose={()=>setMessage('')}>{message}</Alert>}{error&&<Alert severity="error">{error}{/verific|pendiente|confirm/i.test(error)&&<Button href="#/operation-settings">Ir a diagnóstico</Button>}</Alert>}
+      <Box role="tabpanel" hidden={panel!=='GRID'}>
+        {withGrid?gridFields:<Typography variant="body2">Orden única: no se agregan reentradas. Elegí Grid en Estrategia para configurarlas.</Typography>}
+        {position&&<RealGridControls key={`grid-${position.id}`} engine={engine} position={position}/>}
+      </Box>
+      <Box role="tabpanel" hidden={panel!=='PROTECTION'}>
+        {position?<RealProtectionControls key={position.id} engine={engine} position={position}/>:<>
+          <TicketGrid><FormControlLabel label="TP fijo" control={<Switch size="small" checked={tpEnabled} disabled={busy} onChange={e=>setTpEnabled(e.target.checked)}/>}/>{input('TP %',tp,setTp)}</TicketGrid>
+          <FormControlLabel label="Trailing" control={<Switch size="small" checked={trailing} disabled={busy} onChange={e=>setTrailing(e.target.checked)}/>}/>
+          {trailing&&<TicketGrid>{input('Activación %',activation,setActivation)}{input('Retroceso %',callback,setCallback)}</TicketGrid>}
+          <TicketGrid><FormControlLabel label="Stop Loss" control={<Switch size="small" checked={slEnabled} disabled={busy} onChange={e=>setSlEnabled(e.target.checked)}/>}/>{input('SL %',sl,setSl)}</TicketGrid>
+        </>}
+      </Box>
+      <Box role="tabpanel" hidden={panel!=='PRESETS'} sx={{'& > *':{mb:1}}}>
+        <TextField fullWidth select size="small" label="Plantilla Grid" value={selected} disabled={busy} onChange={e=>choosePreset(e.target.value)}><MenuItem value="">Personalizada</MenuItem>{presets.filter(p=>p.values?.withGrid).map(p=><MenuItem key={p.name} value={p.name}>{p.name}</MenuItem>)}</TextField>
+        <TextField fullWidth size="small" label="Nombre de plantilla" value={name} disabled={busy||!withGrid} onChange={e=>setName(e.target.value)}/><Button variant="outlined" disabled={busy||!withGrid} onClick={savePreset}>Guardar plantilla Grid</Button>
+        <Typography variant="caption" display="block">Guarda entrada, importe, apalancamiento, margen, grid, TP, SL y trailing del formulario. No modifica posiciones abiertas ni el automático.</Typography>
+        {!withGrid&&<Typography variant="caption">Elegí Grid para guardar una plantilla.</Typography>}
+      </Box>
+    </Box>
+    <Box sx={{flexShrink:0,maxHeight:'35%',overflowY:'auto',display:'grid',gap:.75,p:.5,borderTop:1,borderColor:'divider'}}>
+      <TicketGrid><Button fullWidth variant="contained" disabled={!ready} color="success" onClick={()=>send('BUY')}>{busy?'Enviando…':'LONG'}</Button><Button fullWidth variant="contained" disabled={!ready} color="error" onClick={()=>send('SELL')}>{busy?'Enviando…':'SHORT'}</Button></TicketGrid>
+      <Box sx={{display:'grid',gridTemplateColumns:'repeat(5,minmax(0,1fr))',gap:.4}}>{[25,50,75,100].map(n=><Button key={n} size="small" sx={{minWidth:0}} variant={Number(reducePercent)===n?'contained':'outlined'} disabled={busy||!position} onClick={()=>setReducePercent(String(n))}>{n}%</Button>)}<Button sx={{minWidth:0}} color="error" disabled={!ready||!position} onClick={()=>run(async()=>receipt(await engine.actions.reducePosition(position,reducePercent)))}>Cerrar</Button></Box>
+    </Box>
+  </Box>;
 }

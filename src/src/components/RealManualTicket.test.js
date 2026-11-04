@@ -42,7 +42,7 @@ test('open position keeps LONG SHORT and compact close shortcuts without confirm
 test('manual grid sends the complete strategy with one click',async()=>{
  const engine={selectedSymbol:'BTCUSDT',positions:[],capabilities:{create:true},queries:{},actions:{executeManual:jest.fn().mockResolvedValue({entry:{symbol:'BTCUSDT',status:'FILLED',executedQty:'0.1'},grid:{levels:[{},{},{}]}})}};
  await act(async()=>root.render(<RealManualTicket engine={engine}/>));
- act(()=>Simulate.change(host.querySelectorAll('.MuiSelect-nativeInput')[1],{target:{value:'GRID'}}));
+ act(()=>Simulate.change(host.querySelectorAll('.MuiSelect-nativeInput')[0],{target:{value:'GRID'}}));
  await act(async()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='LONG').click());
  expect(engine.actions.executeManual).toHaveBeenCalledWith(expect.objectContaining({grid:{count:3,stepPercent:'0.5',factor:'1.8'},maxOpenPositions:5}));
  expect(host.textContent).not.toContain('Entrada confirmada');
@@ -60,8 +60,8 @@ test('existing position enables strategy and limit entry and passes limit additi
  const engine={selectedSymbol:'BTCUSDT',positions:[position],capabilities:{create:true},queries:{},actions:{adjustPosition:jest.fn().mockResolvedValue({status:'NEW'})}};
  await act(async()=>root.render(<RealManualTicket engine={engine}/>));
  const selects=host.querySelectorAll('.MuiSelect-nativeInput');
- expect(selects[1].disabled).toBe(false);expect(selects[2].disabled).toBe(false);
- act(()=>Simulate.change(selects[2],{target:{value:'LIMIT'}}));
+ expect(selects[0].disabled).toBe(false);expect(selects[1].disabled).toBe(false);
+ act(()=>Simulate.change(selects[1],{target:{value:'LIMIT'}}));
  const price=host.querySelector('input[inputmode="decimal"]');act(()=>Simulate.change(price,{target:{value:'99'}}));
  await act(async()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='LONG').click());
  expect(engine.actions.adjustPosition).toHaveBeenCalledWith(expect.anything(),'BUY',expect.anything(),expect.objectContaining({entryType:'LIMIT',limitPrice:'99'}));
@@ -106,4 +106,17 @@ test('progressive distance disables fixed spacing, persists and sends separate a
  expect(engine.actions.executeManual.mock.calls[0][0].grid).toEqual({count:3,stepPercent:'0.5',factor:'1.8',initialStepPercent:'2',distanceMultiplier:'1.1'});
  act(()=>Simulate.change(input('Multiplicador de distancia'),{target:{value:''}}));expect(input('Separación fija %').disabled).toBe(false);
  await act(async()=>root.render(null));await act(async()=>root.render(<RealManualTicket engine={engine}/>));expect(input('Multiplicador de distancia').value).toBe('');expect(input('Separación fija %').value).toBe('0.5');
+});
+
+test('tabs do not change strategy and only complete grid templates are saved without sending',async()=>{
+ const engine={selectedSymbol:'BTCUSDT',positions:[],capabilities:{create:true},queries:{},actions:{executeManual:jest.fn()}};
+ await act(async()=>root.render(<RealManualTicket engine={engine}/>));const button=t=>[...host.querySelectorAll('button')].find(b=>b.textContent===t);
+ await act(async()=>button('Plantillas').click());expect(button('Guardar plantilla Grid').disabled).toBe(true);
+ act(()=>Simulate.change(host.querySelector('.MuiSelect-nativeInput'),{target:{value:'GRID'}}));
+ const field=label=>{const l=[...host.querySelectorAll('label')].find(l=>l.textContent===label);return host.querySelector(`[id="${l.htmlFor}"]`);};
+ act(()=>Simulate.change(field('Nombre de plantilla'),{target:{value:'Grid completo'}}));await act(async()=>button('Guardar plantilla Grid').click());
+ const preset=JSON.parse(localStorage.getItem('fs-real-manual-presets-v1'))[0].values;
+ expect(preset).toMatchObject({withGrid:true,gridCount:'4',gridStep:'0.5',gridFactor:'1.8',tpEnabled:true,slEnabled:true,tp:'0.65',sl:'3',entryType:'MARKET',activation:'0.65',callback:'0.02',amount:'5',unit:'USDT'});
+ await act(async()=>button('TP · Trailing · SL').click());expect(JSON.parse(localStorage.getItem('fs-real-ticket-v1:withGrid'))).toBe(true);
+ expect(engine.actions.executeManual).not.toHaveBeenCalled();expect(host.textContent).not.toContain('Disponible');expect(host.textContent).not.toContain('Revisión de órdenes');
 });

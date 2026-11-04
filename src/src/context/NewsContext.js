@@ -14,7 +14,7 @@ export function NewsProvider({children}){
  if(mode==='article'){body=articleText(await window.futuraNews.article(item.url));if(version!==p.generation)return;}
  const text='Noticias. '+item.title+(body?'. '+body:'');
  for(const chunk of speechChunks(text)){
- const wav=await window.futuraNews.speak(chunk);if(version!==p.generation)return;
+ const wav=await window.futuraNews.speak(chunk,settings.voiceProfile||'dalia');if(version!==p.generation)return;
  const Audio=window.AudioContext||window.webkitAudioContext;p.ctx=p.ctx||new Audio();await p.ctx.resume();const buffer=await p.ctx.decodeAudioData(new Uint8Array(wav).buffer);if(version!==p.generation)return;
  const gain=p.ctx.createGain();gain.gain.value=Math.max(0,Math.min(100,settings.volume))/100;gain.connect(p.ctx.destination);
  const source=p.ctx.createBufferSource();source.buffer=buffer;source.connect(gain);p.source=source;const meter=watchVoice(p.ctx,gain);
@@ -27,7 +27,7 @@ export function NewsProvider({children}){
  const speakRef=useRef(speak);speakRef.current=speak;
  useEffect(()=>{const priority=()=>{player.current.priorityUntil=Date.now()+1500;stop();};window.addEventListener('futura-priority-audio',priority);return ()=>{window.removeEventListener('futura-priority-audio',priority);stop();};},[]);
  useEffect(()=>{try{localStorage.setItem('fs-news-settings',JSON.stringify(settings));}catch{}},[settings]);
- useEffect(()=>{stop();},[settings.enabled,settings.voice,settings.volume]);
+ useEffect(()=>{stop();},[settings.enabled,settings.voice,settings.volume,settings.voiceProfile]);
  useEffect(()=>{if(!enabled||!window.futuraNews)return;let disposed=false,busy=false;
  const poll=async()=>{if(busy)return;busy=true;try{const rows=await window.futuraNews.read();if(disposed)return;
  const selected=rows.filter(r=>({crypto,fed})[r.id]),news=parseNews(selected),fresh=news.filter(x=>!seen.current.has(x.id));setItems(old=>news.length?news:old.filter(x=>selected.some(s=>s.name===x.source)));setError(selected.filter(x=>x.error).map(x=>x.name+': sin actualización reciente').join(' · '));

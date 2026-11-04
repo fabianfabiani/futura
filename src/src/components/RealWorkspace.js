@@ -80,7 +80,7 @@ export default function RealWorkspace() {
       return result?.change?.phase==='CONFIRMED'?{ok:true,replacementClientId:result.change.clientAlgoId||result.change.params?.clientAlgoId}:false;
     }catch(e){return {ok:false,error:e.message};}
   };
-  const controls = <Box ref={controlsRef} sx={{ display: 'grid', gap: 1 }}>
+  const controls = <Box ref={controlsRef} sx={{ display: 'grid', gap: 1, height:'100%', minHeight:0 }}>
     <RealManualTicket key={symbol} engine={engine} />
   </Box>;
   return <Box sx={{ display: 'grid', gap: 1.5 }}>

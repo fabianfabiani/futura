@@ -1,4 +1,4 @@
-export const NEWS_DEFAULTS={enabled:true,minutes:5,voice:'off',volume:65,crypto:true,fed:true};
+export const NEWS_DEFAULTS={enabled:true,minutes:5,voice:'off',voiceProfile:'dalia',volume:65,crypto:true,fed:true};
 export function parseNews(rows){
  const result=[];
  for(const source of rows){if(!source.xml||/<!DOCTYPE|<!ENTITY/i.test(source.xml))continue;

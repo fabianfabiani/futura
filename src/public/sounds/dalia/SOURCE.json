@@ -1,0 +1,7 @@
+{
+  "voice": "es-MX-DaliaNeural",
+  "source": "Microsoft Edge online TTS",
+  "generator": "edge-tts",
+  "rate": "-10%",
+  "processing": "PCM24kHz mono, trim leading/trailing silence, no robotic processing"
+}

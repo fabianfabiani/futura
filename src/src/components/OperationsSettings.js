@@ -118,7 +118,7 @@ export default function OperationsSettings() {
       <Box>
         <Typography variant="h6">Sonido de cierre</Typography>
         <TextField select label="Aviso de cierre" value={!settings.closeSoundEnabled?'OFF':settings.closeVoiceEnabled?'VOICE':'SOUND'} onChange={e=>{const mode=e.target.value;setSettings({...settings,closeSoundEnabled:mode!=='OFF',closeVoiceEnabled:mode==='VOICE'});setSaved(Date.now());}}>
-          <MenuItem value="OFF">Silencio</MenuItem><MenuItem value="VOICE">Voz: par cerrado</MenuItem><MenuItem value="SOUND">Sonido</MenuItem>
+          <MenuItem value="OFF">Silencio</MenuItem><MenuItem value="VOICE">Dalia: par cerrado</MenuItem><MenuItem value="SOUND">Sonido</MenuItem>
         </TextField>
         <Box sx={{ display: 'flex', gap: 1, alignItems: 'center', flexWrap: 'wrap' }}>
           <TextField select disabled={!settings.closeSoundEnabled||!!settings.closeVoiceEnabled} sx={{width:{xs:'100%',sm:190}}} label="Sonido de cierre" value={settings.closeSoundChoice} onChange={e => update('closeSoundChoice', Number(e.target.value))}>

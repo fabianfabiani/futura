@@ -118,7 +118,7 @@ export function TradingProvider({ children }) {
   const playCloseSound = useCallback(async (test = false, symbol = 'BTCUSDT') => {
     const s = settingsRef.current;
     if (!test && (!s.closeSoundEnabled || !(s.closeSoundVolume > 0))) return false;
-    try { if(s.closeVoiceEnabled)await alertSound.announce('CLOSED',symbol,s.closeSoundVolume);else await tradeSound.playClose(s.closeSoundVolume, s.closeSoundChoice); return true; }
+    try { if(s.closeVoiceEnabled)await alertSound.announce('CLOSED',symbol,s.closeSoundVolume,s.closeVoiceStyle||'dalia');else await tradeSound.playClose(s.closeSoundVolume, s.closeSoundChoice); return true; }
     catch { return false; }
   }, []);
   const recordClosed = useCallback(closed => {

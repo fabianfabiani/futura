@@ -21,7 +21,7 @@ export default function Navigation() {
             '&.active': { bgcolor: alpha(theme.palette.primary.main, .16), color: 'primary.main', boxShadow: `inset 0 -2px ${theme.palette.primary.main}` }
           })}>{label}</Button>)}
       </Box>
-      <VoiceBox/>
+      <VoiceBox/><Box aria-hidden="true" sx={{flex:'1 1 0',minWidth:0}}/>
       <ScanButton scanning={scanning} disabled={!scanning && status !== 'connected'} onClick={scanning ? ()=>{if(settings.mode==='REAL')automatic.stop();stop();} : start}/>
       {settings.mode==='REAL'?<RealAutomaticButton/>:<Box title={!settings.slEnabled?'Activá Stop Loss en Config. operaciones':'Abrir nuevas operaciones por alertas'}>
         <Button size="small" variant={settings.autoByAlerts?'contained':'outlined'} aria-pressed={settings.autoByAlerts} disabled={!settings.autoByAlerts&&!settings.slEnabled}

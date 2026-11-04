@@ -47,6 +47,7 @@ export default function BinanceConnection({ onConnected, symbol = 'BTCUSDT' }) {
       <Box sx={{display:'flex',gap:1,flexWrap:'wrap'}}>
       <Button variant="contained" disabled={busy || !apiKey.trim() || !secret.trim() || !status?.protectedStorage || status?.environment !== 'REAL'} onClick={save}>{busy ? 'Comprobando cuenta…' : 'Verificar y guardar claves'}</Button>
       <Button disabled={busy || !status?.saved || status?.environment !== 'REAL'} onClick={diagnose}>Diagnóstico de conexión</Button>
+      <Button disabled={busy||!window.binanceDemo?.reconcile} onClick={async()=>{setBusy(true);setError('');setMessage('');try{const r=await window.binanceDemo.reconcile();if(!r.ok)throw Error(r.error||'No se pudo verificar.');setMessage('Verificación terminada. Revisá el estado actualizado de las órdenes.');onConnected?.();}catch(e){setError(e.message);}finally{setBusy(false);}}}>Verificar última orden</Button>
       {window.futuraSupport&&<Button disabled={supportBusy} onClick={portability}>{supportBusy?'Comprobando…':'Diagnóstico del portable'}</Button>}
       </Box>
       {diagnosis && <Box role="status">{diagnosis.checks?.map(c => <Typography key={c.id} variant="caption" display="block" color={c.status === 'error' ? 'error.main' : c.status === 'warning' ? 'warning.main' : 'text.secondary'}>{c.label}: {c.detail}</Typography>)}</Box>}

@@ -9,7 +9,7 @@ export function robotTokens(side,symbol) {
 }
 
 export async function playRobot(player,side,symbol,volume,voiceStyle='male') {
-  const tokens=robotTokens(side,symbol),folder=voiceStyle==='female'?'robot-female':'robot';
+  const tokens=robotTokens(side,symbol),folder=voiceStyle==='dalia'?'dalia':voiceStyle==='female'?'robot-female':'robot';
   await player.unlock();
   const buffers=await Promise.all(tokens.map(async token=>{
     const key=folder+':'+token;

@@ -30,3 +30,8 @@ test('portable diagnostic works independently from API credentials and copies on
  try{await act(async()=>root.render(<BinanceConnection/>));await act(async()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Diagnóstico del portable').click());
  expect(host.textContent).toContain('Reconocida');await act(async()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Copiar informe').click());expect(writeText).toHaveBeenCalledTimes(1);expect(writeText.mock.calls[0][0]).not.toContain('API Secret');expect(window.binanceDemo.saveCredentials).not.toHaveBeenCalled();}finally{delete window.futuraSupport;}
 });
+
+test('verification is available under connection diagnostics without submitting an order',async()=>{
+ window.binanceDemo={credentialStatus:jest.fn().mockResolvedValue({ok:true,data:{saved:true,protectedStorage:true,environment:'REAL'}}),saveCredentials:jest.fn(),reconcile:jest.fn().mockResolvedValue({ok:true,data:null})};
+ await act(async()=>root.render(<BinanceConnection/>));await act(async()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Verificar última orden').click());expect(window.binanceDemo.reconcile).toHaveBeenCalledTimes(1);expect(window.binanceDemo.saveCredentials).not.toHaveBeenCalled();
+});

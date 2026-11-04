@@ -7,7 +7,7 @@ import CandleChart from './CandleChart';
 import {AutomaticNotice} from './MissedAlerts';
 import ManualTicket from './ManualTicket';
 import ActivityPanel from './ActivityPanel';
-import PositionControls from './PositionControls';
+
 import ResizeGrip from './ResizeGrip';
 import { DEFAULT_LAYOUT, normalizeLayout } from '../services/workspaceLayout';
 import {
@@ -124,7 +124,7 @@ export default function Trading({ engine: suppliedEngine, orderPanel }) {
         {selectedPosition?.protectionIssue && <Typography variant="caption" color="warning.main">{selectedPosition.protectionIssue}</Typography>}
       </Box></Paper>
       <Box sx={{ display: { xs: 'none', lg: 'block' }, height: layout.top }}><ResizeGrip horizontal reverse label="Ancho del panel de órdenes" value={layout.right} min={280} max={460} onChange={resize('right')} /></Box>
-      <Paper sx={{ minWidth: 0, height: panelHeight('ticket'), overflow: 'hidden' }}><Box sx={{ p: 1, minWidth:0, height: 'calc(100% - 10px)', overflowY:'auto', overflowX:'hidden', boxSizing:'border-box', '& > *':{minWidth:0,maxWidth:'100%'}, '& .MuiInputBase-root':{minWidth:0,maxWidth:'100%'}, '& .MuiInputBase-input':{minWidth:0}, '& p':{overflowWrap:'anywhere'} }}>{orderPanel || <><ManualTicket engine={engine} symbol={selectedSymbol} price={Number(tick?.price || 0)} position={selectedPosition} />{selectedPosition?.quantity > 0 && <PositionControls engine={engine} key={selectedPosition.id} position={selectedPosition} />}</>}</Box>{panelGrip('ticket', 'Altura del panel de órdenes', 280)}</Paper>
+      <Paper sx={{ minWidth: 0, height: panelHeight('ticket'), overflow: 'hidden' }}><Box sx={{ p: 1, minWidth:0, height: 'calc(100% - 10px)', overflowY:'hidden', overflowX:'hidden', boxSizing:'border-box', '& > *':{minWidth:0,maxWidth:'100%'}, '& .MuiInputBase-root':{minWidth:0,maxWidth:'100%'}, '& .MuiInputBase-input':{minWidth:0}, '& p':{overflowWrap:'anywhere'} }}>{orderPanel || <><ManualTicket engine={engine} symbol={selectedSymbol} price={Number(tick?.price || 0)} position={selectedPosition} /></>}</Box>{panelGrip('ticket', 'Altura del panel de órdenes', 280)}</Paper>
     </Box>
 
     {!real && lastMessage && <Alert onClose={real ? undefined : trading.dismissMessage} sx={{ py: 0, fontSize: 12 }} severity={real || trading.persistentMessage ? 'warning' : 'info'}>{lastMessage}</Alert>}

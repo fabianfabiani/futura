@@ -218,3 +218,11 @@ Grid y entrada separa Factor de importe, Separación fija %, Separación inicial
 - Cierres y caída del capital son advertencias informativas, no filtros configurables. Se mantienen validación, prueba final, vecinos, costos y dos recorridos de vela.
 - Voicebox SVG ocupa el ancho disponible del espacio central de navegación; LEDs transparentes al estar en silencio.
 - Muestras femeninas latinoamericanas externas para elegir; todavía no integradas. Sidebar y animación del león pendientes de aprobación/diseño.
+
+
+### 1.3.14 · Panel de órdenes y voz Dalia
+
+- Voicebox utiliza la mitad del espacio libre de navegación, pegado a Ayuda con separación discreta.
+- Tickets REAL y SIM: cabecera y acciones fijas, controles centrales en pestañas independientes de la estrategia. Plantillas solo Grid; parámetros completos, sin enviar al cargar. Verificar última orden trasladado a Conexión Binance. Diagnóstico SIM en ventana.
+- Dalia México natural: 40 audios PCM locales para alertas y cierres, generados con edge-tts rate -10%, sin filtro robótico. Noticias por `msedge-tts@2.1.1`, voz es-MX-DaliaNeural, rate 0.9, escape XML, límites de texto/audio y tiempo; alternativa Windows local. No requiere Python en el portable.
+- No se implementaron promoción de candidatos a alertas ni visualizador del escáner: pendientes de definición. No modificar whitelist para exclusividad, su semántica sigue siendo omitir filtros de precio/volumen.

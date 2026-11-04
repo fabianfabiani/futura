@@ -11,3 +11,16 @@ test('article reader only fetches approved public HTML and limits response size'
  await assert.rejects(createNewsService(async()=>new Response('x'.repeat(2000001),{headers:{'content-type':'text/html'}})).article('https://www.federalreserve.gov/test'),/grande/);
  await assert.rejects(createNewsService(async()=>new Response('{}',{headers:{'content-type':'application/json'}})).article('https://www.federalreserve.gov/test'),/Formato/);
 });
+const {Readable}=require('node:stream');
+test('Dalia uses selected voice and pace, escapes text, closes resources and returns audio',async()=>{
+ let closed=0;const tts={setMetadata:async(name,format)=>{assert.equal(name,'es-MX-DaliaNeural');assert.match(format,/mp3/);},toStream:(text,options)=>{assert.equal(text,'A &amp; B &lt;test&gt;');assert.equal(options.rate,.9);return {audioStream:Readable.from([Buffer.from([1,2,3])])};},close:()=>closed++};
+ assert.deepEqual(Array.from(await createNewsService(fetch,()=>tts).synthesize('A & B <test>','dalia')),[1,2,3]);assert.equal(closed,1);
+ await assert.rejects(createNewsService(fetch,()=>tts).synthesize('test','other'),/Voz/);
+});
+test('Dalia failures release lock and return actionable error instead of claiming speech',async()=>{
+ let closed=0;const api=createNewsService(fetch,()=>({setMetadata:async()=>{throw Error('offline')},close:()=>closed++}));
+ await assert.rejects(api.synthesize('test'),/Internet/);await assert.rejects(api.synthesize('test'),/Internet/);assert.equal(closed,2);
+});
+test('Dalia alert phonemes are packaged local PCM audio, including close notification',()=>{
+ const fs=require('node:fs');for(const token of [...'abcdefghijklmnopqrstuvwxyz0123456789','long','short','usdt','closed']){const b=fs.readFileSync('src/public/sounds/dalia/'+token+'.wav');assert.equal(b.toString('ascii',0,4),'RIFF');assert.equal(b.toString('ascii',8,12),'WAVE');assert.ok(b.length>1000);}
+});

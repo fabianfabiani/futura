@@ -43,8 +43,8 @@ export default function Settings() {
     </Box>
     <Box sx={{ display: 'grid', gap: 1.5, minWidth: 0 }}>
       <Typography variant="subtitle1">Sonidos de alerta</Typography>
-      <TextField size="small" select label="Tipo de aviso" SelectProps={{native:true}} value={draft.voiceEnabled!==false?(draft.voiceStyle==='female'?'FEMALE':'VOICE'):'SOUND'} onChange={e=>setDraft(old=>({...old,voiceEnabled:e.target.value!=='SOUND',voiceStyle:e.target.value==='FEMALE'?'female':'male'}))}>
-        <option value="VOICE">Voz masculina · Androide digital</option><option value="FEMALE">Voz femenina · Androide digital</option><option value="SOUND">Sonido elegido para LONG / SHORT</option>
+      <TextField size="small" select label="Tipo de aviso" SelectProps={{native:true}} value={draft.voiceEnabled!==false?(draft.voiceStyle==='dalia'?'DALIA':draft.voiceStyle==='female'?'FEMALE':'VOICE'):'SOUND'} onChange={e=>setDraft(old=>({...old,voiceEnabled:e.target.value!=='SOUND',voiceStyle:e.target.value==='DALIA'?'dalia':e.target.value==='FEMALE'?'female':'male'}))}>
+        <option value="DALIA">Dalia · México · femenina natural</option><option value="VOICE">Voz masculina · Androide digital</option><option value="FEMALE">Voz femenina · Androide digital</option><option value="SOUND">Sonido elegido para LONG / SHORT</option>
       </TextField>
       {draft.voiceEnabled!==false&&<Typography variant="caption">Dice solamente long o short y el par deletreado. Voz local, sin conexión adicional.</Typography>}
       <FormControlLabel label="Activar sonidos de alertas" control={<Switch
