@@ -540,7 +540,7 @@ function createDemoOrders({ client, journal, protection, trailing, dca, gridStor
     if(trailing?.list().some(r=>(!symbol||r.symbol===symbol)&&['REVIEW','CLOSING'].includes(r.status)))throw Error('Hay un trailing pendiente de revisión.');
     if(grid?.list().some(g=>!['FINISHED','CANCELED'].includes(g.status)&&g.levels.some(l=>(g.executionMode==='EXCHANGE'?['SENDING','UNKNOWN','SETTLING']:['SENDING','UNKNOWN','PENDING','SETTLING']).includes(l.status))))throw Error('Hay una reentrada pendiente de conciliar.');
   }
-  async function automaticSettings(config, symbol, account, check, side) {
+  async function automaticSettings(config, symbol, account, check, side, allowRaise=false) {
     const [current,response] = await Promise.all([symbolSettings({symbol}),client.signed('/fapi/v1/leverageBracket', {symbol})]);
     let verified=current;
     const rows = (Array.isArray(response) ? response : [response]).filter(r=>r.symbol===symbol);
@@ -559,12 +559,12 @@ function createDemoOrders({ client, journal, protection, trailing, dca, gridStor
     const distances=config.grid?gridDistancePercents(config.grid):[];
     const growth=side==='SELL'&&distances.length?SCALE+decimal(distances.at(-1))/100n:SCALE;
     const exposure=lev=>(budget*BigInt(lev)*growth+SCALE-1n)/SCALE;
-    let leverage=Math.min(config.leverage,current.leverage);
+    let leverage=Math.min(config.leverage,allowRaise?config.leverage:current.leverage);
     while(leverage>0&&!rows[0].brackets.some(b=>leverage<=b.initialLeverage&&exposure(leverage)<=decimal(b.notionalCap)))leverage--;
     if(!leverage)throw Error('El presupuesto no cabe en los límites de Binance ni a 1x.');
     const verifyFlat=async()=>{
       check();const [latest,pending]=await Promise.all([client.snapshot(),client.openOrders()]);
-      if(latest.positions.some(p=>p.symbol===symbol&&Number(p.quantity)!==0)||pending.orders.some(o=>o.symbol===symbol)||grid?.hasActive(symbol)||protection?.active(symbol))throw Error('El par tiene posición, órdenes o un ciclo activo; no se cambia su configuración.');
+      if(latest.positions.some(p=>p.symbol===symbol&&Number(p.quantity)!==0)||pending.orders.some(o=>o.symbol===symbol)||grid?.hasActive(symbol)||protection?.active(symbol))throw Error('No se cambia el apalancamiento/margen de un par con posición, órdenes o un ciclo activo.');
       check();
     };
     for(const [field,value,path] of [['marginType',config.marginType,'marginType'],['leverage',leverage,'leverage']]){
@@ -702,24 +702,19 @@ function createDemoOrders({ client, journal, protection, trailing, dca, gridStor
       current=await symbolSettings(input);
       const desired=input.settings || current;
       if(!Number.isInteger(desired.leverage)||desired.leverage<1||desired.leverage>125||!['CROSSED','ISOLATED'].includes(desired.marginType))throw Error('Apalancamiento o margen inválido.');
-      if(desired.leverage!==current.leverage||desired.marginType!==current.marginType){
-        const account=await client.snapshot(), orders=await client.openOrders();
-        await grid?.reconcileClosed(account);
-        if(account.positions.some(p=>p.symbol===input.symbol)||orders.orders.some(o=>o.symbol===input.symbol)||grid?.hasActive(input.symbol)||protection?.active(input.symbol))throw Error('No se cambia el apalancamiento/margen de un par con posición, órdenes o un ciclo activo.');
-        guard();
-        if(desired.marginType!==current.marginType)await client.signed('/fapi/v1/marginType',{symbol:input.symbol,marginType:desired.marginType},'POST');
-        guard();
-        if(desired.leverage!==current.leverage)await client.signed('/fapi/v1/leverage',{symbol:input.symbol,leverage:desired.leverage},'POST');
-        current=await symbolSettings(input);
-        if(current.leverage!==desired.leverage||current.marginType!==desired.marginType)throw Error('Binance no confirmó el apalancamiento/margen solicitado.');
-      }
+      const account=await client.snapshot();await grid?.reconcileClosed(account);
+      const applied=await automaticSettings({leverage:desired.leverage,marginType:desired.marginType,budget:input.budget,grid:input.grid},input.symbol,account,guard,input.side,true);
+      current={...current,leverage:applied.leverage,marginType:applied.marginType};
+
     }finally{busy=false;}
     guard();
     if(input.grid){
       const config=validateAutomaticConfig({entryType:'MARKET',firstPricePercent:0,maxOpenPositions:input.maxOpenPositions??5,leverage:current.leverage,marginType:current.marginType,budget:input.budget,protection:input.protection,grid:input.grid},false);
-      return executeAutomatic({...config,entryType:input.entryType||'MARKET',limitPrice:input.limitPrice},{symbol:input.symbol,side:input.side,manual:true,id:'manual-'+randomUUID()},guard);
+      const result=await executeAutomatic({...config,entryType:input.entryType||'MARKET',limitPrice:input.limitPrice},{symbol:input.symbol,side:input.side,manual:true,id:'manual-'+randomUUID()},guard);
+      return {...result,appliedSettings:current};
     }
-    return submit({...input,action:'OPEN',strategyId:'manual-'+randomUUID(),expectedConfig:current},false,null,false,guard);
+    const result=await submit({...input,action:'OPEN',strategyId:'manual-'+randomUUID(),expectedConfig:current},false,null,false,guard);
+    return {...result,appliedSettings:current};
   }
   async function gridCommand(method,input){
     if(busy||journal.get())throw Error('Hay una operación pendiente de verificar.');

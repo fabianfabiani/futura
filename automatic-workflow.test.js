@@ -345,3 +345,15 @@ for(const side of ['BUY','SELL'])for(const entryType of ['MARKET','LIMIT'])for(c
  const f=fixture(true);const result=await f.orders.executeManual({...manualInput(f),side,entryType,...(entryType==='LIMIT'?{limitPrice:'100'}:{}),grid:withGrid?{count:3,stepPercent:'0.5',factor:'1.8'}:undefined,protection:{tpEnabled:true,slEnabled:true,tpPercent:'0.65',slPercent:'3'}});
  assert.equal(f.posts[0].side,side);assert.equal(f.posts[0].type,entryType);assert.equal(f.posts.length,withGrid?4:1);assert.equal(f.grids().length,withGrid?1:0);assert.equal(f.pending(),null);assert.ok(result);
 });
+
+for(const withGrid of [false,true])test(`CAP manual 20x clamps to bracket before posting ${withGrid?'grid':'single'} and reports persisted settings`,async()=>{
+ const f=fixture(true,'CAPUSDT');f.state.leverage=5;f.state.brackets=[{initialLeverage:10,notionalFloor:'0',notionalCap:'1000000'}];
+ const original=f.client.signed;f.client.signed=async(path,p,method)=>{if(path.endsWith('/leverage')&&method==='POST'&&p.leverage>10)throw Object.assign(Error('INVALID_LEVERAGE'),{code:-4028});return original(path,p,method);};
+ const result=await f.orders.executeManual({...manualInput(f),settings:{leverage:20,marginType:'CROSSED'},grid:withGrid?f.config.grid:undefined});
+ assert.equal(f.state.leverage,10);assert.equal(result.appliedSettings.leverage,10);assert.equal(f.posts.length,withGrid?3:1);assert.equal(f.state.settingsPosts.filter(x=>x.leverage>10).length,0);
+});
+test('manual SHORT grid adjusts leverage for the worst future reentry exposure',async()=>{
+ const f=fixture(true);f.state.leverage=20;f.state.brackets=[{initialLeverage:20,notionalFloor:'0',notionalCap:'2050'},{initialLeverage:10,notionalFloor:'2050',notionalCap:'100000'}];
+ const r=await f.orders.executeManual({...manualInput(f),side:'SELL',settings:{leverage:20,marginType:'CROSSED'},protection:{tpPercent:'1',slPercent:'40'},grid:{count:3,stepPercent:'10',factor:'1'}});
+ assert.ok(r.appliedSettings.leverage<20);assert.equal(f.posts.length,4);
+});

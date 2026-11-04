@@ -186,3 +186,8 @@ futura-news:article valida trustedFrame y URL HTTPS de los dos dominios original
 - Diseño compartido React/MUI, margen CROSS/ISOLATED con botones. Se conserva el contrato de envío al motor; pruebas de BUY/SELL, MARKET/LIMIT, SINGLE/GRID con exchange simulado, sin órdenes reales.
 - Indicador de escaneo: pares recibidos, elegibles, rotación visual y tiempo desde último tick real; no agrega consultas de red.
 - Lectura de todas las noticias en cola, prioridad para alertas. Traducción inglés→español antes de voz mediante @vitalets/google-translate-api (Google Translate público, no API oficial Cloud); caché RAM limitada, timeout y aviso al fallar, sin fallback a inglés. Solo se envía texto público de noticias. Dalia requiere Internet para texto nuevo.
+
+
+## 1.3.16 · Apalancamiento manual
+- Orden única y Grid manual consultan los tramos de Binance antes de aplicar el apalancamiento. Se calcula la exposición de todas las reentradas, incluyendo crecimiento de precio SHORT. Se utiliza un valor admitido no superior al solicitado, sin aumentar el presupuesto; se verifica el ajuste y se conserva en el formulario por par.
+- No se cambia configuración con posición, órdenes o ciclo activo; no se reenvían órdenes ante respuesta ambigua. -4028 ahora explica apalancamiento inválido en lugar de sugerir un problema genérico de conexión.

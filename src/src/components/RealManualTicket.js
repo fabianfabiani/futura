@@ -54,6 +54,7 @@ export default function RealManualTicket({ engine }) {
     finally { clearTimeout(warning); lock.current = false; if (mounted.current) setBusy(false); }
   }
   function receipt(result) {
+    if(result?.appliedSettings){setLeverage(String(result.appliedSettings.leverage));setMarginType(result.appliedSettings.marginType);}
     if(result?.entry){receipt(result.entry);return;}
     if (!mounted.current) return;
     setMessage(result ? (result.status==='FILLED'?'Entrada ejecutada.':result.status==='NEW'?'Orden aceptada por Binance.':'Solicitud verificada.') : 'No hay envíos pendientes de verificar.');
