@@ -8,5 +8,5 @@ export function TicketFrame({ symbol, children }) {
   <Typography variant="subtitle2">Orden manual · {symbol}</Typography>{children}
  </Box>;
 }
-export function TicketGrid({ children }) { return <Box sx={{display:'grid',gridTemplateColumns:'minmax(0,1fr) minmax(0,1fr)',gap:1}}>{children}</Box>; }
+export function TicketGrid({ children, compact=false }) { return <Box sx={{display:'grid',gridTemplateColumns:'minmax(0,1fr) minmax(0,1fr)',gap:compact?.65:1}}>{children}</Box>; }
 export function TicketSection({ title, children, defaultExpanded=false }) { const [expanded,setExpanded]=useState(defaultExpanded); return <Accordion expanded={expanded} onChange={(_,value)=>setExpanded(value)}><AccordionSummary expandIcon="⌄"><Typography variant="body2">{title}</Typography></AccordionSummary><AccordionDetails>{children}</AccordionDetails></Accordion>; }

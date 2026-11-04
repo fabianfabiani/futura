@@ -130,3 +130,16 @@ test('four tabs select SINGLE or GRID and protection never silently changes the 
  await click('Orden única');await click('TP · Trailing · SL');await click('LONG');expect(send.mock.calls[1][0].grid).toBeUndefined();expect(send.mock.calls[1][0].entryType).toBe('MARKET');
  expect([...host.querySelectorAll('label')].some(x=>x.textContent==='Precio de entrada')).toBe(false);
 });
+
+test('compact protection tab preserves saved protection values when sending',async()=>{
+ for(const [key,value] of Object.entries({tp:'5',sl:'25',trailing:true,activation:'0.8',callback:'0.15'}))localStorage.setItem('fs-real-ticket-v1:'+key,JSON.stringify(value));
+ const send=jest.fn().mockResolvedValue({status:'NEW'}),engine={selectedSymbol:'BTCUSDT',positions:[],capabilities:{create:true},queries:{},actions:{executeManual:send}};
+ await act(async()=>root.render(<RealManualTicket engine={engine}/>));
+ const button=text=>[...host.querySelectorAll('button')].find(b=>b.textContent===text);
+ await act(async()=>button('TP · Trailing · SL').click());
+ const panel=host.querySelector('[role=tabpanel]:not([hidden])');
+ expect([...panel.querySelectorAll('label')].map(l=>l.textContent)).toEqual(['Take Profit (%)','Stop Loss (%)','Trailing TP','Back (%)']);
+ expect(panel.querySelectorAll('input[type=checkbox]')).toHaveLength(1);
+ await act(async()=>button('LONG').click());
+ expect(send.mock.calls[0][0].protection).toEqual({tpEnabled:true,slEnabled:true,tpPercent:'5',slPercent:'25',trailing:true,activationPercent:'0.8',callbackPercent:'0.15'});
+});

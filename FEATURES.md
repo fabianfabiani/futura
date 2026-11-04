@@ -246,3 +246,7 @@ Grid y entrada separa Factor de importe, Separación fija %, Separación inicial
 - Perfiles en localStorage fs-alert-profiles-v1 conservan strategy y research. Backend valida la estrategia por perfil y bloquea señales generales para símbolos reservados. Presupuesto fijo USDT, CROSS, grid/salidas propias; máximo de posiciones global.
 - closedWindowScanner usa WebSocket kline_1m confirmado y precarga REST 1441 velas; compara cierres y volumen cotizado 24h. No reproduce cruces históricos. Las generales mantienen extremos.
 - Duración máxima guardada en settings de protección; cierre del ciclo verificado por monitor del motor, con registro previo al envío, sin duplicar órdenes ambiguas. Requiere app abierta. SIM aplica parámetros y duración propios.
+
+
+## 1.3.18 — Panel manual compacto
+TP/SL en una fila, casilla Trailing TP y Back (%) debajo, sin sustituir el formulario por controles de una posición existente. Configurar de la tabla mantiene la edición de posiciones. Se conserva la activación de trailing guardada (visible al pasar el cursor por Trailing TP); esta modificación no la altera. TP/SL en cero desactivan esas protecciones. Par dentro del encabezado ENTRADA, sin franja superior independiente. Campos, pestañas, márgenes y separación de filas más compactos en REAL y SIM.

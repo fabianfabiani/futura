@@ -1,7 +1,7 @@
 import {ticketStyle,ticketCard,ticketTabs} from './OrderTicketStyle';
 import GridDistanceFields from './GridDistanceFields';
 import React, { useEffect, useState } from 'react';
-import { Alert, Box, Button, FormControlLabel, MenuItem, Switch, Tabs, Tab, ToggleButton, ToggleButtonGroup, Dialog, DialogTitle, DialogContent, DialogActions, Typography } from '@mui/material';
+import { Alert, Box, Button, FormControlLabel, MenuItem, Checkbox, Tabs, Tab, ToggleButton, ToggleButtonGroup, Dialog, DialogTitle, DialogContent, DialogActions, Typography } from '@mui/material';
 import Field from './EditableField';
 import { TicketGrid } from './TerminalPresentation';
 import ContractReview from './ContractReview';
@@ -38,34 +38,36 @@ export default function ManualTicket({ symbol, price, position, engine: supplied
     ...(limit && settings.entryType === 'LIMIT' ? { limitPrice: Number(limit) } : {}) });}catch(e){setMessage(e.message);}};
   const selectPanel=v=>{setPanel(v);if(v==='GRID'||v==='SINGLE')update('gridEnabled',v==='GRID');};
   const limitField=settings.entryType==='LIMIT'&&<Field fullWidth size="small" type="number" allowEmpty label="Precio de entrada" value={limit} inputProps={{min:.00000001}} onChange={e=>setLimit(e.target.value)}/>;
-  const saveFields=<Box sx={{mt:1.5,pt:1.5,borderTop:1,borderColor:'divider',display:'flex',alignItems:'flex-end',gap:1}}><Field fullWidth size="small" label="Nombre de plantilla" value={name} onChange={e=>setName(e.target.value)}/><Button sx={{borderRadius:5,minWidth:85}} color="success" variant="contained" disabled={!settings.gridEnabled} onClick={save}>Guardar</Button></Box>;
+  const saveFields=<Box sx={{mt:.75,pt:.75,borderTop:1,borderColor:'divider',display:'flex',alignItems:'flex-end',gap:1}}><Field fullWidth size="small" label="Nombre de plantilla" value={name} onChange={e=>setName(e.target.value)}/><Button sx={{borderRadius:5,minWidth:85}} color="success" variant="contained" disabled={!settings.gridEnabled} onClick={save}>Guardar</Button></Box>;
   return <Box sx={ticketStyle}>
-    <Typography variant="caption" sx={{alignSelf:'flex-end',color:'success.main',bgcolor:'#12372c',px:1,borderRadius:4}}>{symbol}</Typography>
-    <Box sx={{...ticketCard,flexShrink:0,maxHeight:'48%',overflowY:'auto'}}><Typography variant="caption" color="primary" sx={{display:'block',mb:1}}>ENTRADA</Typography>
-    <TicketGrid>
+    <Box sx={{...ticketCard,flexShrink:0,maxHeight:'48%',overflowY:'auto'}}><Box sx={{display:'flex',justifyContent:'space-between',alignItems:'center',mb:.5}}><Typography variant="caption" color="primary">ENTRADA</Typography><Typography variant="caption" sx={{alignSelf:'flex-end',color:'success.main',bgcolor:'#12372c',px:1,borderRadius:4}}>{symbol}</Typography></Box>
+    <TicketGrid compact>
       <Field select size="small" label="Tipo" value={settings.entryType} onChange={e => update('entryType', e.target.value)}><MenuItem value="MARKET">Mercado</MenuItem><MenuItem value="LIMIT">Limitada</MenuItem></Field>
       <Field select size="small" label="Importe en" value={draft.amountUnit} onChange={e => setDraft({ ...draft, amountUnit: e.target.value })}><MenuItem value="MARGIN">Margen USDT</MenuItem><MenuItem value="NOMINAL">Nominal USDT</MenuItem><MenuItem value="PERCENT">% disponible</MenuItem></Field>
       {(settings.gridEnabled||draft.amountUnit==='PERCENT')&&<Field size="small" type="number" label={draft.amountUnit === 'PERCENT' ? 'Porcentaje' : 'Importe USDT'} value={draft.amount} inputProps={{ min: .00000001, ...(draft.amountUnit === 'PERCENT' ? { max: 100 } : {}) }} onChange={e => setDraft({ ...draft, amount: Number(e.target.value) })} />}
       {numeric('leverage', 'Apalancamiento', true, 1, 125)}
     </TicketGrid>
-    <Typography variant="caption" sx={{display:'block',mt:1}}>Margen</Typography><ToggleButtonGroup exclusive fullWidth size="small" value={settings.marginType} onChange={(_,v)=>{if(v)update('marginType',v);}} sx={{'& .MuiToggleButton-root':{border:0,borderRadius:6,py:.5}}}><ToggleButton value="CROSSED">CROSS</ToggleButton><ToggleButton value="ISOLATED">ISOLATED</ToggleButton></ToggleButtonGroup>
+    <Typography variant="caption" sx={{display:'block',mt:.5}}>Margen</Typography><ToggleButtonGroup exclusive fullWidth size="small" value={settings.marginType} onChange={(_,v)=>{if(v)update('marginType',v);}} sx={{'& .MuiToggleButton-root':{border:0,borderRadius:6,py:.25}}}><ToggleButton value="CROSSED">CROSS</ToggleButton><ToggleButton value="ISOLATED">ISOLATED</ToggleButton></ToggleButtonGroup>
     </Box>
     <Tabs value={panel} onChange={(_,v)=>selectPanel(v)} variant="fullWidth" sx={ticketTabs}><Tab value="SINGLE" label="Orden única"/><Tab value="GRID" label="Grid"/><Tab value="PROTECTION" label="TP · Trailing · SL"/><Tab value="PRESETS" label="Plantillas"/></Tabs>
     <Box sx={{...ticketCard,flex:1,minHeight:0,overflowY:'auto'}}>
     {message&&<Alert onClose={()=>setMessage('')}>{message}</Alert>}
     <Box role="tabpanel" hidden={panel!=='SINGLE'}>{limitField}{draft.amountUnit!=='PERCENT'&&<Field fullWidth size="small" type="number" label="Cantidad USDT" value={draft.amount} onChange={e=>setDraft({...draft,amount:Number(e.target.value)})}/>}</Box>
     <Box role="tabpanel" hidden={panel!=='GRID'}>{limitField}    <Box>
-      <TicketGrid>
+      <TicketGrid compact>
         {settings.gridEnabled && <>{numeric('gridOrders', 'Órdenes', true, 1, 30)}<GridDistanceFields compact step={settings.gridStepPercent} initial={settings.gridInitialStepPercent} multiplier={settings.gridDistanceMultiplier} onStep={v=>update('gridStepPercent',v)} onInitial={v=>update('gridInitialStepPercent',v)} onMultiplier={v=>update('gridDistanceMultiplier',v)}/>{numeric('gridFactor', 'Factor de importe')}</>}
         {numeric('maxOpenPositions', 'Máx. posiciones', true, 1, 100)}{numeric('firstPricePercent', 'First price %', false, -99, 1000)}{numeric('entryTimeoutSeconds', 'Vencimiento s', true, 1, 86400)}
       </TicketGrid>
     </Box>
 {saveFields}<Button size="small" onClick={()=>setReview(true)}>Diagnóstico de simulación</Button></Box>
     <Box role="tabpanel" hidden={panel!=='PROTECTION'}>    <Box>
-      {[['tpEnabled', 'TP fijo', [['tpPercent', 'TP %']]], ['trailingEnabled', 'Trailing', [['trailingActivationPercent', 'Activación %'], ['trailingCallbackPercent', 'Retroceso %']]], ['slEnabled', 'Stop Loss', [['slPercent', 'SL %']]]].map(([key, label, fields]) => <Box key={key}>
-        <FormControlLabel label={label} control={<Switch size="small" checked={settings[key]} onChange={(_, value) => update(key, value)} />} />
-        {settings[key] && <Box sx={{ display: 'flex', gap: 1 }}>{fields.map(([k,l]) => numeric(k,l))}</Box>}
-      </Box>)}
+      <TicketGrid compact>
+        <Field size="small" type="number" label="Take Profit (%)" value={settings.tpEnabled?settings.tpPercent:0} inputProps={{min:0}} onChange={e=>{update('tpPercent',Number(e.target.value));update('tpEnabled',Number(e.target.value)!==0);}} title="TP fijo. 0 lo desactiva."/>
+        <Field size="small" type="number" label="Stop Loss (%)" value={settings.slEnabled?settings.slPercent:0} inputProps={{min:0}} onChange={e=>{update('slPercent',Number(e.target.value));update('slEnabled',Number(e.target.value)!==0);}} title="0 desactiva el Stop Loss."/>
+      </TicketGrid>
+      <FormControlLabel sx={{my:.5}} label="Trailing TP" title={'Activación conservada: '+settings.trailingActivationPercent+'%'} control={<Checkbox size="small" checked={settings.trailingEnabled} onChange={(_,value)=>update('trailingEnabled',value)}/>}/>
+      <Field fullWidth size="small" type="number" label="Back (%)" disabled={!settings.trailingEnabled} value={settings.trailingCallbackPercent} onChange={e=>update('trailingCallbackPercent',Number(e.target.value))}/>
+
     </Box>
 </Box>
     <Box role="tabpanel" hidden={panel!=='PRESETS'}>    <Field select size="small" label="Plantilla" value={selected} onChange={e => { const p = presets.find(p => p.name === e.target.value); if (p?.draft.settings.gridEnabled) { setDraft(p.draft); setSelected(p.name); setName(p.name); setLimit(p.limit||'');setPanel('GRID'); } }}>
