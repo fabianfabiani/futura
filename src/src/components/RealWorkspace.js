@@ -46,8 +46,8 @@ export default function RealWorkspace() {
   engine.managePosition=p=>{engine.selectPosition(p);setManageRequest(n=>n+1);};
   useEffect(()=>{
     if(!manageRequest)return;
-    const target=[...(controlsRef.current?.querySelectorAll('[aria-expanded]')||[])].find(b=>b.textContent.includes('TP · Trailing · SL'));
-    if(target){if(target.getAttribute('aria-expanded')==='false')target.click();target.scrollIntoView?.({block:'center',behavior:'smooth'});target.focus();}
+    const target=[...(controlsRef.current?.querySelectorAll('[role=tab]')||[])].find(b=>b.textContent.includes('TP · Trailing · SL'));
+    if(target){target.click();target.scrollIntoView?.({block:'center',behavior:'smooth'});target.focus();}
     else controlsRef.current?.scrollIntoView?.({block:'start',behavior:'smooth'});
   },[manageRequest]);
   engine.actions.editOrder=async(positionId,kind,orderId,price)=>{

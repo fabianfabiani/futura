@@ -226,3 +226,10 @@ Grid y entrada separa Factor de importe, Separación fija %, Separación inicial
 - Tickets REAL y SIM: cabecera y acciones fijas, controles centrales en pestañas independientes de la estrategia. Plantillas solo Grid; parámetros completos, sin enviar al cargar. Verificar última orden trasladado a Conexión Binance. Diagnóstico SIM en ventana.
 - Dalia México natural: 40 audios PCM locales para alertas y cierres, generados con edge-tts rate -10%, sin filtro robótico. Noticias por `msedge-tts@2.1.1`, voz es-MX-DaliaNeural, rate 0.9, escape XML, límites de texto/audio y tiempo; alternativa Windows local. No requiere Python en el portable.
 - No se implementaron promoción de candidatos a alertas ni visualizador del escáner: pendientes de definición. No modificar whitelist para exclusividad, su semántica sigue siendo omitir filtros de precio/volumen.
+
+
+## 1.3.15 · Sidebar de cuatro pestañas y noticias en español
+- Orden única/Grid seleccionan la estrategia; TP/Trailing/SL conserva la elección. Plantillas carga grids completos; Guardar está dentro de Grid. Entrada fija arriba, acciones abajo y centro con scroll independiente. Mercado oculta precio; Límite requiere precio. Motivo de bloqueo de cuenta visible.
+- Diseño compartido React/MUI, margen CROSS/ISOLATED con botones. Se conserva el contrato de envío al motor; pruebas de BUY/SELL, MARKET/LIMIT, SINGLE/GRID con exchange simulado, sin órdenes reales.
+- Indicador de escaneo: pares recibidos, elegibles, rotación visual y tiempo desde último tick real; no agrega consultas de red.
+- Lectura de todas las noticias en cola, prioridad para alertas. Traducción inglés→español antes de voz mediante @vitalets/google-translate-api (Google Translate público, no API oficial Cloud); caché RAM limitada, timeout y aviso al fallar, sin fallback a inglés. Solo se envía texto público de noticias. Dalia requiere Internet para texto nuevo.

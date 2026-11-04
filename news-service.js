@@ -1,8 +1,15 @@
 const fs=require('node:fs/promises'),os=require('node:os'),path=require('node:path'),{execFile}=require('node:child_process');
 const SOURCES=[{id:'crypto',name:'CriptoNoticias',language:'es',url:'https://www.criptonoticias.com/feed/'},{id:'fed',name:'Reserva Federal',language:'en',url:'https://www.federalreserve.gov/feeds/press_monetary.xml'}];
 function allowedLink(value){try{const u=new URL(value);return u.protocol==='https:'&&!u.username&&!u.password&&!u.port&&['www.criptonoticias.com','www.federalreserve.gov'].includes(u.hostname);}catch{return false;}}
-function createNewsService(fetcher=fetch,voiceFactory=()=>{const {MsEdgeTTS}=require('msedge-tts');return new MsEdgeTTS({connectionTimeoutMs:10000,synthesisTimeoutMs:20000});}){let cache=[],last=0,pending,speaking=false;
- return {async article(url){
+function createNewsService(fetcher=fetch,voiceFactory=()=>{const {MsEdgeTTS}=require('msedge-tts');return new MsEdgeTTS({connectionTimeoutMs:10000,synthesisTimeoutMs:20000});},translateText=(text,options)=>require('@vitalets/google-translate-api').translate(text,options)){let cache=[],last=0,pending,speaking=false;const translations=new Map();let translationBusy=false;
+ return {async translate(text,language='en'){
+  if(typeof text!=='string'||!text.trim()||text.length>2000||!['en','es'].includes(language))throw Error('Texto de traducción inválido.');
+  if(language==='es')return text;if(translations.has(text))return translations.get(text);
+  if(translationBusy)throw Error('Hay una traducción en curso.');translationBusy=true;
+  try{const result=await translateText(text,{from:language,to:'es',fetchOptions:{signal:AbortSignal.timeout(15000)}});
+   if(!result.text?.trim())throw Error('Traducción vacía');translations.set(text,result.text);if(translations.size>150)translations.delete(translations.keys().next().value);return result.text;
+  }catch{throw Error('No se pudo traducir la noticia al español. Se omitió su lectura; revisá Internet.');}finally{translationBusy=false;}
+ },async article(url){
  if(!allowedLink(url))throw Error('Enlace no autorizado.');
  const response=await fetcher(url,{signal:AbortSignal.timeout(10000),redirect:'error'});
  if(!response.ok)throw Error('No se pudo obtener el artículo: HTTP '+response.status);

@@ -10,10 +10,10 @@ beforeEach(() => { global.IS_REACT_ACT_ENVIRONMENT = true; localStorage.clear();
 afterEach(()=>{ act(()=>root.unmount());host.remove(); });
 function field(label) { const element=[...host.querySelectorAll('label')].find(e=>e.textContent===label);return document.getElementById(element.htmlFor); }
 test('guardado no ejecuta; borrador y plantilla sobreviven sin tomar ajustes automáticos', () => {
-  act(()=>Simulate.change(host.querySelector('.MuiSelect-nativeInput'),{target:{value:'GRID'}}));
+  act(()=>[...host.querySelectorAll('[role=tab]')].find(b=>b.textContent==='Grid').click());
   const input=field('Importe USDT'); act(()=>Simulate.focus(input));act(()=>Simulate.change(input,{target:{value:'20'}}));act(()=>Simulate.blur(input,{target:{value:'20'}}));
-  const name=field('Nombre');act(()=>Simulate.change(name,{target:{value:'Manual A'}}));
-  act(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Guardar plantilla Grid').click());
+  const name=field('Nombre de plantilla');act(()=>Simulate.change(name,{target:{value:'Manual A'}}));
+  act(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Guardar').click());
   expect(mockOpen).not.toHaveBeenCalled();
   expect(JSON.parse(localStorage.getItem('fs-manual-presets-v1'))[0].draft.amount).toBe(20);
   act(()=>root.unmount());root=createRoot(host);act(()=>root.render(<ManualTicket symbol="ETHUSDT" price={100} />));

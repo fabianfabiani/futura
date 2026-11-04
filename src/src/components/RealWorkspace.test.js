@@ -72,10 +72,10 @@ test('shared REAL executions query stays read-only and rejects a foreign environ
  expect(window.binanceDemo.submit).not.toHaveBeenCalled();
 });
 
-test('trading screen has no legacy account panel or permanent error banner',async()=>{
+test('trading screen explains why disconnected manual controls are disabled',async()=>{
  window.binanceDemo={config:jest.fn().mockResolvedValue({ok:true,data:{environment:'REAL'}}),snapshot:jest.fn().mockResolvedValue({ok:false,error:'Red no disponible'}),openOrders:jest.fn().mockResolvedValue({ok:true,data:{orders:[]}})};
  await act(async()=>root.render(<RealAccountProvider><RealWorkspace/></RealAccountProvider>));
- expect(host.textContent).not.toContain('Gestión avanzada Binance');expect(host.textContent).not.toContain('Conexión Binance');expect(host.querySelector('[role="alert"]')).toBeNull();
+ expect(host.textContent).not.toContain('Gestión avanzada Binance');expect(host.textContent).not.toContain('Conexión Binance');expect(host.querySelector('[role="alert"]').textContent).toContain('Red no disponible');
  expect(host.querySelector('[title="Red no disponible"]')).not.toBeNull();
  expect([...host.querySelectorAll('button')].find(b=>b.textContent==='LONG').disabled).toBe(true);
 });

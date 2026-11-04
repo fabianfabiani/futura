@@ -24,3 +24,9 @@ test('Dalia failures release lock and return actionable error instead of claimin
 test('Dalia alert phonemes are packaged local PCM audio, including close notification',()=>{
  const fs=require('node:fs');for(const token of [...'abcdefghijklmnopqrstuvwxyz0123456789','long','short','usdt','closed']){const b=fs.readFileSync('src/public/sounds/dalia/'+token+'.wav');assert.equal(b.toString('ascii',0,4),'RIFF');assert.equal(b.toString('ascii',8,12),'WAVE');assert.ok(b.length>1000);}
 });
+
+test('English news is translated to Spanish once and failures never return English as fallback',async()=>{
+ const calls=[];const service=createNewsService(undefined,undefined,async(text,opts)=>{calls.push({text,opts});if(text==='fail')throw Error('offline');return {text:'Titular traducido'};});
+ assert.equal(await service.translate('Headline','en'),'Titular traducido');assert.equal(await service.translate('Headline','en'),'Titular traducido');assert.equal(calls.length,1);assert.equal(calls[0].opts.to,'es');
+ assert.equal(await service.translate('Noticia española','es'),'Noticia española');await assert.rejects(service.translate('fail','en'),/No se pudo traducir/);assert.equal(await service.translate('Other','en'),'Titular traducido');
+});

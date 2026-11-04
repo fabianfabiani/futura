@@ -340,3 +340,8 @@ test('automatic leverage includes future SHORT grid exposure before sending G1',
  assert.equal(f.state.leverage,9);assert.equal(f.state.settingsPosts.filter(p=>p.leverage).length,1);
  assert.equal(f.posts.length,3);assert.equal(f.grids()[0].status,'ACTIVE');
 });
+
+for(const side of ['BUY','SELL'])for(const entryType of ['MARKET','LIMIT'])for(const withGrid of [false,true])test(`sidebar payload ${side} ${entryType} ${withGrid?'GRID':'SINGLE'} reaches native orders`,async()=>{
+ const f=fixture(true);const result=await f.orders.executeManual({...manualInput(f),side,entryType,...(entryType==='LIMIT'?{limitPrice:'100'}:{}),grid:withGrid?{count:3,stepPercent:'0.5',factor:'1.8'}:undefined,protection:{tpEnabled:true,slEnabled:true,tpPercent:'0.65',slPercent:'3'}});
+ assert.equal(f.posts[0].side,side);assert.equal(f.posts[0].type,entryType);assert.equal(f.posts.length,withGrid?4:1);assert.equal(f.grids().length,withGrid?1:0);assert.equal(f.pending(),null);assert.ok(result);
+});

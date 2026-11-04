@@ -21,7 +21,7 @@ test('manual REAL sends once on LONG without a second confirmation',async()=>{
 test('REAL draft survives leaving the mode and restoring it without sending',async()=>{
  const engine={selectedSymbol:'BTCUSDT',positions:[],capabilities:{create:true},queries:{},actions:{executeManual:jest.fn()}};
  await act(async()=>root.render(<RealManualTicket engine={engine}/>));
- const amount=[...host.querySelectorAll('input')].find(i=>i.value==='5');
+ const label=[...host.querySelectorAll('label')].find(l=>l.textContent==='Cantidad USDT');const amount=host.querySelector(`[id="${label.htmlFor}"]`);
  act(()=>Simulate.change(amount,{target:{value:'17.5'}}));
  await act(async()=>root.render(null));
  await act(async()=>root.render(<RealManualTicket engine={engine}/>));
@@ -42,7 +42,7 @@ test('open position keeps LONG SHORT and compact close shortcuts without confirm
 test('manual grid sends the complete strategy with one click',async()=>{
  const engine={selectedSymbol:'BTCUSDT',positions:[],capabilities:{create:true},queries:{},actions:{executeManual:jest.fn().mockResolvedValue({entry:{symbol:'BTCUSDT',status:'FILLED',executedQty:'0.1'},grid:{levels:[{},{},{}]}})}};
  await act(async()=>root.render(<RealManualTicket engine={engine}/>));
- act(()=>Simulate.change(host.querySelectorAll('.MuiSelect-nativeInput')[0],{target:{value:'GRID'}}));
+ act(()=>[...host.querySelectorAll('[role=tab]')].find(b=>b.textContent==='Grid').click());
  await act(async()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='LONG').click());
  expect(engine.actions.executeManual).toHaveBeenCalledWith(expect.objectContaining({grid:{count:3,stepPercent:'0.5',factor:'1.8'},maxOpenPositions:5}));
  expect(host.textContent).not.toContain('Entrada confirmada');
@@ -61,8 +61,8 @@ test('existing position enables strategy and limit entry and passes limit additi
  await act(async()=>root.render(<RealManualTicket engine={engine}/>));
  const selects=host.querySelectorAll('.MuiSelect-nativeInput');
  expect(selects[0].disabled).toBe(false);expect(selects[1].disabled).toBe(false);
- act(()=>Simulate.change(selects[1],{target:{value:'LIMIT'}}));
- const price=host.querySelector('input[inputmode="decimal"]');act(()=>Simulate.change(price,{target:{value:'99'}}));
+ act(()=>Simulate.change(selects[0],{target:{value:'LIMIT'}}));
+ const label=[...host.querySelectorAll('label')].find(l=>l.textContent==='Precio de entrada');const price=host.querySelector(`[id="${label.htmlFor}"]`);act(()=>Simulate.change(price,{target:{value:'99'}}));
  await act(async()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='LONG').click());
  expect(engine.actions.adjustPosition).toHaveBeenCalledWith(expect.anything(),'BUY',expect.anything(),expect.objectContaining({entryType:'LIMIT',limitPrice:'99'}));
 });
@@ -81,7 +81,7 @@ test('limit entry requires a price before sending and grid identifies its initia
  localStorage.setItem('fs-real-ticket-v1:withGrid',JSON.stringify(true));
  const engine={selectedSymbol:'QUSDT',positions:[],capabilities:{create:true},queries:{},actions:{executeManual:jest.fn()}};
  await act(async()=>root.render(<RealManualTicket engine={engine}/>));
- expect(host.textContent).toContain('Entrada inicial');expect(host.textContent).toContain('Precio de G1');
+ expect(host.textContent).toContain('Tipo');expect(host.textContent).toContain('Precio de G1');
  await act(async()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='LONG').click());
  expect(engine.actions.executeManual).not.toHaveBeenCalled();expect(host.textContent).toContain('Ingresá el precio');
 });
@@ -108,15 +108,25 @@ test('progressive distance disables fixed spacing, persists and sends separate a
  await act(async()=>root.render(null));await act(async()=>root.render(<RealManualTicket engine={engine}/>));expect(input('Multiplicador de distancia').value).toBe('');expect(input('Separación fija %').value).toBe('0.5');
 });
 
-test('tabs do not change strategy and only complete grid templates are saved without sending',async()=>{
+test('protection tabs preserve strategy and only complete grid templates are saved without sending',async()=>{
  const engine={selectedSymbol:'BTCUSDT',positions:[],capabilities:{create:true},queries:{},actions:{executeManual:jest.fn()}};
  await act(async()=>root.render(<RealManualTicket engine={engine}/>));const button=t=>[...host.querySelectorAll('button')].find(b=>b.textContent===t);
- await act(async()=>button('Plantillas').click());expect(button('Guardar plantilla Grid').disabled).toBe(true);
- act(()=>Simulate.change(host.querySelector('.MuiSelect-nativeInput'),{target:{value:'GRID'}}));
+ await act(async()=>button('Plantillas').click());expect(button('Guardar').disabled).toBe(true);
+ act(()=>button('Grid').click());
  const field=label=>{const l=[...host.querySelectorAll('label')].find(l=>l.textContent===label);return host.querySelector(`[id="${l.htmlFor}"]`);};
- act(()=>Simulate.change(field('Nombre de plantilla'),{target:{value:'Grid completo'}}));await act(async()=>button('Guardar plantilla Grid').click());
+ act(()=>Simulate.change(field('Nombre de plantilla'),{target:{value:'Grid completo'}}));await act(async()=>button('Guardar').click());
  const preset=JSON.parse(localStorage.getItem('fs-real-manual-presets-v1'))[0].values;
  expect(preset).toMatchObject({withGrid:true,gridCount:'4',gridStep:'0.5',gridFactor:'1.8',tpEnabled:true,slEnabled:true,tp:'0.65',sl:'3',entryType:'MARKET',activation:'0.65',callback:'0.02',amount:'5',unit:'USDT'});
  await act(async()=>button('TP · Trailing · SL').click());expect(JSON.parse(localStorage.getItem('fs-real-ticket-v1:withGrid'))).toBe(true);
  expect(engine.actions.executeManual).not.toHaveBeenCalled();expect(host.textContent).not.toContain('Disponible');expect(host.textContent).not.toContain('Revisión de órdenes');
+});
+
+test('four tabs select SINGLE or GRID and protection never silently changes the outgoing strategy',async()=>{
+ const send=jest.fn().mockResolvedValue({status:'NEW'}),engine={selectedSymbol:'BTCUSDT',positions:[],capabilities:{create:true},queries:{},actions:{executeManual:send}};
+ await act(async()=>root.render(<RealManualTicket engine={engine}/>));const click=async text=>act(async()=>[...host.querySelectorAll('button')].find(x=>x.textContent===text).click());
+ expect([...host.querySelectorAll('[role=tab]')].map(x=>x.textContent)).toEqual(['Orden única','Grid','TP · Trailing · SL','Plantillas']);
+ expect([...host.querySelectorAll('label')].some(x=>x.textContent==='Estrategia')).toBe(false);
+ await click('Grid');await click('TP · Trailing · SL');await click('SHORT');expect(send.mock.calls[0][0]).toMatchObject({side:'SELL',grid:{count:3}});
+ await click('Orden única');await click('TP · Trailing · SL');await click('LONG');expect(send.mock.calls[1][0].grid).toBeUndefined();expect(send.mock.calls[1][0].entryType).toBe('MARKET');
+ expect([...host.querySelectorAll('label')].some(x=>x.textContent==='Precio de entrada')).toBe(false);
 });
