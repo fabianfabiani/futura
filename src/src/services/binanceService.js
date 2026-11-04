@@ -116,6 +116,16 @@ export class BinanceService {
     return price;
   }
 
+  async getClosedWindow(symbol,signal) {
+    const end=Math.floor(Date.now()/60000)*60000,points=[];let cursor=end-1441*60000;
+    while(cursor<end){
+      const rows=await this.json('/fapi/v1/klines?symbol='+encodeURIComponent(symbol)+'&interval=1m&startTime='+cursor+'&endTime='+(end-1)+'&limit=499',signal);
+      if(!Array.isArray(rows)||!rows.length)throw Error('No se pudo completar la ventana de velas.');
+      for(const r of rows){const t=Number(r[0]),c=Number(r[4]),v=Number(r[7]);if(t!==cursor||Number(r[6])!==t+59999||!Number.isFinite(c)||c<=0||!Number.isFinite(v)||v<0)throw Error('Histórico incompleto para la alerta exclusiva.');points.push({t,c,v});cursor+=60000;}
+    }
+    return points;
+  }
+
   async getAlertWindow(symbol, minutes, signal) {
     if(!(minutes>0)||minutes>1440)throw Error('Precarga disponible hasta 24 horas; seguimiento en vivo activo.');
     const end=Date.now(),start=Math.ceil((end-minutes*60000)/60000)*60000,points=[];

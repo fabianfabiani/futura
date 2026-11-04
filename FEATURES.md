@@ -238,3 +238,11 @@ Grid y entrada separa Factor de importe, Separación fija %, Separación inicial
 ## 1.3.16 · Apalancamiento manual
 - Orden única y Grid manual consultan los tramos de Binance antes de aplicar el apalancamiento. Se calcula la exposición de todas las reentradas, incluyendo crecimiento de precio SHORT. Se utiliza un valor admitido no superior al solicitado, sin aumentar el presupuesto; se verifica el ajuste y se conserva en el formulario por par.
 - No se cambia configuración con posición, órdenes o ciclo activo; no se reenvían órdenes ante respuesta ambigua. -4028 ahora explica apalancamiento inválido en lugar de sugerir un problema genérico de conexión.
+
+
+## 1.3.17 — Alertas exclusivas desde candidatos
+- Grid manual: eliminados los controles duplicados de reentradas; una sola configuración para enviar y guardar plantilla. Rangos de búsqueda compactos.
+- Candidato aprobado: Crear alerta para este par en Búsqueda automática/Resultados. Guardado OFF en Config. alertas; reserva el símbolo también apagada. Eliminar libera el par. No activa trading.
+- Perfiles en localStorage fs-alert-profiles-v1 conservan strategy y research. Backend valida la estrategia por perfil y bloquea señales generales para símbolos reservados. Presupuesto fijo USDT, CROSS, grid/salidas propias; máximo de posiciones global.
+- closedWindowScanner usa WebSocket kline_1m confirmado y precarga REST 1441 velas; compara cierres y volumen cotizado 24h. No reproduce cruces históricos. Las generales mantienen extremos.
+- Duración máxima guardada en settings de protección; cierre del ciclo verificado por monitor del motor, con registro previo al envío, sin duplicar órdenes ambiguas. Requiere app abierta. SIM aplica parámetros y duración propios.

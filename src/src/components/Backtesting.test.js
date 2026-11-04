@@ -2,6 +2,8 @@ import React,{act} from 'react';
 import {createRoot} from 'react-dom/client';
 import {MemoryRouter} from 'react-router-dom';
 import Backtesting from './Backtesting';
+const mockCreateCandidate=jest.fn();
+jest.mock('../context/MarketContext',()=>({useMarket:()=>({profiles:[],createCandidateAlert:mockCreateCandidate})}));
 jest.mock('./BacktestCharts',()=>()=>null);
 let host,root;
 beforeEach(()=>{global.IS_REACT_ACT_ENVIRONMENT=true;localStorage.clear();host=document.createElement('div');document.body.appendChild(host);root=createRoot(host);window.futuraBacktest={catalog:jest.fn().mockResolvedValue({symbols:[{symbol:'BTCUSDT'}],note:'Candidatos'}),profiles:jest.fn().mockResolvedValue([]),results:jest.fn().mockResolvedValue([]),state:jest.fn().mockResolvedValue({status:'IDLE'}),start:jest.fn().mockResolvedValue({status:'RUNNING',message:'Descargando'}),cancel:jest.fn().mockResolvedValue({status:'CANCELED',message:'Cancelado'})};});
@@ -94,4 +96,14 @@ test('blank optional ranges are ignored while missing required ranges block subm
  await change('Ventana · minutos','min','');expect(button('Iniciar búsqueda robusta').disabled).toBe(true);expect(host.querySelector('[aria-label="Ventana · minutos: min"]').getAttribute('aria-invalid')).toBe('true');
  await change('Ventana · minutos','min','1');await change('Ventana · minutos','max','3');
  const stored=JSON.parse(localStorage.getItem('fs-backtest-search-v1'));expect(stored.formVersion).toBe(3);expect(stored.ranges.windowMinutes).toEqual({min:'1',max:'3'});
+});
+
+test('successful automatic candidate creates a saved alert directly without rerunning the backtest',async()=>{
+ const c={symbol:'BTCUSDT',signalMode:'DIRECTIONAL_WINDOW',budget:50,leverage:2,maxHours:12};
+ window.futuraBacktest.state.mockResolvedValue({status:'DONE',resultId:'r'});
+ window.futuraBacktest.result=jest.fn().mockResolvedValue({id:'r',runs:[],search:{passed:true,selectedId:'winner',ranking:[{id:'winner',config:c}]}});
+ await render();await act(async()=>button('3. Búsqueda automática').click());
+ expect(button('Crear alerta para este par').disabled).toBe(false);
+ await act(async()=>button('Crear alerta para este par').click());
+ expect(mockCreateCandidate).toHaveBeenCalledWith(c,'r');expect(window.futuraBacktest.start).not.toHaveBeenCalled();expect(host.textContent).toContain('guardada apagada');
 });

@@ -498,10 +498,21 @@ function createDemoOrders({ client, journal, protection, trailing, dca, gridStor
       return { ...dca.register(result), message: 'Plan DCA guardado en observación; no enviará órdenes.' };
     } finally { busy = false; }
   }
+  const timeExitChecks=new Map();
   async function runTrailing() {
     if (!trailing || busy || journal.get()) return;
     busy = true;
     try {
+      // Time exits belong to the original protected cycle; grid rebases retain createdAt.
+      for(const group of (protection?.list()||[]).filter(g=>!g.closed&&g.settings.maxHours&&Date.now()>=g.createdAt+g.settings.maxHours*3600000)){
+        if(Date.now()-(timeExitChecks.get(group.id)||0)<10000)continue;
+        timeExitChecks.set(group.id,Date.now());
+        const position=(await client.snapshot()).positions.find(p=>p.symbol===group.symbol);
+        if(!position)continue;
+        if(!samePosition({...group,positionVersion:Number(group.positionVersion)},position))continue;
+        await submit({symbol:group.symbol,action:'CLOSE',expectedPosition:position},false,null,true);
+        if(journal.get())return;
+      }
       for (const row of trailing.triggered()) {
         try {
           const position = (await client.snapshot()).positions.find(p => p.symbol === row.symbol);

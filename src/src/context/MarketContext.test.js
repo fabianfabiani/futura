@@ -237,3 +237,14 @@ test('a historical rate limit pauses history requests without stopping live aler
     expect(binance.getReferencePrice).toHaveBeenCalledTimes(requests);
   } finally { warning.mockRestore(); }
 });
+
+test('generated candidate is persisted OFF, reserves pair and cannot be duplicated or silently edited',async()=>{
+ await mount();let id;
+ const c={symbol:'BTCUSDT',signalMode:'DIRECTIONAL_WINDOW',mode:'BOTH',windowMinutes:30,moveMin:1,minVolume:1000,orders:3,step:1,factor:1.2,budget:50,leverage:2,tp:0,sl:5,trailing:.65,callback:.1,maxHours:12};
+ await act(async()=>{id=state.createCandidateAlert(c,'research');});
+ const saved=JSON.parse(localStorage.getItem('fs-alert-profiles-v1')).find(p=>p.id===id);
+ expect(saved.enabled).toBe(false);expect(saved.strategy.budget.amount).toBe('50');expect(state.isAlertEnabled({profileId:'legacy',symbol:'BTCUSDT'})).toBe(false);
+ expect(()=>state.createCandidateAlert(c,'research')).toThrow(/Ya existe/);
+ await act(async()=>state.saveProfile({...saved,threshold:99},id));expect(state.profiles.find(p=>p.id===id).threshold).toBe(1);
+ await act(async()=>state.deleteProfile(id));expect(state.isAlertEnabled({profileId:'legacy',symbol:'BTCUSDT'})).toBe(true);
+});

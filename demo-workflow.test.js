@@ -188,3 +188,18 @@ test('mismatched trailing acknowledgement preserves pending until correct query'
   await engine.monitor(); assert.equal(x.journal.get(), null); assert.equal(x.trailing()[0].status, 'FINISHED');
   assert.equal(x.calls.filter(c => c.params.reduceOnly === 'true').length, 1);
 });
+
+test('candidate duration survives restart and closes only its unchanged position once',async()=>{
+ const x=exchange();let engine=x.create();await engine.submit({...input,protection:{...input.protection,maxHours:.1}});
+ const group=x.store.get()[0];assert.equal(group.settings.maxHours,.1);
+ await engine.runTrailing();assert.equal(x.calls.filter(c=>c.method==='POST'&&c.params.reduceOnly).length,0);
+ group.createdAt=Date.now()-360001;x.store.set([group]);engine=x.create();
+ await engine.runTrailing();await engine.runTrailing();
+ assert.equal(x.calls.filter(c=>c.method==='POST'&&c.params.reduceOnly).length,1);
+});
+test('expired candidate never closes an unrelated changed position',async()=>{
+ const x=exchange(),engine=x.create();await engine.submit({...input,protection:{...input.protection,maxHours:.1}});
+ const group=x.store.get()[0];group.createdAt=Date.now()-360001;x.store.set([group]);
+ x.setPositions([{symbol:'BTCUSDT',quantity:'5',entryPrice:'101',updateTime:999999}]);await engine.runTrailing();
+ assert.equal(x.calls.filter(c=>c.method==='POST'&&c.params.reduceOnly).length,0);
+});

@@ -4,6 +4,9 @@ import { Paper, Typography } from '@mui/material';
 export default function Help() {
   return <Paper sx={{ p: 2, maxWidth: 850, mx: 'auto', '& p': { mb: 2 } }}>
     <BacktestingHelp/>
+    <Typography variant="h6">Del candidato a una alerta exclusiva</Typography>
+    <Typography>Cuando una búsqueda supera los controles, Crear alerta para este par guarda una alerta apagada en Config. alertas. No necesitás repetir la prueba manual. Revisá presupuesto fijo en USDT, apalancamiento, grid, TP, SL, trailing y duración máxima; después activá la alerta, Escanear y Automático. Se usa CROSS y el máximo de posiciones de Config. operaciones. Las reglas y parámetros del candidato quedan conservados; para reemplazarlos eliminá la alerta y generá otra.</Typography>
+    <Typography>El par queda reservado incluso con esa alerta apagada: las generales no generan señales para él. Eliminar la exclusiva libera el par. Estas señales comparan el cierre de una vela de 1 minuto con el cierre de N minutos antes y suman el volumen USDT de las últimas 24 horas. No usan los extremos de las alertas generales. La precarga no ejecuta señales antiguas; se espera una nueva vela cerrada. El cierre por duración máxima y el trailing necesitan la aplicación abierta y conexión. Las condiciones reales, comisiones, redondeos y límites de Binance pueden diferir de la simulación; pasar los controles no garantiza ganancias.</Typography>
     <Typography variant="h6">Cuenta e importes</Typography>
     <Typography>Saldo es el dinero de la cuenta; margen es la garantía inicial para operar; disponible descuenta el margen utilizado y las reservas. Nominal es el tamaño de posición: 50 USDT de margen a 20x equivalen aproximadamente a 1.000 USDT nominales. Comisiones, pérdidas y otras órdenes reducen el disponible. Margen no significa pérdida máxima, especialmente en CROSS.</Typography>
     <Typography variant="h6">Manual y automático</Typography>

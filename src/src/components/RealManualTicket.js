@@ -3,7 +3,6 @@ import GridDistanceFields from './GridDistanceFields';
 import React, { useEffect, useRef, useState } from 'react';
 import { Alert, Box, Button, FormControlLabel, Switch, Tabs, Tab, ToggleButton, ToggleButtonGroup, MenuItem, TextField, Typography } from '@mui/material';
 import { TicketGrid } from './TerminalPresentation';
-import RealGridControls from './RealGridControls';
 import RealProtectionControls from './RealProtectionControls';
 
 function loadPresets() { try { return JSON.parse(localStorage.getItem('fs-real-manual-presets-v1')) || []; } catch { return []; } }
@@ -104,7 +103,6 @@ export default function RealManualTicket({ engine }) {
       <Box role="tabpanel" hidden={panel!=='SINGLE'}>{entryType==='LIMIT'&&input('Precio de entrada',limitPrice,setLimitPrice)}{unit==='USDT'&&input('Cantidad USDT',amount,setAmount)}</Box>
       <Box role="tabpanel" hidden={panel!=='GRID'}>
         {entryType==='LIMIT'&&input('Precio de G1',limitPrice,setLimitPrice)}{gridFields}{saveFields}
-        {position&&<RealGridControls key={`grid-${position.id}`} engine={engine} position={position}/>}
       </Box>
       <Box role="tabpanel" hidden={panel!=='PROTECTION'}>
         {position?<RealProtectionControls key={position.id} engine={engine} position={position}/>:<>

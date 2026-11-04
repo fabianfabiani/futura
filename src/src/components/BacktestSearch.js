@@ -74,7 +74,7 @@ export default function BacktestSearch({config,search,onChange,onStart,onCancel,
   <Box sx={{display:'grid',gridTemplateColumns:{xs:'1fr',md:'1fr 1fr'},gridTemplateAreas:{xs:'"entry" "grid" "exits"',md:'"entry exits" "grid exits"'},gap:2,alignItems:'start'}}>
    {['Entrada','Grid','Salidas'].map(group=><Box key={group} sx={{gridArea:({Entrada:'entry',Grid:'grid',Salidas:'exits'})[group]}}>
     <Typography sx={{color:'primary.main',fontWeight:600,fontSize:14,mb:.75,borderBottom:1,borderColor:'divider',pb:.4}}>{group}</Typography>
-    <Box sx={{display:'grid',gridTemplateColumns:'minmax(170px,1fr) minmax(70px,110px) minmax(70px,110px)',gap:.65,alignItems:'center'}}>
+    <Box sx={{display:'grid',maxWidth:500,gridTemplateColumns:'minmax(170px,270px) minmax(70px,110px) minmax(70px,110px)',gap:.65,alignItems:'center'}}>
      <Typography variant="caption">Parámetro</Typography><Typography variant="caption">Mínimo</Typography><Typography variant="caption">Máximo</Typography>
      {searchFields.filter(f=>f[2]===group).map(([key,label])=>{
       const r=s.ranges[key]||{},inactive=rangeInactive(key,config,s),required=requiredRange(key,config,s),invalid=invalidRange(key,config,s);

@@ -1,6 +1,7 @@
 import React,{useEffect,useRef,useState} from 'react';
 import {Link} from 'react-router-dom';
 import {Alert,Autocomplete,Box,Button,Chip,Divider,FormControl,InputLabel,LinearProgress,MenuItem,Paper,Select,Stack,Tabs,Tab,Table,TableBody,TableCell,TableHead,TableRow,TextField,Typography} from '@mui/material';
+import {useMarket} from '../context/MarketContext';
 import BacktestCharts from './BacktestCharts';
 import BacktestSearch,{defaultSearch,searchPayload,searchFields} from './BacktestSearch';
 import BacktestSearchResults from './BacktestSearchResults';
@@ -15,6 +16,7 @@ export function initialBacktestConfig(now=new Date()){
 const storageKey='fs-backtest-draft-v1';
 function draft(){try{const saved=JSON.parse(localStorage.getItem(storageKey)||'{}');return currentDraft({...initialBacktestConfig(),...saved,signalMode:saved.signalMode});}catch{return initialBacktestConfig();}}
 export default function Backtesting(){
+ const market=useMarket();
  const pageRef=useRef(null);const [pageHeight,setPageHeight]=useState(()=>window.innerHeight-100);
  useEffect(()=>{const measure=()=>{if(pageRef.current)setPageHeight(Math.max(320,window.innerHeight-pageRef.current.getBoundingClientRect().top-12));};measure();window.addEventListener('resize',measure);const observer=typeof ResizeObserver==='function'?new ResizeObserver(measure):null;const header=document.querySelector('header');if(header)observer?.observe(header);return()=>{window.removeEventListener('resize',measure);observer?.disconnect();};},[]);
  const api=window.futuraBacktest;const [view,setView]=useState(()=>rememberedTab('fs-backtest-view-v1',[0,1,2,3,4],0));
@@ -44,6 +46,14 @@ export default function Backtesting(){
  const group=(title,fields)=><Box><Typography variant="subtitle1" sx={{mb:.5,fontWeight:700,fontSize:13}}>{title}</Typography><Box sx={{display:'grid',gridTemplateColumns:'repeat(auto-fill,minmax(175px,1fr))',gap:.75}}>{fields}</Box></Box>;
  const run=result?.runs[runIndex],trade=run?.trades.find(t=>t.id===selectedTrade),running=job.status==='RUNNING';
  const candidates=(catalog?.symbols||[]).slice(0,visibleCount);if(config.symbol&&catalog?.symbols.some(s=>s.symbol===config.symbol)&&!candidates.some(s=>s.symbol===config.symbol))candidates.push(catalog.symbols.find(s=>s.symbol===config.symbol));
+ const createAlert=c=>action(async()=>{
+   if(!result?.search?.passed)throw Error('El candidato no pasó los controles.');
+   market.createCandidateAlert(c,result.id);
+   setNotice('Alerta exclusiva de '+c.symbol+' guardada apagada en Config. alertas. Revisá sus parámetros y activala allí. Para operar, también deben estar activos Escanear y Automático.');
+ });
+ const chosen=result?.search?.ranking.find(r=>r.id===result.search.selectedId);
+ const created=chosen&&market?.profiles?.some(p=>p.exclusiveSymbol===chosen.config.symbol);
+ const promotion=result?.search?.passed&&chosen&&<Box sx={{display:'flex',alignItems:'center',gap:1,flexWrap:'wrap'}}><Button variant="contained" disabled={busy||created||!market?.createCandidateAlert||chosen.config.signalMode!=='DIRECTIONAL_WINDOW'} onClick={()=>createAlert(chosen.config)}>Crear alerta para este par</Button><Typography variant="caption">{created?'Ya existe una alerta exclusiva para '+chosen.config.symbol:chosen.config.symbol+' · presupuesto '+chosen.config.budget+' USDT · '+chosen.config.leverage+'x · CROSS · duración máxima '+chosen.config.maxHours+' h'}</Typography><Button component={Link} to="/settings">Config. alertas</Button></Box>;
  const loadProfile=id=>{setProfileId(id);const p=profiles.find(p=>p.id===id);if(p){setConfig(currentDraft(p.config));setName(p.name);setNotice(p.config.signalMode==='DIRECTIONAL_WINDOW'?'Perfil cargado en Prueba manual. La estrategia automática permanece independiente.':'Perfil anterior adaptado a una ventana de 30 minutos. Revisá la dirección y variación antes de probar: las señales cambian. El perfil guardado y sus resultados no se modificaron.');}};
  return <Box ref={pageRef} sx={{maxWidth:1600,mx:'auto',height:pageHeight,display:'flex',flexDirection:'column',gap:.75,minHeight:0,'& .MuiInputBase-root':{fontSize:13},'& .MuiInputBase-input':{py:.65},'& .MuiInputLabel-root':{fontSize:14},'& .MuiButton-root':{fontSize:11},'& .MuiAlert-root':{py:0},'& .MuiPaper-root':{p:1}}}>
  <Stack direction="row" alignItems="center" spacing={1}><Typography variant="h6">Backtesting</Typography><Chip size="small" color="warning" label="Investigación · simulación"/><Button component={Link} to="/help#backtesting" sx={{ml:'auto'}}>Guía en Ayuda</Button></Stack>
@@ -83,14 +93,16 @@ export default function Backtesting(){
  <Typography color={job.status==='ERROR'?'error.main':'text.secondary'}>{job.message||''}</Typography>{running&&<LinearProgress/>}
  </Paper>}
  {view===3&&<BacktestSearch config={autoConfig} onConfigChange={(key,value)=>setAutomaticConfig(c=>({...c,[key]:value}))} search={search} onChange={setSearch} available={!!api?.optimize} running={running} busy={busy} message={job.message} onStart={()=>action(async()=>setJob(await api.optimize(searchPayload(autoConfig,search))))} onCancel={()=>action(async()=>setJob(await api.cancel()))}/>}
- {view===2&&<Paper sx={{p:1,overflowY:'auto'}}><Typography variant="h6">Perfiles de la prueba manual</Typography><Typography variant="body2" color="text.secondary" sx={{mb:1}}>Podés guardar varios perfiles por par. Guardar, cargar o quitar no cambia el automático real. La búsqueda automática está en Búsqueda robusta. «Alertas generadas» queda pendiente; cargar un candidato no habilita operaciones reales.</Typography>
+ {view===2&&<Paper sx={{p:1,overflowY:'auto'}}><Typography variant="h6">Perfiles de la prueba manual</Typography><Typography variant="body2" color="text.secondary" sx={{mb:1}}>Podés guardar varios perfiles por par. Guardar, cargar o quitar no cambia el automático real. La búsqueda automática está en Búsqueda robusta. El botón Crear alerta para este par está en Búsqueda automática y Resultados cuando un candidato pasa los controles.</Typography>
  <Stack direction={{xs:'column',md:'row'}} spacing={1}>
  <TextField label="Nombre del perfil" size="small" value={name} onChange={e=>setName(e.target.value)} sx={{minWidth:220}}/>
  <Button disabled={!api||busy||!name.trim()} onClick={()=>action(async()=>{const p=await api.saveProfile({name,config,id:profileId});setProfileId(p.id);setProfiles(await api.profiles());setNotice('Perfil de investigación guardado.');})}>Guardar perfil</Button>
  <FormControl size="small" sx={{minWidth:280,flex:1}}><InputLabel>Perfiles guardados</InputLabel><Select label="Perfiles guardados" value={profileId} onChange={e=>loadProfile(e.target.value)}><MenuItem value="">Nuevo perfil</MenuItem>{profiles.map(p=><MenuItem key={p.id} value={p.id}>{p.config.symbol} · {p.name} · {regimeName(p.config.mode)}</MenuItem>)}</Select></FormControl>
  <Button disabled={!profileId||busy} onClick={()=>action(async()=>{await api.deleteProfile(profileId);setProfileId('');setProfiles(await api.profiles());})}>Quitar perfil</Button>
  </Stack></Paper>}
+ {view===3&&promotion}
  {view===1&&<Box sx={{minHeight:0,overflowY:'auto',display:'grid',gap:1}}><Paper sx={{p:1}}><Typography variant="h6">Resultados guardados</Typography><FormControl size="small" fullWidth sx={{mt:1}}><InputLabel>Últimas ocho pruebas</InputLabel><Select label="Últimas ocho pruebas" value={history.some(h=>h.id===result?.id)?result.id:''} onChange={e=>action(async()=>{setResult(await api.result(e.target.value));setRunIndex(0);setPage(0);setSelectedTrade(null);})}><MenuItem value="">Elegir resultado</MenuItem>{history.map(r=><MenuItem key={r.id} value={r.id}>{r.kind==='ROBUST_SEARCH'?'Búsqueda · ':''}{r.symbol} · {r.start} a {r.end} · {regimeName(r.mode)} · {new Date(r.createdAt).toLocaleString('es-AR')}</MenuItem>)}</Select></FormControl></Paper>
+ {promotion}
  {result?.search&&<BacktestSearchResults search={result.search} onLoad={c=>{setConfig(currentDraft(c));setProfileId('');setView(4);setNotice(c.signalMode==='DIRECTIONAL_WINDOW'?'Candidato cargado en Prueba manual. No modifica la búsqueda automática ni operaciones reales.':'Candidato anterior adaptado a ventana de 30 minutos: revisá los parámetros, las señales cambian. El resultado histórico se conserva.');}}/>}
  {result&&run&&<Paper sx={{p:2,display:'grid',gap:1.5}}>
  <Typography variant="h6">{result.config.symbol} · {result.config.start} a {result.config.end}</Typography>

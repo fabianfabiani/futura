@@ -6,7 +6,7 @@ import { SOUND_OPTIONS } from '../services/alertSound';
 import { alpha } from '@mui/material/styles';
 
 export default function Settings() {
-  const { settings, profiles, saveProfile, toggleProfile, deleteProfile, audioStatus, audioError, testSound } = useMarket();
+  const { exclusiveError, settings, profiles, saveProfile, toggleProfile, deleteProfile, audioStatus, audioError, testSound } = useMarket();
   const [editing, setEditing] = useState(profiles?.[0]?.id || null);
   const [draft, setDraft] = useState({ ...settings, ...profiles?.[0], direction: profiles?.[0]?.direction || 'BOTH' });
   const [error, setError] = useState('');
@@ -30,8 +30,10 @@ export default function Settings() {
     </Box>
     <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: 'minmax(250px, 310px) minmax(300px, 1fr)' }, gap: 3, alignItems: 'start' }}>
     <Box sx={{ display: 'grid', gap: 1.5, '& .MuiTextField-root': { width: '100%' } }}>
-      <Box sx={{ display: 'flex', justifyContent: 'space-between' }}><Typography variant="subtitle1">{profiles?.find(p => p.id === editing)?.name || 'Nueva alerta'}</Typography><Button onClick={() => setEditing(null)}>Nueva alerta</Button></Box>
-      <TextField size="small" label="Movimiento para alerta (%)" type="number" inputProps={{ min: .000001 }} value={draft.threshold} onChange={signal('threshold')} />
+      <Box sx={{ display: 'flex', justifyContent: 'space-between' }}><Typography variant="subtitle1">{profiles?.find(p => p.id === editing)?.name || 'Nueva alerta'}</Typography><Button onClick={() => {setEditing(null);setDraft({...settings,direction:'BOTH'});}}>Nueva alerta</Button></Box>
+      {draft.exclusiveSymbol&&<Alert severity="info">Exclusiva: {draft.exclusiveSymbol}. Compara cierres de velas de 1 minuto. Conserva la estrategia del candidato; apagada también reserva el par. Eliminála para volver a las alertas generales.</Alert>}
+      <Box component="fieldset" disabled={!!draft.exclusiveSymbol} sx={{border:0,p:0,m:0,display:'grid',gap:1.5}}>
+      <TextField disabled={!!draft.exclusiveSymbol} size="small" label="Movimiento para alerta (%)" type="number" inputProps={{ min: .000001 }} value={draft.threshold} onChange={signal('threshold')} />
       <TextField size="small" label="Ventana de tiempo (minutos)" type="number" inputProps={{ min: .000001 }} value={draft.windowMinutes} onChange={signal('windowMinutes')} />
       <TextField size="small" select label="Movimiento que detecta" SelectProps={{ native: true }} value={draft.direction} onChange={signal('direction')}>
         <option value="UP">Alcista</option><option value="DOWN">Bajista</option><option value="BOTH">Ambas</option>
@@ -40,6 +42,8 @@ export default function Settings() {
       <TextField size="small" label="Volumen mínimo 24 h (millones USDT)" type="number" inputProps={{ min: 0 }} value={Number(draft.minVolume || 0) / 1000000} onChange={e => setDraft(old => ({ ...old, minVolume: Number(e.target.value) * 1000000 }))} />
       <TextField size="small" label="Lista blanca" value={draft.whitelist} onChange={signal('whitelist')}
         placeholder="BTCUSDT, ETHUSDT, SOLUSDT" helperText="Estos pares omiten precio y volumen mínimos. Los demás pares siguen usando esos filtros. Todos deben cumplir la señal." multiline minRows={2} />
+      </Box>
+      {draft.strategy&&<Typography variant="body2">Presupuesto {draft.strategy.budget.amount} USDT · {draft.strategy.leverage}x · CROSS. Órdenes {(draft.strategy.grid?.count||0)+1}, separación {draft.strategy.grid?.stepPercent||'—'}%, factor {draft.strategy.grid?.factor||'—'}. TP {draft.strategy.protection.tpEnabled?draft.strategy.protection.tpPercent+'%':'apagado'} · SL {draft.strategy.protection.slPercent}% · trailing {draft.strategy.protection.activationPercent||'apagado'} / {draft.strategy.protection.callbackPercent||'—'}% · duración máxima {draft.strategy.protection.maxHours} h (requiere la app abierta). Para cambiar la estrategia, generá otro candidato.</Typography>}
     </Box>
     <Box sx={{ display: 'grid', gap: 1.5, minWidth: 0 }}>
       <Typography variant="subtitle1">Sonidos de alerta</Typography>
@@ -80,6 +84,7 @@ export default function Settings() {
     </Box>
     <Box sx={{ display: 'grid', gap: 1, mt: 2 }}>
       <Button variant="contained" onClick={save}>{editing ? 'Guardar cambios' : 'Guardar alerta'}</Button>
+      {exclusiveError&&<Alert severity="warning">Alertas exclusivas: {exclusiveError}</Alert>}
       {error && <Alert severity="error">{error}</Alert>}
       {(profiles || []).map(profile => <Box key={profile.id} sx={{ display: 'flex', gap: 1, alignItems: 'center', flexWrap: 'wrap', borderBottom: '1px solid', borderColor: 'divider', pb: .5 }}>
         <Button onClick={() => { setEditing(profile.id); setDraft({ ...settings, ...profile }); setError(''); }}>{profile.name}</Button>

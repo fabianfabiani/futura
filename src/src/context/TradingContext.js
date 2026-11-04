@@ -75,7 +75,7 @@ function targetPrices(position, settings) {
 }
 
 export function TradingProvider({ children }) {
-  const { market, alerts, isAlertEnabled, status = 'connected' } = useMarket();
+  const { market, alerts, profiles, isAlertEnabled, status = 'connected' } = useMarket();
   const [clock, setClock] = useState(Date.now);
   useEffect(() => { const timer = setInterval(() => setClock(Date.now()), 500); return () => clearInterval(timer); }, []);
   const [settings, setSettingsState] = useState(() => { const saved = loadJson(STORAGE_KEY, null); const normalized = normalizeTradingSettings({ ...(saved || DEFAULT_TRADING_SETTINGS), autoByAlerts: false }); return saved ? migrateSizing(normalized) : normalized; });
@@ -199,7 +199,9 @@ export function TradingProvider({ children }) {
         if (options.manualSettings[key] !== undefined) manual[key] = options.manualSettings[key];
       }
     }
-    const s = normalizeTradingSettings({ ...base, ...manual });
+    const own=origin==='ALERT'?profiles?.find(p=>p.id===options.profileId&&p.exclusiveSymbol===symbol&&p.enabled)?.strategy:null;
+    const exclusive=own?{entryType:'MARKET',firstPricePercent:0,leverage:own.leverage,marginType:own.marginType,sizeUnit:'MARGIN_USDT',entryMargin:Number(own.budget.amount),gridEnabled:!!own.grid,gridOrders:(own.grid?.count||0)+1,gridStepPercent:Number(own.grid?.stepPercent||1),gridFactor:Number(own.grid?.factor||1),gridDistanceMultiplier:'',tpEnabled:own.protection.tpEnabled,slEnabled:own.protection.slEnabled,tpPercent:Number(own.protection.tpPercent),slPercent:Number(own.protection.slPercent),trailingEnabled:own.protection.trailing===true,trailingActivationPercent:Number(own.protection.activationPercent||.65),trailingCallbackPercent:Number(own.protection.callbackPercent||.02),maxHours:own.protection.maxHours}:{};
+    const s = normalizeTradingSettings({ ...base, ...manual, ...exclusive });
     if (s.mode !== 'SIMULATION') {
       setLastMessage('El motor REAL todavía está bloqueado en esta versión. Usá SIMULACIÓN para validar la estrategia.');
       return false;
@@ -227,6 +229,7 @@ export function TradingProvider({ children }) {
     const freeMargin = Math.max(0, base.simulatedBalance + realizedPnlRef.current + positionsRef.current.reduce((sum, p) =>
       sum + valueSimulation(p, market[p.symbol]?.price || p.currentPrice).pnl - p.usedInitialMargin, 0) - reservedMargin(positionsRef.current));
     let budget = gridBudget(s, s.simulatedBalance + realizedPnlRef.current - positionsRef.current.reduce((sum,p) => sum + entryFees(p), 0), freeMargin);
+    if(own)budget=percentageTradeBudget(Number(own.budget.amount),100,s.leverage,s.simulationFeePercent);
     const wallet = s.simulatedBalance + realizedPnlRef.current - positionsRef.current.reduce((sum,p) => sum + entryFees(p), 0);
     if (origin === 'ALERT' && ['MARGIN_USDT', 'BALANCE_MARGIN_PERCENT'].includes(s.sizeUnit) && budget / s.leverage > wallet) {
       setLastMessage('El importe por operación supera el saldo.', true); return false;
@@ -498,7 +501,7 @@ export function TradingProvider({ children }) {
       const markFresh = mark && Date.now() - mark.at <= 5000;
       const markPrice = markFresh ? mark.price : null;
       let position = recalcPosition({ ...original, markPrice, currentPrice: current, grid: (original.grid || []).map(order => ({ ...order })) });
-      let reason = '';
+      let reason = s.maxHours&&position.openedAt&&clock>=position.openedAt+s.maxHours*3600000?'TIME':'';
 
       // Protective exits have priority over pending DCA orders. On a fast move or gap,
       // a live trailing/SL must close the position instead of adding more exposure first.
@@ -619,7 +622,7 @@ export function TradingProvider({ children }) {
     for (const alert of fresh.reverse()) {
       if (symbols.has(alert.symbol)) continue;
       symbols.add(alert.symbol);
-      openSimulationRef.current?.(alert.type, alert.symbol, 'ALERT');
+      openSimulationRef.current?.(alert.type, alert.symbol, 'ALERT',{profileId:alert.profileId});
     }
   }, [alerts, isAlertEnabled]);
 

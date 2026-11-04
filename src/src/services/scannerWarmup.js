@@ -1,3 +1,4 @@
+import {routedProfiles} from './candidateAlert';
 import {scanRule} from './alertProfiles';
 export const eligible=(rule,tick)=>rule.enabled&&((rule.whitelist||'').split(',').map(s=>s.trim().toUpperCase()).includes(tick.symbol)||(tick.price>=rule.minPrice&&tick.volume24h>=rule.minVolume));
 export function seedReference(points,minutes,now,after=0){
@@ -50,7 +51,7 @@ export function createAlertScanner({rules,load,emit,now=Date.now}){
  function accept(tick){
   latest.set(tick.symbol,tick);if(!active||disposed)return;
   const missing=[];
-  for(const rule of rules()){
+  for(const rule of routedProfiles(rules(),tick.symbol).filter(r=>!r.exclusiveSymbol)){
    if(!eligible(rule,tick))continue;
    const key=rule.id+':'+tick.symbol,sig=signature(rule);let state=states.get(key);
    if(!state||state.signature!==sig||(state.status==='partial'&&retryAt>0&&now()>=retryAt)){state={key,rule,signature:sig,status:'loading',reference:state?.signature===sig?state.reference:undefined};states.set(key,state);missing.push(state);}
@@ -62,7 +63,7 @@ export function createAlertScanner({rules,load,emit,now=Date.now}){
  }
  function snapshot(){
   const enabled=rules().filter(r=>r.enabled);let eligiblePairs=0,discarded=0;
-  for(const tick of latest.values()){if(enabled.some(r=>eligible(r,tick)))eligiblePairs++;else if(enabled.length)discarded++;}
+  for(const tick of latest.values()){if(routedProfiles(rules(),tick.symbol).some(r=>eligible(r,tick)))eligiblePairs++;else if(enabled.length)discarded++;}
   return {...diagnostics,eligible:eligiblePairs,discarded,pending:[...states.values()].filter(s=>s.status==='loading').length,retryAt};
  }
  return {accept,snapshot,busy:()=>workers>0||queue.length>0,

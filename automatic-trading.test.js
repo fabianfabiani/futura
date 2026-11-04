@@ -116,3 +116,17 @@ test('whitelist bypasses only price and volume; ordinary qualifying pairs remain
  const f=fixture(),c=config();c.profiles[0].whitelist='BTCUSDT';c.profiles[0].minVolume=2000;
  const s=await f.engine.arm(c);await assert.rejects(f.engine.signal({token:s.token,alert:{...f.alert(),symbol:'ETHUSDT'}}));assert.equal(f.calls.length,0);
 });
+
+test('exclusive profile applies its own validated strategy and rejects other pairs and general signals',async()=>{
+ const f=fixture(),c=config(),own={...config(),profiles:undefined,budget:{unit:'USDT',amount:'25'},leverage:3};
+ c.reservedSymbols=['BTCUSDT'];c.profiles.push({...c.profiles[0],id:'exclusive',exclusiveSymbol:'BTCUSDT',signalMode:'CLOSED_WINDOW',strategy:own});
+ let used;f.orders.executeAutomatic=async(strategy,signal,check)=>{check();used=strategy;return {entry:{id:'x'}};};
+ const session=await f.engine.arm(c);
+ await assert.rejects(f.engine.signal({token:session.token,alert:f.alert()}),/reservado/);
+ f.advance(20000);f.engine.pulse({token:session.token});
+ const a={...f.alert('exclusive-candle'),profileId:'exclusive',signalMode:'CLOSED_WINDOW',closedAt:119999};
+ await assert.rejects(f.engine.signal({token:session.token,alert:{...a,symbol:'ETHUSDT'}}),/reservado/);
+ assert.equal((await f.engine.signal({token:session.token,alert:a})).status,'DONE');assert.equal(used.leverage,3);assert.equal(used.budget.amount,'25');
+});
+test('paused exclusive reservation cannot be bypassed by enabled general profile',async()=>{const f=fixture(),c=config();c.reservedSymbols=['BTCUSDT'];const session=await f.engine.arm(c);await assert.rejects(f.engine.signal({token:session.token,alert:f.alert()}),/reservado/);assert.equal(f.calls.length,0);});
+test('invalid exclusive strategies are rejected on arm before any order',()=>{const c=config();c.reservedSymbols=['BTCUSDT'];c.profiles[0]={...c.profiles[0],exclusiveSymbol:'BTCUSDT',signalMode:'CLOSED_WINDOW',strategy:{...config(),leverage:999}};assert.throws(()=>validateAutomaticConfig(c),/Apalancamiento/);});

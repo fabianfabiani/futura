@@ -14,6 +14,7 @@ function format(value) {
 }
 function validateProtection(input) {
   if (!input || typeof input !== 'object') throw Error('Indicá TP y SL.');
+  if(input.maxHours!==undefined&&(!Number.isFinite(Number(input.maxHours))||Number(input.maxHours)<.1||Number(input.maxHours)>720))throw Error('Duración máxima inválida.');
   for (const key of ['tpPercent', 'slPercent']) {
     if(input[key==='tpPercent'?'tpEnabled':'slEnabled']===false)continue;
     if (key === 'tpPercent' && input.tpMode === 'PRICE') {
@@ -23,7 +24,7 @@ function validateProtection(input) {
     const n = decimal(input[key]);
     if (n <= 0n || n >= 100n * SCALE) throw Error('TP y SL deben ser mayores que 0 y menores que 100%.');
   }
-  return { ...(input.tpEnabled===false?{tpEnabled:false}:{}),...(input.slEnabled===false?{slEnabled:false}:{}), ...(input.tpMode === 'PRICE' ? { tpMode: 'PRICE', tpPrice: String(input.tpPrice) } : { tpPercent: String(input.tpPercent) }), slPercent: String(input.slPercent),
+  return { ...(input.maxHours!==undefined?{maxHours:Number(input.maxHours)}:{}), ...(input.tpEnabled===false?{tpEnabled:false}:{}),...(input.slEnabled===false?{slEnabled:false}:{}), ...(input.tpMode === 'PRICE' ? { tpMode: 'PRICE', tpPrice: String(input.tpPrice) } : { tpPercent: String(input.tpPercent) }), slPercent: String(input.slPercent),
     ...(input.trailing === true ? { trailing: true, ...validateTrailing(input) } : {}) };
 }
 function buildProtection(position, settings, contract) {
