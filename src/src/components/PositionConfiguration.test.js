@@ -22,11 +22,11 @@ test('Configure edits the row position without selecting the chart or submitting
  expect(engine.actions.configurePosition).toHaveBeenCalledWith(position,[{kind:'SL',order:undefined,enabled:true,price:'103',percent:'3'}]);
  expect(engine.actions.closePosition).not.toHaveBeenCalled();expect(document.querySelector('[role="dialog"]')).toBeNull();
 });
-test('a fill while editing prevents saving against the previous size',async()=>{
+test('a fill while editing preserves edits and submits against the refreshed size',async()=>{
  await open();act(()=>document.querySelector('[role="dialog"] input[type="checkbox"]').click());
  engine={...engine,positions:[{...position,quantity:3,exchangeIdentity:{...position.exchangeIdentity,quantity:'-3'}}]};
  await act(async()=>root.render(view()));
- expect(button('Guardar cambios').disabled).toBe(true);expect(document.body.textContent).toContain('órdenes cambiaron');expect(engine.actions.configurePosition).not.toHaveBeenCalled();
+ expect(button('Guardar cambios').disabled).toBe(false);await act(async()=>button('Guardar cambios').click());expect(engine.actions.configurePosition).toHaveBeenCalledWith(engine.positions[0],expect.any(Array));
 });
 test('an uncertain result stays visible and cannot resend by double-clicking Save',async()=>{
  engine.actions.configurePosition.mockRejectedValue(Error('Cambio pendiente de confirmar.'));
@@ -38,7 +38,6 @@ test('refresh keeps edited SL but adopts an untouched TP changed remotely',async
  await open();act(()=>document.querySelector('[role="dialog"] input[type="checkbox"]').click());
  engine={...engine,positions:[{...position,orders:[{id:'remote-tp',type:'TAKE_PROFIT_MARKET',triggerPrice:'97',status:'NEW'}]}]};
  await act(async()=>root.render(view()));
- act(()=>button('Actualizar datos').click());
  await act(async()=>button('Guardar cambios').click());
  expect(engine.actions.configurePosition).toHaveBeenCalledWith(engine.positions[0],[{kind:'SL',order:undefined,enabled:true,price:'103',percent:'3'}]);
 });

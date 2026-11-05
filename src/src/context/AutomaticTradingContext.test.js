@@ -53,7 +53,7 @@ test('valid configuration updates keep automatic active but stopped scanner disa
 
 test('lost heartbeat disarms and activation in progress can be canceled',async()=>{
 
- await render();await act(async()=>current.arm());window.binanceDemo.automaticPulse.mockResolvedValue({ok:false,error:'lease expired'});await act(async()=>jest.advanceTimersByTime(2000));expect(current.enabled).toBe(false);
+ await render();await act(async()=>current.arm());window.binanceDemo.automaticPulse.mockResolvedValue({ok:false,error:'network unavailable'});await act(async()=>jest.advanceTimersByTime(2000));expect(current.enabled).toBe(true);window.binanceDemo.automaticPulse.mockResolvedValue({ok:true,data:{enabled:false,message:'Cuenta cambiada'}});await act(async()=>jest.advanceTimersByTime(2000));expect(current.enabled).toBe(false);
 
  let release;window.binanceDemo.automaticArm.mockImplementation(()=>new Promise(r=>release=r));let pending;act(()=>{pending=current.arm();});await act(async()=>current.stop());await act(async()=>{release({ok:true,data:{enabled:true,token:'late',armedAt:Date.now()}});await pending;});expect(current.enabled).toBe(false);
 

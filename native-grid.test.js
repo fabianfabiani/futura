@@ -58,10 +58,10 @@ test('native close/external close cancels every resting reentry and releases the
  for(const external of [false,true]){const f=fixture();const r=await f.activate(3);if(external){f.state.position=null;await f.grid.tick();}else await f.grid.control({id:r.id,action:'CANCEL'});assert.equal(f.state.deletes,3);assert.equal(f.grid.list()[0].status,'CANCELED');await f.grid.tick();assert.equal(f.state.posts.length,3);}
 });
 test('native restart keeps confirmed orders and reconciles fills without sending duplicates',async()=>{
- const f=fixture();await f.activate();f.restart();fillLevel(f,0);await f.grid.tick();assert.equal(f.state.posts.length,2);assert.equal(f.state.rebases.length,1);
+ const f=fixture();await f.activate();f.restart();fillLevel(f,0);await f.grid.tick();assert.equal(f.state.posts.length,2);assert.equal(f.state.rebases.length,1,JSON.stringify(f.grid.list()[0]));
 });
-test('native ambiguous placement is queried and canceled by identity, never repeated',async()=>{
- const f=fixture();f.state.timeout=true;await f.activate(5);assert.equal(f.state.posts.length,3);assert.equal(f.state.deletes,3);await f.grid.tick();assert.equal(f.state.posts.length,3);
+test('native ambiguous placement is reconciled by identity before sending only never-dispatched levels',async()=>{
+ const f=fixture();f.state.timeout=true;await f.activate(5);assert.equal(f.state.posts.length,3);assert.equal(f.state.deletes||0,0);f.state.timeout=false;await f.grid.tick();assert.equal(f.state.posts.length,5);await f.grid.tick();assert.equal(f.state.posts.length,5);assert.equal(new Set(f.state.posts.map(p=>p.newClientOrderId)).size,5);
 });
 test('native cancel one level leaves other exchange orders intact',async()=>{
  const f=fixture();const r=await f.activate(3);await f.grid.control({id:r.id,action:'CANCEL_LEVEL',clientOrderId:r.levels[1].clientOrderId});assert.equal(f.state.deletes,1);assert.equal(f.grid.list()[0].levels[0].status,'PENDING');
@@ -149,7 +149,7 @@ test('fill between account and order reads is reconciled without canceling remai
  assert.equal(f.state.deletes||0,0);assert.ok(f.grid.list()[0].levels.every(l=>l.status==='FILLED'));
 });
 
-test('deployment bounds concurrent sends and waits for late replies before canceling a partial batch',async()=>{
+test('deployment bounds concurrent sends and preserves confirmed orders after a partial batch failure',async()=>{
  const f=fixture(),signed=f.client.signed;let active=0,max=0;const releases=[];
  f.client.signed=async(path,p,method)=>{
   if(path.endsWith('/order')&&method==='POST'){
@@ -161,8 +161,8 @@ test('deployment bounds concurrent sends and waits for late replies before cance
  };
  const task=f.activate(5);while(releases.length<3)await new Promise(r=>setImmediate(r));
  assert.equal(max,3);assert.equal(f.state.posts.length,3);releases[0]();await new Promise(r=>setImmediate(r));assert.equal(f.state.deletes||0,0);
- releases[1]();releases[2]();await task;assert.equal(f.state.deletes,3);assert.equal(f.state.posts.length,3);
- assert.ok([...f.state.remote.values()].every(o=>o.status==='CANCELED'));
+ releases[1]();releases[2]();await task;assert.equal(f.state.deletes||0,0);assert.equal(f.state.posts.length,3);
+ assert.ok([...f.state.remote.values()].every(o=>o.status==='NEW'));assert.equal(f.grid.list()[0].deploymentError,'timeout');
 });
 test('fresh stream fills reconcile without querying every grid order; amendments still query Binance',async()=>{
  const f=fixture();const r=await f.activate(2);fillLevel(f,0);let reads=0;
@@ -210,4 +210,12 @@ test('progressive native ladder sends exactly previewed prices and persists acro
   await f.grid.activate(review.token);assert.deepEqual(f.state.posts.map(p=>p.price),review.levels.map(l=>l.price));
   f.restart();await f.grid.tick();assert.equal(f.state.posts.length,3);assert.deepEqual(f.grid.list()[0].levels.map(l=>l.price),review.levels.map(l=>l.price));
  }
+});
+
+test('a rejected level preserves confirmed fills and leaves missing levels reviewable without new sends',async()=>{
+ const f=fixture(),signed=f.client.signed;let calls=0;
+ f.client.signed=async(path,p,m)=>{if(m==='POST'&&path.endsWith('/order')&&++calls===2)throw Object.assign(Error('quantity limit'),{definitiveRejection:true});return signed(path,p,m);};
+ f.state.fill=1;f.state.resting=false;await f.activate(5);
+ assert.equal(f.grid.list()[0].deploymentError,'quantity limit');assert.equal(f.state.deletes||0,0);
+ f.state.position.quantity=String(Number(Number(f.state.position.quantity).toFixed(3)));await f.grid.tick();assert.equal(calls,3);assert.equal(f.grid.list()[0].status,'PAUSED');assert.equal(f.state.rebases.length,1,JSON.stringify(f.grid.list()[0]));
 });

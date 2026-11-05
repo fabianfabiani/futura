@@ -135,9 +135,22 @@ function createDemoProtection({ client, store }) {
     group.message = `${group.settings.trailing ? 'Trailing gestionado por Electron' : group.legs.length ? 'Niveles configurados confirmados' : 'Posición registrada sin TP ni SL'} · Binance ${client.environment || 'DEMO'}.`; save(group);
     return group;
   }
+  // Explicit edits target a verified live close-position order, not the old
+  // entry quantity. A DCA fill may legitimately have changed the average.
+  async function refreshForEdit(group,position) {
+    if(!position||!Number(position.quantity)||(Number(position.quantity)>0?'LONG':'SHORT')!==group.direction)throw Error('La posición finalizó o cambió de lado.');
+    if(group.change&&!['CONFIRMED','FAILED'].includes(group.change.phase))throw Error('Hay una modificación pendiente de confirmar.');
+    for(const leg of group.legs){
+      await query(group,leg);
+      if(!['NEW',...DONE].includes(leg.status))throw Error('Hay una protección en ejecución o pendiente de confirmar.');
+    }
+    const latest=await positionFor(group.symbol);
+    if(!latest||['quantity','entryPrice','updateTime'].some(k=>String(latest[k])!==String(position[k])))throw Error('La posición se está actualizando en Binance; intentá nuevamente.');
+    group.quantity=position.quantity;group.entryPrice=position.entryPrice;group.positionVersion=position.updateTime;save(group);
+  }
   async function validateMove(group, params) {
     const [position,info,markData]=await Promise.all([positionFor(group.symbol),client.exchangeInfo(),client.markPrice(group.symbol)]);
-    if (!samePosition(group, position) || (group.positionVersion && position.updateTime !== group.positionVersion)) throw Error('La posición cambió; revisá los niveles.');
+    if (!samePosition(group, position) || String(group.positionVersion)!==String(position.updateTime)) await refreshForEdit(group,position);
     const contract = info.symbols.find(s => s.symbol === group.symbol && s.status === 'TRADING');
     const filter = contract?.filters.find(f => f.filterType === 'PRICE_FILTER');
     if (!filter) throw Error('Faltan reglas de precio.');
@@ -270,7 +283,7 @@ function createDemoProtection({ client, store }) {
     const position=await positionFor(input.symbol);
     if(!position||!input.expectedPosition||['quantity','entryPrice','updateTime'].some(k=>String(position[k])!==String(input.expectedPosition[k])))throw Error('La posición cambió; abrí nuevamente Configurar.');
     let group=active(input.symbol);
-    if(group&&(!samePosition(group,position)||(group.change&&!['CONFIRMED','FAILED'].includes(group.change.phase))))throw Error('Hay una protección pendiente de conciliar.');
+    if(group)await refreshForEdit(group,position);
     const prior=group?.legs.find(l=>l.kind===input.kind&&!DONE.has(l.status));
     if(prior){
       if(prior.params.clientAlgoId!==input.clientAlgoId)throw Error('La orden cambió; abrí nuevamente Configurar.');
@@ -313,7 +326,7 @@ function createDemoProtection({ client, store }) {
       if(!contract)throw Error('Contrato no disponible.');
       group=buildProtection(position,{tpEnabled:false,slEnabled:false,tpPercent:'1',slPercent:'3'},contract);
     }
-    if(!samePosition(group,position)||group.change&&!['CONFIRMED','FAILED'].includes(group.change.phase)||input.enabled&&group.legs.some(l=>l.status!=='NEW'&&!DONE.has(l.status)))throw Error('Protección pendiente de conciliar.');
+    await refreshForEdit(group,position);
     group.settings={...group.settings,trailing:input.enabled,...settings};save(group);return group;
   }
   async function cancelLeg(input) {

@@ -5,7 +5,7 @@ function createNativeGrid({client,save,list,protection,trailing,n,text,S,identit
  const sent=l=>!!l.sentAt;
  const open=l=>sent(l)&&!terminal.has(l.exchangeStatus);
  function remember(r,l,o){
-  validateOrder(r,l,o);
+  validateOrder(r,{...l,executedQty:'0'},o);
   // A delayed exchange response cannot undo an already confirmed fill.
   if(n(o.executedQty)<n(l.executedQty||'0') || (l.exchangeStatus==='FILLED'&&o.status!=='FILLED'))return o;
   const avgPrice=o.avgPrice??(n(o.executedQty)===0n?'0':null);
@@ -61,7 +61,7 @@ function createNativeGrid({client,save,list,protection,trailing,n,text,S,identit
    }
    }));
    const failed=results.find(result=>result.status==='rejected');
-   if(failed){r.status='PAUSED';r.message=failed.reason.message;save(r);try{await cancel(r);}catch{/* Unknown sends remain journaled for recovery. */}return save(r);}
+   if(failed){r.status='PAUSED';r.message=failed.reason.message;r.deploymentError=failed.reason.message;return save(r);}
   }
   const after=(await client.snapshot()).positions.find(p=>p.symbol===r.symbol);
   if(!after||(Number(after.quantity)>0)!==(r.direction==='LONG'))return cancel(r);
@@ -69,7 +69,7 @@ function createNativeGrid({client,save,list,protection,trailing,n,text,S,identit
  }
  async function sync(r){
   if(r.credentialRevision!==credentialRevision())throw Error('Cambió la cuenta del grid.');
-  if(r.stopRequested||r.levels.some(l=>l.status==='WAITING'))return cancel(r);
+  if(r.stopRequested)return cancel(r);
   const initial=(await client.snapshot()).positions.find(p=>p.symbol===r.symbol);
   if(!initial||(Number(initial.quantity)>0)!==(r.direction==='LONG'))return cancel(r);
   const prior=r.expected;
@@ -83,7 +83,7 @@ function createNativeGrid({client,save,list,protection,trailing,n,text,S,identit
   if(n(String(position.quantity).replace(/^-/,''))!==expected){
    // A newer fill may have arrived between order queries and the snapshot.
    // Re-read once before treating this as an external resize.
-   for(const l of r.levels.filter(sent))await query(r,l);
+   for(const l of r.levels.filter(l=>sent(l)&&l.exchangeStatus!=='REJECTED'))await query(r,l);
    const check=n(String(r.basePosition.quantity).replace(/^-/,''))+r.levels.reduce((a,l)=>a+n(l.executedQty||'0'),0n);
    position=(await client.snapshot()).positions.find(p=>p.symbol===r.symbol);
    if(!position||(Number(position.quantity)>0)!==(r.direction==='LONG'))return cancel(r);
@@ -111,7 +111,13 @@ function createNativeGrid({client,save,list,protection,trailing,n,text,S,identit
    if(t&&!['STOPPED','FINISHED'].includes(t.status))trailing.update(t.id,{quantity:position.quantity,entryPrice:position.entryPrice,positionVersion:Number(position.updateTime),status:'WAITING',bestPrice:null,stopPrice:null,lastEvent:0,message:'Promedio actualizado por grid.'});
    r.expected=identity(position);for(const l of r.levels)l.appliedQty=l.executedQty||'0';delete r.rebasePending;save(r);
   }
+  if(r.levels.some(l=>l.status==='REJECTED')){r.status='PAUSED';r.message=r.deploymentError||'Binance rechazó un nivel; se conservan las demás órdenes.';return save(r);}
   if(r.levels.every(l=>terminal.has(l.exchangeStatus)||l.status==='SKIPPED')){r.status='FINISHED';r.remainingBudget='0';}
+  if(r.levels.some(l=>l.status==='WAITING')){
+   if(r.levels.some(l=>['UNKNOWN','SENDING','REJECTED'].includes(l.status))){r.status='PAUSED';r.message=r.deploymentError||'Un nivel requiere revisión; se conservan las órdenes confirmadas.';return save(r);}
+   r.status='ACTIVE';await deploy(r);return r;
+  }
+  r.status=r.levels.every(l=>terminal.has(l.exchangeStatus))?'FINISHED':'ACTIVE';
   r.message='Grid en Binance.';save(r);return r;
  }
  async function control(r,input){

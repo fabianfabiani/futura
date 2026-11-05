@@ -51,7 +51,7 @@ export function AutomaticTradingProvider({children}){
   const timer=setInterval(async()=>{
    const active=token.current;if(!active||pending)return;pending=true;
    try{const s=await call('automaticPulse',{token:active.value});if(!closed&&active===token.current){setRecords(s.records||[]);if(!s.enabled)stop(s.message||'Automático detenido por el motor.');else process();}}
-   catch(e){if(!closed&&active===token.current)stop(e.message);}
+   catch(e){if(!closed&&active===token.current)setMessage('Automático en espera de comunicación: '+e.message);}
    finally{pending=false;}
   },2000);
   return()=>{closed=true;clearInterval(timer);};
@@ -64,8 +64,8 @@ export function AutomaticTradingProvider({children}){
     const r=await call('automaticSignal',{token:active.value,alert:a});
     if(!mounted.current||active!==token.current)break;
     setRecords(old=>[r,...old.filter(x=>x.id!==r.id)].slice(0,500));setMessage(`${a.symbol}: ${r.message}`);current.current.account.refresh();
-    if(r.status==='REVIEW'){await stop(`${a.symbol}: ${r.message} Automático detenido; revisá antes de reactivar.`);break;}
-   }catch(e){if(mounted.current&&active===token.current)await stop(e.message);break;}
+    // REVIEW remains visible for this symbol; continue processing other pairs.
+   }catch(e){if(mounted.current&&active===token.current)setMessage(`${a.symbol}: ${e.message}`);break;}
   }}finally{processing.current=false;}
  }
  useEffect(()=>{

@@ -357,3 +357,10 @@ test('manual SHORT grid adjusts leverage for the worst future reentry exposure',
  const r=await f.orders.executeManual({...manualInput(f),side:'SELL',settings:{leverage:20,marginType:'CROSSED'},protection:{tpPercent:'1',slPercent:'40'},grid:{count:3,stepPercent:'10',factor:'1'}});
  assert.ok(r.appliedSettings.leverage<20);assert.equal(f.posts.length,4);
 });
+
+test('a protection requiring review does not prevent arming for other symbols',async()=>{
+ const f=fixture();await f.orders.executeAutomatic(f.config,f.signal,()=>{});
+ const g=f.protection.active('BTCUSDT');f.algos.get(g.legs[0].params.clientAlgoId).algoStatus='CANCELED';await f.protection.monitor('BTCUSDT');
+ await f.orders.verifyAutomaticReady();
+ assert.throws(()=>f.orders.checkAutomaticReady({positions:[]},false,'BTCUSDT'),/protección/);
+});

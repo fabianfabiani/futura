@@ -496,3 +496,16 @@ test('automatic activation reconciles the AINUSDT orphan first and arms without 
  const result=await automatic.arm({entryType:'MARKET',firstPricePercent:0,maxOpenPositions:5,leverage:20,marginType:'CROSSED',budget:{unit:'USDT',amount:'10'},protection:{tpPercent:'8',slPercent:'60'},profiles:[{id:'alert',enabled:true,direction:'BOTH',threshold:3,windowMinutes:30,minPrice:0,minVolume:0}]});
  assert.equal(result.enabled,true);assert.equal(f.store.get()[0].closed,true);assert.ok(f.requests.every(r=>r.method==='GET'));automatic.stop();
 });
+
+test('explicit drag adopts a resized live position and preserves the other protection',async()=>{
+ const f=fixture();const group=await f.protection.install('BTCUSDT',settings);const sl=group.legs.find(l=>l.kind==='SL'),tp=group.legs.find(l=>l.kind==='TP');
+ f.positions([{symbol:'BTCUSDT',positionSide:'BOTH',quantity:'2',entryPrice:'99',updateTime:10}]);
+ await f.protection.move({symbol:'BTCUSDT',kind:'SL',clientAlgoId:sl.params.clientAlgoId,price:'96'});
+ const after=f.protection.active('BTCUSDT');assert.equal(after.quantity,'2');assert.equal(after.entryPrice,'99');assert.equal(f.remote.get(tp.params.clientAlgoId).algoStatus,'NEW');
+});
+test('explicit trailing configuration can refresh resized position without resending protections',async()=>{
+ const f=fixture();await f.protection.install('BTCUSDT',settings);const pos={symbol:'BTCUSDT',positionSide:'BOTH',quantity:'2',entryPrice:'99',updateTime:10};f.positions([pos]);
+ const before=f.requests.filter(r=>r.method==='POST').length;
+ const group=await f.protection.trailingSettings({symbol:'BTCUSDT',enabled:true,tpPercent:'1',activationPercent:'1',callbackPercent:'0.1'},pos);
+ assert.equal(group.quantity,'2');assert.equal(group.settings.trailing,true);assert.equal(f.requests.filter(r=>r.method==='POST').length,before);
+});

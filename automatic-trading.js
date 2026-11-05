@@ -66,7 +66,7 @@ function createAutomaticTrading({client,orders,store,credentialRevision=()=>0,no
   session={token:randomUUID(),config,armedAt:now(),leaseUntil:now()+leaseMs,revision:credentialRevision()};
   return state();
  }
- function pulse({token}={}){guard(token,true);session.leaseUntil=now()+leaseMs;return state();}
+ function pulse({token}={}){if(!state().enabled||session.token!==token)return {...state(),enabled:false};guard(token,true);session.leaseUntil=now()+leaseMs;return state();}
  function update({token,config}={}){
   guard(token,true);const next=validateAutomaticConfig(config);
   session={...session,config:next,updatedAt:now()};return state();
@@ -102,7 +102,7 @@ function createAutomaticTrading({client,orders,store,credentialRevision=()=>0,no
    const completed={...record,completedAt:now(),durationMs:now()-record.at,status:'DONE',message:'Entrada confirmada'+(result.grid?' y grid activado.':'.'),orderId:result.entry.id,gridId:result.grid?.id};save(completed);return completed;
   }catch(e){
    const failed={...record,completedAt:now(),durationMs:now()-record.at,status:e.automaticSkip?'SKIPPED':'REVIEW',message:e.message};save(failed);
-   if(!e.automaticSkip)stop(e.message);return failed;
+   return failed; // A symbol failure does not revoke the account-wide session.
   }finally{busy=false;waitingSymbols.delete(a.symbol);if(activeTask===task)activeTask=null;finish();}
  }
  return {arm,stop,state,pulse,signal,update};

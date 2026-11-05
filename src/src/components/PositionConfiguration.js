@@ -10,9 +10,7 @@ export default function PositionConfiguration({engine,position,onClose}) {
  const [offset,setOffset]=useState({x:0,y:0}),drag=useRef(null);
  const changed=!current||configurationIdentity(current)!==configurationIdentity(initial.current);
  let changes=[],invalid='';try{changes=configurationChanges(draft,initial.current);}catch(e){invalid=e.message;}
- const baseline=configurationDraft(initial.current,real);
- const dirty=JSON.stringify(draft)!==JSON.stringify(baseline);
- useEffect(()=>{if(current&&changed&&!dirty&&!busy&&!reload){initial.current=current;setDraft(configurationDraft(current,real));}},[current,changed,dirty,busy,reload,real]);
+ useEffect(()=>{if(current&&changed&&!busy&&!reload&&current.side===initial.current.side)reloadData();},[current,changed,busy,reload]); // eslint-disable-line react-hooks/exhaustive-deps
  function reloadData(){
   if(!current||busy)return;
   const fresh=configurationDraft(current,real),before=configurationDraft(initial.current,real);

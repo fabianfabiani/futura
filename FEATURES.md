@@ -256,3 +256,11 @@ TP/SL en una fila, casilla Trailing TP y Back (%) debajo, sin sustituir el formu
 - Plantillas Grid visibles en lista, selección directa y eliminación persistente, sin modificar órdenes activas.
 - Máximo de posiciones centralizado en Config. operaciones; se elimina el campo duplicado del Grid manual.
 - Resultados de búsqueda identifican explícitamente el tramo final reservado y muestran señales y omisiones; los cierres de ajuste y validación siguen separados.
+
+## 1.3.20 — Continuidad automática y recuperación de grid
+
+- Un fallo de ejecución de un par se registra en revisión sin desarmar la sesión automática. Las comprobaciones locales se aplican al par; los envíos ambiguos y cambios de cuenta siguen verificándose.
+- Grids nativos conservan órdenes confirmadas ante un fallo parcial. Se concilian los identificadores originales antes de completar únicamente niveles nunca enviados; rechazos definitivos quedan visibles, sin reenvío ciego.
+- Motivo original del despliegue preservado. Reentradas confirmadas actualizan protecciones incluso tras despliegue parcial.
+- Edición explícita de protección verifica órdenes vivas y actualiza cantidad/promedio; trailing en revisión puede reconfigurarse si no hay un cierre ambiguo.
+- Configurar conserva cambios del usuario al recibir nuevas cantidades y niveles, sin exigir actualización manual por cada fill.

@@ -417,7 +417,7 @@ function createDemoOrders({ client, journal, protection, trailing, dca, gridStor
         if(input.configure==='LEG')return await (grid?.hasActive(input.symbol)?grid.protectionMove(input,()=>protection.configureLeg(input)):protection.configureLeg(input));
         if(!trailing||typeof input.enabled!=='boolean')throw Error('Configuración de trailing inválida.');
         const previous=trailing.list().find(r=>r.symbol===input.symbol&&!['STOPPED','FINISHED'].includes(r.status));
-        if(previous&&(!samePosition(previous,position)||!['WAITING','ACTIVE'].includes(previous.status)))throw Error('El trailing está cerrando o requiere revisión.');
+        if(previous&&(['CLOSING','TRIGGERED'].includes(previous.status)||(previous.status==='REVIEW'&&previous.closeId)))throw Error('El trailing está cerrando o requiere revisión.');
         const valid=input.enabled?validateTrailing(input):{};
         const settings=input.enabled?{activationPercent:valid.activationPercent??valid.tpPercent,callbackPercent:valid.callbackPercent}:{};
         const group=await protection.trailingSettings(input,position);
@@ -445,7 +445,7 @@ function createDemoOrders({ client, journal, protection, trailing, dca, gridStor
     if (!protection || typeof input.symbol !== 'string' || !/^[\p{L}\p{N}]{1,40}USDT$/u.test(input.symbol)) throw Error('Par inválido.');
     busy = true;
     try {
-      if(input.expectedPosition){const p=(await client.snapshot()).positions.find(p=>p.symbol===input.symbol);if(!p||['quantity','entryPrice','updateTime'].some(k=>String(p[k])!==String(input.expectedPosition[k])))throw Error('La posición cambió; revisá el nivel nuevamente.');}
+      if(input.expectedPosition){const p=(await client.snapshot()).positions.find(p=>p.symbol===input.symbol);if(!p||!Number(p.quantity)||Math.sign(Number(p.quantity))!==Math.sign(Number(input.expectedPosition.quantity)))throw Error('La posición finalizó o cambió de lado.');}
       return await (grid?.hasActive(input.symbol)?grid.protectionMove(input,()=>protection.move(input)):protection.move(input));
     }
     finally { busy = false; }
@@ -543,13 +543,13 @@ function createDemoOrders({ client, journal, protection, trailing, dca, gridStor
   function checkAutomaticReady(account,held=false,symbol=null){
     if((busy&&!held)||journal.get()||externalEdits.pending())throw Error('Verificá la operación pendiente antes de activar automático.');
     for(const g of protection?.list()||[]){
-      if(symbol&&g.symbol!==symbol)continue;
+      if(!symbol||g.symbol!==symbol)continue;
       if(g.closed)continue;
       const position=account?.positions.find(p=>p.symbol===g.symbol);
       if(g.legs.some(l=>l.status!=='NEW')||g.change&&!['CONFIRMED','FAILED'].includes(g.change.phase)||account&&!samePosition({...g,positionVersion:Number(g.positionVersion)},position))throw Error('Hay una protección o posición propia por verificar: '+g.symbol+(g.message?' · '+g.message:''));
     }
-    if(trailing?.list().some(r=>(!symbol||r.symbol===symbol)&&['REVIEW','CLOSING'].includes(r.status)))throw Error('Hay un trailing pendiente de revisión.');
-    if(grid?.list().some(g=>!['FINISHED','CANCELED'].includes(g.status)&&g.levels.some(l=>(g.executionMode==='EXCHANGE'?['SENDING','UNKNOWN','SETTLING']:['SENDING','UNKNOWN','PENDING','SETTLING']).includes(l.status))))throw Error('Hay una reentrada pendiente de conciliar.');
+    if(trailing?.list().some(r=>symbol&&r.symbol===symbol&&['REVIEW','CLOSING'].includes(r.status)))throw Error('Hay un trailing pendiente de revisión.');
+    if(grid?.list().some(g=>symbol&&g.symbol===symbol&&!['FINISHED','CANCELED'].includes(g.status)&&g.levels.some(l=>(g.executionMode==='EXCHANGE'?['SENDING','UNKNOWN','SETTLING']:['SENDING','UNKNOWN','PENDING','SETTLING']).includes(l.status))))throw Error('Hay una reentrada pendiente de conciliar.');
   }
   async function automaticSettings(config, symbol, account, check, side, allowRaise=false) {
     const [current,response] = await Promise.all([symbolSettings({symbol}),client.signed('/fapi/v1/leverageBracket', {symbol})]);

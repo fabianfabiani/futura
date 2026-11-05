@@ -7,7 +7,7 @@ test('disabled, unknown, old, wrong direction, threshold or whitelist signal nev
 test('stop or changed key prevents entries; restart is disabled',async()=>{for(const end of [f=>f.engine.stop(),f=>f.key(),f=>f.restart()]){const f=fixture(),s=await f.engine.arm(config());end(f);await assert.rejects(f.engine.signal({token:s.token,alert:f.alert()}));assert.equal(f.calls.length,0);}});
 test('stop while request prepares invalidates dispatch guard',async()=>{const f=fixture();let release;f.orders.executeAutomatic=async(c,s,check)=>{await new Promise(r=>release=r);check();f.calls.push(s);};const s=await f.engine.arm(config());const pending=f.engine.signal({token:s.token,alert:f.alert()});f.engine.stop();release();assert.equal((await pending).status,'SKIPPED');assert.equal(f.calls.length,0);});
 test('stop while arming cannot be undone by late response',async()=>{const f=fixture();let release;f.client.snapshot=()=>new Promise(r=>release=r);const pending=f.engine.arm(config());f.engine.stop();release({positions:[],assets:[{asset:'USDT'}]});await assert.rejects(pending,/cancelada/);assert.equal(f.engine.state().enabled,false);});
-test('incomplete execution disarms; skips such as max positions do not',async()=>{for(const skip of [true,false]){const f=fixture();f.orders.executeAutomatic=async()=>{throw Object.assign(Error('problem'),{automaticSkip:skip});};const s=await f.engine.arm(config());assert.equal((await f.engine.signal({token:s.token,alert:f.alert()})).status,skip?'SKIPPED':'REVIEW');assert.equal(f.engine.state().enabled,skip);}});
+test('symbol execution failures and skips preserve the automatic session',async()=>{for(const skip of [true,false]){const f=fixture();f.orders.executeAutomatic=async()=>{throw Object.assign(Error('problem'),{automaticSkip:skip});};const s=await f.engine.arm(config());assert.equal((await f.engine.signal({token:s.token,alert:f.alert()})).status,skip?'SKIPPED':'REVIEW');assert.equal(f.engine.state().enabled,true);}});
 test('simultaneous signals cannot send concurrent orders',async()=>{const f=fixture();let release;f.orders.executeAutomatic=async()=>{await new Promise(r=>release=r);return {entry:{id:'x'}};};const s=await f.engine.arm(config());const first=f.engine.signal({token:s.token,alert:f.alert()});assert.equal((await f.engine.signal({token:s.token,alert:f.alert('b')})).status,'SKIPPED');release();await first;});
 test('unsafe unsupported config rejected before enabling',()=>{for(const mutate of [c=>c.entryType='LIMIT',c=>c.firstPricePercent=1,c=>c.grid.count=30,c=>c.grid.stepPercent=5,c=>c.maxOpenPositions=0,c=>c.protection.slPercent='0',c=>c.profiles=[],c=>c.budget.amount='101' ]){const c=config();c.budget.unit='PERCENT';mutate(c);assert.throws(()=>validateAutomaticConfig(c));}});
 test('downward alert preserves contrarian LONG direction',async()=>{const f=fixture(),c=config();c.profiles[0].direction='DOWN';const s=await f.engine.arm(c),a=f.alert();a.change=-4;a.type='LONG';await f.engine.signal({token:s.token,alert:a});assert.equal(f.calls[0].side,'BUY');});
@@ -75,9 +75,9 @@ test('settings change skips queued old-profile alert without disabling automatic
 
 test('paused lease never resurrects stopped or replaced sessions',async()=>{
  const f=fixture(),s=await f.engine.arm(config());f.advance(31000);f.engine.stop();
- assert.throws(()=>f.engine.pulse({token:s.token}));assert.equal(f.engine.state().enabled,false);
- const next=await f.engine.arm(config());assert.throws(()=>f.engine.pulse({token:s.token}));assert.equal(f.engine.state().token,next.token);
- f.key();assert.throws(()=>f.engine.pulse({token:next.token}));assert.equal(f.engine.state().enabled,false);
+ assert.equal(f.engine.pulse({token:s.token}).enabled,false);assert.equal(f.engine.state().enabled,false);
+ const next=await f.engine.arm(config());assert.equal(f.engine.pulse({token:s.token}).enabled,false);assert.equal(f.engine.state().token,next.token);
+ f.key();assert.equal(f.engine.pulse({token:next.token}).enabled,false);assert.equal(f.engine.state().enabled,false);
 });
 
 test('lost UI heartbeat after confirmed entry does not interrupt grid completion',async()=>{
@@ -130,3 +130,10 @@ test('exclusive profile applies its own validated strategy and rejects other pai
 });
 test('paused exclusive reservation cannot be bypassed by enabled general profile',async()=>{const f=fixture(),c=config();c.reservedSymbols=['BTCUSDT'];const session=await f.engine.arm(c);await assert.rejects(f.engine.signal({token:session.token,alert:f.alert()}),/reservado/);assert.equal(f.calls.length,0);});
 test('invalid exclusive strategies are rejected on arm before any order',()=>{const c=config();c.reservedSymbols=['BTCUSDT'];c.profiles[0]={...c.profiles[0],exclusiveSymbol:'BTCUSDT',signalMode:'CLOSED_WINDOW',strategy:{...config(),leverage:999}};assert.throws(()=>validateAutomaticConfig(c),/Apalancamiento/);});
+
+test('failure for one symbol does not prevent processing the next symbol',async()=>{
+ const f=fixture(),session=await f.engine.arm(config());
+ f.orders.executeAutomatic=async(c,s)=>{if(s.symbol==='BTCUSDT')throw Error('grid incomplete');return {entry:{id:'eth'}};};
+ assert.equal((await f.engine.signal({token:session.token,alert:f.alert('btc')})).status,'REVIEW');
+ assert.equal((await f.engine.signal({token:session.token,alert:{...f.alert('eth'),symbol:'ETHUSDT'}})).status,'DONE');assert.equal(f.engine.state().enabled,true);
+});
