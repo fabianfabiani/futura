@@ -1,3 +1,4 @@
+import GridPresetList from './GridPresetList';
 import {ticketStyle,ticketCard,ticketTabs} from './OrderTicketStyle';
 import GridDistanceFields from './GridDistanceFields';
 import React, { useEffect, useRef, useState } from 'react';
@@ -11,9 +12,9 @@ function useDraft(key, initial) {
   useEffect(()=>{try{localStorage.setItem(storageKey,JSON.stringify(value));}catch{}},[storageKey,value]);
   return [value,setValue];
 }
-export default function RealManualTicket({ engine }) {
+export default function RealManualTicket({ engine, maxOpenPositions = 5 }) {
   const [panel,setPanel]=useDraft('panel','SINGLE');
-  const [withGrid,setWithGrid]=useDraft('withGrid',false),[gridCount,setGridCount]=useDraft('gridCount','4'),[gridStep,setGridStep]=useDraft('gridStep','0.5'),[gridFactor,setGridFactor]=useDraft('gridFactor','1.8'),[maxPositions,setMaxPositions]=useDraft('maxPositions','5');
+  const [withGrid,setWithGrid]=useDraft('withGrid',false),[gridCount,setGridCount]=useDraft('gridCount','4'),[gridStep,setGridStep]=useDraft('gridStep','0.5'),[gridFactor,setGridFactor]=useDraft('gridFactor','1.8');
   const [gridInitial,setGridInitial]=useDraft('gridInitial','1.8'),[gridMultiplier,setGridMultiplier]=useDraft('gridMultiplier','');
   useEffect(()=>{if(panel==='SINGLE'&&withGrid)setPanel('GRID');else if(panel==='GRID'&&!withGrid)setPanel('SINGLE');},[panel,withGrid,setPanel]);
   const selectPanel=v=>{setPanel(v);if(v==='GRID'||v==='SINGLE')setWithGrid(v==='GRID');};
@@ -63,7 +64,7 @@ export default function RealManualTicket({ engine }) {
     if(entryType==='LIMIT'&&(!Number.isFinite(Number(limitPrice))||Number(limitPrice)<=0))throw Error('Ingresá el precio de la entrada límite.');
     if(position&&withGrid&&entryType==='LIMIT')throw Error('Para reentradas Grid elegí Mercado; Límite está disponible con Orden única.');
     if(position){receipt(await engine.actions.adjustPosition({...position,availableForAdjustment:engine.account?.available},side,{unit,amount},{entryType,limitPrice,...(withGrid?{grid:{count:Number(gridCount),stepPercent:gridStep,factor:gridFactor,...spacing}}:{})}));return;}
-    const result = await engine.actions.executeManual({ symbol: engine.selectedSymbol, side, entryType, ...(entryType==='LIMIT'?{limitPrice}:{}), ...(leverage&&marginType?{settings:{leverage:Number(leverage),marginType}}:{}), budget: { unit, amount }, ...(withGrid?{grid:{count:Number(gridCount)-1,stepPercent:gridStep,factor:gridFactor,...spacing},maxOpenPositions:Number(maxPositions)}:{}),
+    const result = await engine.actions.executeManual({ symbol: engine.selectedSymbol, side, entryType, ...(entryType==='LIMIT'?{limitPrice}:{}), ...(leverage&&marginType?{settings:{leverage:Number(leverage),marginType}}:{}), budget: { unit, amount }, ...(withGrid?{grid:{count:Number(gridCount)-1,stepPercent:gridStep,factor:gridFactor,...spacing},maxOpenPositions:Number(maxOpenPositions)}:{}),
       protection: { tpEnabled,slEnabled,tpPercent: tp, slPercent: sl, ...(trailing ? { trailing: true, activationPercent: activation, callbackPercent: callback } : {}) } });
     receipt(result);
   });
@@ -72,16 +73,16 @@ export default function RealManualTicket({ engine }) {
   const savePreset = () => {
     if(!withGrid){setMessage('Las plantillas se guardan únicamente para Grid.');return;}
     if(!name.trim()){setMessage('Dale un nombre a la plantilla.');return;}
-    const next=[...presets.filter(p=>p.name!==name.trim()),{name:name.trim(),values:{entryType,limitPrice,withGrid,gridCount,gridStep,gridFactor,gridInitial,gridMultiplier,maxPositions,unit,amount,tpEnabled,slEnabled,tp,sl,trailing,activation,callback,leverage,marginType}}];
+    const next=[...presets.filter(p=>p.name!==name.trim()),{name:name.trim(),values:{entryType,limitPrice,withGrid,gridCount,gridStep,gridFactor,gridInitial,gridMultiplier,unit,amount,tpEnabled,slEnabled,tp,sl,trailing,activation,callback,leverage,marginType}}];
     try { localStorage.setItem('fs-real-manual-presets-v1',JSON.stringify(next));setPresets(next);setSelected(name.trim());setMessage('Plantilla guardada.'); } catch { setError('No se pudo guardar la plantilla.'); }
   };
   const choosePreset = name => {
     const preset=presets.find(p=>p.name===name);if(!preset||!preset.values.withGrid)return;
     const v=preset.values;
     setEntryType(v.entryType||'MARKET');setLimitPrice(v.limitPrice||'');
-    if(v.leverage)setLeverage(v.leverage);if(v.marginType)setMarginType(v.marginType);setWithGrid(v.withGrid);setGridCount(v.gridCount);setGridStep(v.gridStep);setGridFactor(v.gridFactor);setGridInitial(v.gridInitial??'1.8');setGridMultiplier(v.gridMultiplier??'');setMaxPositions(v.maxPositions);setUnit(v.unit);setAmount(v.amount);setTp(v.tp);setSl(v.sl);setTpEnabled(v.tpEnabled!==false);setSlEnabled(v.slEnabled!==false);setTrailing(v.trailing);setActivation(v.activation);setCallback(v.callback);setSelected(name);setName(name);setPanel('GRID');
+    if(v.leverage)setLeverage(v.leverage);if(v.marginType)setMarginType(v.marginType);setWithGrid(v.withGrid);setGridCount(v.gridCount);setGridStep(v.gridStep);setGridFactor(v.gridFactor);setGridInitial(v.gridInitial??'1.8');setGridMultiplier(v.gridMultiplier??'');setUnit(v.unit);setAmount(v.amount);setTp(v.tp);setSl(v.sl);setTpEnabled(v.tpEnabled!==false);setSlEnabled(v.slEnabled!==false);setTrailing(v.trailing);setActivation(v.activation);setCallback(v.callback);setSelected(name);setName(name);setPanel('GRID');
   };
-  const gridFields=<TicketGrid compact>{input('Órdenes',gridCount,setGridCount)}<GridDistanceFields compact step={gridStep} initial={gridInitial} multiplier={gridMultiplier} onStep={setGridStep} onInitial={setGridInitial} onMultiplier={setGridMultiplier} disabled={busy}/>{input('Factor de importe',gridFactor,setGridFactor)}{input('Máx. posiciones',maxPositions,setMaxPositions)}</TicketGrid>;
+  const gridFields=<TicketGrid compact>{input('Órdenes',gridCount,setGridCount)}<GridDistanceFields compact step={gridStep} initial={gridInitial} multiplier={gridMultiplier} onStep={setGridStep} onInitial={setGridInitial} onMultiplier={setGridMultiplier} disabled={busy}/>{input('Factor de importe',gridFactor,setGridFactor)}</TicketGrid>;
   const saveFields=<Box sx={{mt:.75,pt:.75,borderTop:1,borderColor:'divider',display:'flex',alignItems:'flex-end',gap:1}}><TextField fullWidth size="small" label="Nombre de plantilla" value={name} disabled={busy||!withGrid} onChange={e=>setName(e.target.value)}/><Button sx={{borderRadius:5,minWidth:85}} variant="contained" color="success" disabled={busy||!withGrid} onClick={savePreset}>Guardar</Button></Box>;
   return <Box data-testid="real-ticket" sx={ticketStyle}>
     <Box sx={{...ticketCard,flexShrink:0,maxHeight:'48%',overflowY:'auto'}}>
@@ -112,7 +113,10 @@ export default function RealManualTicket({ engine }) {
 
       </Box>
       <Box role="tabpanel" hidden={panel!=='PRESETS'} sx={{'& > *':{mb:1}}}>
-        <TextField fullWidth select size="small" label="Plantilla Grid" value={selected} disabled={busy} onChange={e=>choosePreset(e.target.value)}><MenuItem value="">Personalizada</MenuItem>{presets.filter(p=>p.values?.withGrid).map(p=><MenuItem key={p.name} value={p.name}>{p.name}</MenuItem>)}</TextField>
+        <GridPresetList presets={presets.filter(p=>p.values?.withGrid)} selected={selected} disabled={busy} onSelect={choosePreset} onDelete={title=>{
+          const next=presets.filter(p=>p.name!==title);
+          try{localStorage.setItem('fs-real-manual-presets-v1',JSON.stringify(next));setPresets(next);if(selected===title)setSelected('');if(name===title)setName('');}catch{setError('No se pudo eliminar la plantilla.');}
+        }}/>
         <Typography variant="caption" display="block">Seleccioná una plantilla para cargar su entrada, grid, TP, trailing y SL. Se guarda desde la pestaña Grid.</Typography>
       </Box>
     </Box>

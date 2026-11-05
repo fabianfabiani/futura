@@ -81,7 +81,7 @@ export default function RealWorkspace() {
     }catch(e){return {ok:false,error:e.message};}
   };
   const controls = <Box ref={controlsRef} sx={{ display: 'grid', gap: 1, height:'100%', minHeight:0 }}>
-    <RealManualTicket key={symbol} engine={engine} />
+    <RealManualTicket key={symbol} engine={engine} maxOpenPositions={trading.settings?.maxOpenPositions} />
   </Box>;
   return <Box sx={{ display: 'grid', gap: 1.5 }}>
     <Trading engine={engine} orderPanel={controls} />

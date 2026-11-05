@@ -250,3 +250,9 @@ Grid y entrada separa Factor de importe, Separación fija %, Separación inicial
 
 ## 1.3.18 — Panel manual compacto
 TP/SL en una fila, casilla Trailing TP y Back (%) debajo, sin sustituir el formulario por controles de una posición existente. Configurar de la tabla mantiene la edición de posiciones. Se conserva la activación de trailing guardada (visible al pasar el cursor por Trailing TP); esta modificación no la altera. TP/SL en cero desactivan esas protecciones. Par dentro del encabezado ENTRADA, sin franja superior independiente. Campos, pestañas, márgenes y separación de filas más compactos en REAL y SIM.
+
+## 1.3.19 — Plantillas y claridad del backtesting
+
+- Plantillas Grid visibles en lista, selección directa y eliminación persistente, sin modificar órdenes activas.
+- Máximo de posiciones centralizado en Config. operaciones; se elimina el campo duplicado del Grid manual.
+- Resultados de búsqueda identifican explícitamente el tramo final reservado y muestran señales y omisiones; los cierres de ajuste y validación siguen separados.

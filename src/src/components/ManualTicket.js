@@ -1,3 +1,4 @@
+import GridPresetList from './GridPresetList';
 import {ticketStyle,ticketCard,ticketTabs} from './OrderTicketStyle';
 import GridDistanceFields from './GridDistanceFields';
 import React, { useEffect, useState } from 'react';
@@ -34,7 +35,7 @@ export default function ManualTicket({ symbol, price, position, engine: supplied
     const next = [...presets.filter(p => p.name !== title), { name: title, draft: { ...draft, settings }, limit }];
     try { localStorage.setItem('fs-manual-presets-v1', JSON.stringify(next)); setPresets(next); setSelected(title); setMessage('Plantilla guardada.'); } catch { setMessage('No se pudo guardar la plantilla.'); }
   };
-  const send = async side => {try{if(settings.entryType==='LIMIT'&&!(Number(limit)>0))throw Error('Ingresá el precio de entrada.');await engine.actions.createOrder(side, symbol, 'MANUAL', { manualSettings: settings, amount: draft.amount, amountUnit: draft.amountUnit,
+  const send = async side => {try{if(settings.entryType==='LIMIT'&&!(Number(limit)>0))throw Error('Ingresá el precio de entrada.');await engine.actions.createOrder(side, symbol, 'MANUAL', { manualSettings: {...settings,maxOpenPositions:trading.settings.maxOpenPositions}, amount: draft.amount, amountUnit: draft.amountUnit,
     ...(limit && settings.entryType === 'LIMIT' ? { limitPrice: Number(limit) } : {}) });}catch(e){setMessage(e.message);}};
   const selectPanel=v=>{setPanel(v);if(v==='GRID'||v==='SINGLE')update('gridEnabled',v==='GRID');};
   const limitField=settings.entryType==='LIMIT'&&<Field fullWidth size="small" type="number" allowEmpty label="Precio de entrada" value={limit} inputProps={{min:.00000001}} onChange={e=>setLimit(e.target.value)}/>;
@@ -56,7 +57,7 @@ export default function ManualTicket({ symbol, price, position, engine: supplied
     <Box role="tabpanel" hidden={panel!=='GRID'}>{limitField}    <Box>
       <TicketGrid compact>
         {settings.gridEnabled && <>{numeric('gridOrders', 'Órdenes', true, 1, 30)}<GridDistanceFields compact step={settings.gridStepPercent} initial={settings.gridInitialStepPercent} multiplier={settings.gridDistanceMultiplier} onStep={v=>update('gridStepPercent',v)} onInitial={v=>update('gridInitialStepPercent',v)} onMultiplier={v=>update('gridDistanceMultiplier',v)}/>{numeric('gridFactor', 'Factor de importe')}</>}
-        {numeric('maxOpenPositions', 'Máx. posiciones', true, 1, 100)}{numeric('firstPricePercent', 'First price %', false, -99, 1000)}{numeric('entryTimeoutSeconds', 'Vencimiento s', true, 1, 86400)}
+        {numeric('firstPricePercent', 'First price %', false, -99, 1000)}{numeric('entryTimeoutSeconds', 'Vencimiento s', true, 1, 86400)}
       </TicketGrid>
     </Box>
 {saveFields}<Button size="small" onClick={()=>setReview(true)}>Diagnóstico de simulación</Button></Box>
@@ -70,9 +71,10 @@ export default function ManualTicket({ symbol, price, position, engine: supplied
 
     </Box>
 </Box>
-    <Box role="tabpanel" hidden={panel!=='PRESETS'}>    <Field select size="small" label="Plantilla" value={selected} onChange={e => { const p = presets.find(p => p.name === e.target.value); if (p?.draft.settings.gridEnabled) { setDraft(p.draft); setSelected(p.name); setName(p.name); setLimit(p.limit||'');setPanel('GRID'); } }}>
-      <MenuItem value="">Personalizada</MenuItem>{presets.filter(p=>p.draft?.settings.gridEnabled).map(p => <MenuItem key={p.name} value={p.name}>{p.name}</MenuItem>)}
-    </Field>
+    <Box role="tabpanel" hidden={panel!=='PRESETS'}><GridPresetList presets={presets.filter(p=>p.draft?.settings.gridEnabled)} selected={selected} onSelect={title=>{const p=presets.find(p=>p.name===title);if(p){setDraft(p.draft);setSelected(p.name);setName(p.name);setLimit(p.limit||'');setPanel('GRID');}}} onDelete={title=>{
+      const next=presets.filter(p=>p.name!==title);
+      try{localStorage.setItem('fs-manual-presets-v1',JSON.stringify(next));setPresets(next);if(selected===title)setSelected('');if(name===title)setName('');}catch{setMessage('No se pudo eliminar la plantilla.');}
+    }}/>
 
 </Box>
     </Box><Box sx={{...ticketCard,flexShrink:0,maxHeight:'35%',overflowY:'auto'}}>

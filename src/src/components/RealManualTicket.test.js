@@ -143,3 +143,25 @@ test('compact protection tab preserves saved protection values when sending',asy
  await act(async()=>button('LONG').click());
  expect(send.mock.calls[0][0].protection).toEqual({tpEnabled:true,slEnabled:true,tpPercent:'5',slPercent:'25',trailing:true,activationPercent:'0.8',callbackPercent:'0.15'});
 });
+
+test('grid uses central position limit and templates list deletes only the saved template',async()=>{
+ localStorage.setItem('fs-real-ticket-v1:withGrid','true');
+ const engine={selectedSymbol:'BTCUSDT',positions:[],capabilities:{create:true},queries:{},actions:{executeManual:jest.fn().mockResolvedValue({status:'FILLED'})}};
+ await act(async()=>root.render(<RealManualTicket engine={engine} maxOpenPositions={9}/>));
+ expect(host.textContent).not.toContain('Máx. posiciones');
+ const label=[...host.querySelectorAll('label')].find(l=>l.textContent==='Nombre de plantilla');
+ act(()=>Simulate.change(host.querySelector(`[id="${label.htmlFor}"]`),{target:{value:'Grid prueba'}}));
+ const button=t=>[...host.querySelectorAll('button')].find(b=>b.textContent===t);
+ act(()=>button('Guardar').click());
+ act(()=>button('Plantillas').click());
+ expect(button('Grid prueba')).toBeTruthy();
+ act(()=>button('Grid prueba').click());
+ expect(button('Grid').getAttribute('aria-selected')).toBe('true');
+ await act(async()=>button('LONG').click());
+ expect(engine.actions.executeManual).toHaveBeenCalledWith(expect.objectContaining({maxOpenPositions:9}));
+ act(()=>button('Plantillas').click());
+ act(()=>host.querySelector('[aria-label="Eliminar plantilla Grid prueba"]').click());
+ expect(JSON.parse(localStorage.getItem('fs-real-manual-presets-v1'))).toEqual([]);
+ expect(host.textContent).toContain('No hay plantillas Grid guardadas.');
+ expect(engine.actions.executeManual).toHaveBeenCalledTimes(1);
+});
