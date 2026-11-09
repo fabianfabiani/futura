@@ -203,3 +203,14 @@ futura-news:article valida trustedFrame y URL HTTPS de los dos dominios original
 
 ## 1.3.18 — Panel manual compacto
 TP/SL en una fila, casilla Trailing TP y Back (%) debajo, sin sustituir el formulario por controles de una posición existente. Configurar de la tabla mantiene la edición de posiciones. Se conserva la activación de trailing guardada (visible al pasar el cursor por Trailing TP); esta modificación no la altera. TP/SL en cero desactivan esas protecciones. Par dentro del encabezado ENTRADA, sin franja superior independiente. Campos, pestañas, márgenes y separación de filas más compactos en REAL y SIM.
+
+
+## 1.3.21 — entrega backtesting, puntos 1 y 2
+- Motor 2, `CROSS_ACCOUNT_V1`. Presupuesto distribuye el nocional del grid; capital respalda la cuenta completa. Saldo incorpora PnL realizado, fees y funding; patrimonio = saldo + PnL flotante. Mantenimiento = nocional actual × tasa configurada. Salida `CROSS_LIQUIDATION` al alcanzar mantenimiento, con precio disponible si hay gap. Sin recortar pérdidas negativas artificialmente.
+- Margen inicial = nocional actual / leverage; reserva = asignaciones pendientes / leverage. Disponible = patrimonio − inicial − reserva. Si una reentrada no cabe con su comisión se cancelan las reentradas restantes del modelo, se registra `rejectedDca` y se conserva la posición. Esto no equivale a liquidación.
+- Trailing: activación sobre promedio vigente, mejor máximo LONG/mínimo SHORT, callback sobre ese extremo. Seguimiento ya activado no se reinicia con DCA. Detalle guarda activación, extremo, stop, salida y cuenta antes del cierre. Se mantienen TP, SL y salidas TIME/END existentes; puntos 3–10 quedan pendientes.
+- Búsqueda robusta usa el mismo simulador corregido; cualquier agotamiento de margen invalida la aprobación incluso si el neto final fuese positivo. Resultados previos no se migran ni recalculan; aviso visible del modelo anterior.
+- Auditoría de operativa real (sin cambios): `futures-trailing.js/evaluateTrailing` ya sigue el extremo favorable y callback porcentual; estados REVIEW, verificación de posición y órdenes pertenecen al flujo real y no se alteran con esta entrega. No se enviaron órdenes reales.
+- Límites: una posición simulada a la vez, precio de velas en lugar de Mark Price, mantenimiento constante sin tramos históricos ni deducciones, sin cartera concurrente, colas, parciales, comisiones especiales de liquidación ni ADL. Reservas y cancelación de DCA son aproximaciones explícitas. No es una réplica exacta de Binance.
+- Referencia: https://www.binance.com/en/support/faq/detail/360033525271 y https://www.binance.com/en/support/faq/detail/b3c689c1f50a44cabb3a84e663b81d93
+- Tecnología: simulador Node.js puro, interfaz React/MUI; resultados JSON existentes de electron-store guardan modelo y detalle. No añade servicio, base ni biblioteca.

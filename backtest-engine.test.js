@@ -46,7 +46,7 @@ test('unrealized adverse excursion is reflected in drawdown before a winning clo
  const r=shortRun([[100],[100,100,90,95],[95,102,95,101]],{orders:1},'LONG','OLHC');assert.ok(r.metrics.net>0);assert.ok(r.metrics.maxDrawdown>=20-1e-8);assert.ok(r.metrics.worstFloatingLoss>=20-1e-8);
 });
 test('margin exhaustion is modeled and explicitly separate from exchange liquidation',()=>{
- const r=shortRun([[100],[100,120,100,110]],{orders:1,tp:0,leverage:10,sl:40},'SHORT');assert.equal(r.trades[0].reason,'MARGIN_MODEL');assert.equal(r.metrics.marginExhaustions,1);
+ const r=shortRun([[100],[100,120,100,110]],{capital:100,budget:100,orders:1,tp:0,leverage:10,sl:40},'SHORT');assert.equal(r.trades[0].reason,'CROSS_LIQUIDATION');assert.equal(r.metrics.marginExhaustions,1);
 });
 test('funding has correct LONG/SHORT signs and uses actual historical rates',()=>{
  for(const side of ['LONG','SHORT']){const c=config({orders:1,tp:0}),rows=[0,1,2].map(i=>candle(c.startTime+i*MINUTE));const s=[{...signal,side},null,null];const r=simulate(rows,[{time:rows[2].t,rate:.001,interval:8}],c,'FAST','OHLC',s);assert.equal(r.metrics.funding,side==='LONG'?-.2:.2);}
@@ -100,4 +100,62 @@ test('directional windows validate integer minutes and BOTH uses one scenario pe
  for(const windowMinutes of [1,30,1440])assert.equal(config({signalMode:'DIRECTIONAL_WINDOW',mode:'BOTH',windowMinutes}).windowMinutes,windowMinutes);
  const c=config({signalMode:'DIRECTIONAL_WINDOW',mode:'BOTH',windowMinutes:30,moveMin:1,orders:1,tp:.5});const rows=flat();rows[1440]=candle(rows[1440].t,102);rows[1500]=candle(rows[1500].t,98);
  const r=runBacktest(rows,[],c);assert.equal(r.runs.length,2);for(const run of r.runs){assert.equal(run.regime,'BOTH');assert.ok(run.trades.some(t=>t.side==='LONG'));assert.ok(run.trades.some(t=>t.side==='SHORT'));}
+});
+
+for(const scenario of ['OHLC','OLHC']) for(const side of ['LONG','SHORT']){
+ test(`trailing ${side} ${scenario}: activation, continuation, extreme and reversal`,()=>{
+  const long=side==='LONG',prices=long?[100,100,101,103,102]:[100,100,99,97,98];
+  const r=shortRun(prices.map(p=>[p]),{orders:1,tp:0,trailing:.4,callback:.18},side,scenario),t=r.trades[0];
+  assert.equal(t.reason,'TRAIL');assert.equal(t.trailingDetail.bestPrice,long?103:97);
+  assert.ok(Math.abs(t.trailingDetail.activationPrice-(long?100.4:99.6))<1e-9);
+  assert.equal(t.exit,long?102:98); // gap crosses the stop: cannot fill at a stale stop price
+ });
+ test(`trailing ${side} ${scenario}: multiple DCA then activation on averaged entry`,()=>{
+  const bars=side==='LONG'?[[100],[100],[98],[96],[99],[100],[99]]:[[100],[100],[102],[104],[101],[100],[101]];
+  const t=shortRun(bars,{orders:3,tp:0,trailing:.4,callback:.18},side,scenario).trades[0];
+  assert.equal(t.levels,3);assert.equal(t.reason,'TRAIL');
+  assert.ok(Math.abs(t.trailingDetail.activationPrice-t.average*(side==='LONG'?1.004:.996))<1e-8);
+ });
+}
+test('intrabar trailing activation and reversal differ between OHLC and OLHC',()=>{
+ const bars=[[100],[100,102,99,101.9]],c={orders:1,tp:0,trailing:.4,callback:.18};
+ const a=shortRun(bars,c),b=shortRun(bars,c,'LONG','OLHC');
+ assert.equal(a.trades[0].reason,'TRAIL');assert.equal(b.trades[0].reason,'END');
+ assert.ok(Math.abs(a.trades[0].exit-102*.9982)<1e-8);
+});
+test('CROSS free wallet supports loss greater than complete grid allocation',()=>{
+ const r=shortRun([[100],[100],[120]],{orders:1,tp:0,leverage:10,sl:40},'SHORT'),t=r.trades[0];
+ assert.equal(t.reason,'END');assert.equal(r.metrics.marginExhaustions,0);assert.equal(t.net,-200);
+ assert.equal(t.accountAtExit.wallet,1000);assert.equal(t.accountAtExit.equity,800);
+ assert.equal(t.accountAtExit.initialMargin,120);assert.equal(t.accountAtExit.available,680);
+});
+test('CROSS gap through account exhaustion exits at available price, not theoretical boundary',()=>{
+ const t=shortRun([[100],[100],[250]],{orders:1,tp:0,leverage:10,sl:90},'SHORT').trades[0];
+ assert.equal(t.reason,'CROSS_LIQUIDATION');assert.equal(t.exit,250);assert.equal(t.net,-1500);
+});
+test('CROSS funding and fees debit the wallet and can exhaust account without price movement',()=>{
+ const c=config({capital:100,budget:100,orders:1,leverage:10,tp:0,fee:.05}),rows=[0,1,2].map(i=>candle(c.startTime+i*MINUTE));
+ const r=simulate(rows,[{time:rows[2].t,rate:.2}],c,'FAST','OHLC',[signal,null,null]),t=r.trades[0];
+ assert.equal(t.reason,'CROSS_LIQUIDATION');assert.ok(t.accountAtExit.wallet<0);
+ assert.ok(Math.abs(r.metrics.finalCapital-c.capital-t.net)<1e-8);
+});
+test('insufficient initial margin rejects remaining DCA without inventing a liquidation',()=>{
+ const r=shortRun([[100],[100],[98],[96]],{capital:100,budget:100,orders:3,tp:0,leverage:10,sl:40});
+ assert.equal(r.metrics.rejectedDca,1);assert.equal(r.metrics.marginExhaustions,0);assert.equal(r.trades[0].levels,1);
+});
+
+for(const side of ['LONG','SHORT'])test(`CROSS ${side}: exact continuous maintenance boundary`,()=>{
+ const long=side==='LONG',bars=[[100],long?[100,100,80,90]:[100,120,100,110]];
+ const r=shortRun(bars,{capital:100,budget:100,orders:1,tp:0,leverage:10,sl:40},side),t=r.trades[0];
+ assert.equal(t.reason,'CROSS_LIQUIDATION');
+ assert.ok(Math.abs(t.exit-(long?900/9.95:1100/10.05))<1e-9);
+ assert.ok(Math.abs(t.accountAtExit.equity-t.accountAtExit.maintenance)<1e-8);
+});
+test('new saved results identify CROSS model and preserve old-results distinction',()=>{
+ const r=runBacktest(flat(),[],base);assert.equal(r.engineVersion,2);assert.equal(r.riskModel,'CROSS_ACCOUNT_V1');
+});
+
+test('active trailing records the favorable extreme when fixed TP closes first',()=>{
+ const t=shortRun([[100],[100,102,100,102]],{orders:1,tp:1,trailing:.4,callback:.18}).trades[0];
+ assert.equal(t.reason,'TP');assert.equal(t.trailingDetail.bestPrice,101);
 });

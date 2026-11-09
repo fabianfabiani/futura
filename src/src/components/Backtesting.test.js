@@ -107,3 +107,14 @@ test('successful automatic candidate creates a saved alert directly without reru
  await act(async()=>button('Crear alerta para este par').click());
  expect(mockCreateCandidate).toHaveBeenCalledWith(c,'r');expect(window.futuraBacktest.start).not.toHaveBeenCalled();expect(host.textContent).toContain('guardada apagada');
 });
+
+test('CROSS trade detail exposes activation, extreme, exit and account without touching trading',async()=>{
+ const t={id:1,side:'LONG',openedAt:1,closedAt:60001,average:100,exit:101.8,levels:1,net:1.8,reason:'TRAIL',fills:[{level:1,price:100,time:1}],trailingDetail:{activationPrice:100.4,activationPercent:.4,bestPrice:102,stopPrice:101.816,callbackPercent:.18},accountAtExit:{wallet:1000,unrealized:1.8,equity:1001.8,initialMargin:10,reservedMargin:0,available:991.8,maintenance:.5}};
+ const metrics={net:1.8,trades:1,winRate:100,maxDrawdown:0,maxDrawdownPercent:0,worstTrade:0,marginExhaustions:0,finalCapital:1001.8,fees:0,funding:0,meanHours:1,worstFloatingLoss:0,profitFactor:null};
+ window.futuraBacktest.state.mockResolvedValue({status:'DONE',resultId:'cross'});
+ window.futuraBacktest.result=jest.fn().mockResolvedValue({id:'cross',engineVersion:2,config:{symbol:'BTCUSDT',budget:100},limitations:[],runs:['OHLC','OLHC'].map(scenario=>({scenario,regime:'BOTH',metrics,trades:[t]}))});
+ await render();await act(async()=>button('Resultados · disponible').click());
+ await act(async()=>[...host.querySelectorAll('tr')].find(n=>n.textContent.includes('Trailing')).click());
+ expect(host.textContent).toContain('Modelo 2');expect(host.textContent).toContain('Mejor precio: 102');expect(host.textContent).toContain('Cuenta antes del cierre');
+ expect(window.futuraBacktest.start).not.toHaveBeenCalled();
+});
