@@ -26,7 +26,7 @@ test('moving the main divider grows the chart and keeps its height across remoun
 test('REAL consulta Binance, selecciona posición y conserva datos como antiguos ante desconexión', async () => {
   window.binanceDemo = { openOrders: jest.fn().mockResolvedValue({ ok: true, data: { orders: [{ id: 'order:1', symbol: 'ETHUSDT', side: 'BUY', positionSide: 'BOTH', type: 'LIMIT', status: 'NEW', price: '1900', quantity: '1', filled: '0' }] } }), config: jest.fn().mockResolvedValue({ ok: true, data: { environment: 'REAL' } }), snapshot: jest.fn().mockResolvedValue({ ok: true, data: snapshot }), submit: jest.fn() };
   await act(async () => root.render(<RealAccountProvider><RealWorkspace /></RealAccountProvider>));
-  expect(host.textContent).toContain('Saldo: 123,00 USDT');
+  expect(host.textContent).toContain('Saldo: 123 USDT');
   expect(host.textContent).toContain('Disponible: 100,00 USDT');
   expect(host.textContent).toContain('Margen ocupado:');
   expect(host.textContent).not.toContain('Patrimonio:');
@@ -42,7 +42,7 @@ test('REAL consulta Binance, selecciona posición y conserva datos como antiguos
   await act(async () => { jest.advanceTimersByTime(10000); });
   expect(host.querySelector('[title*="Datos anteriores"]')).not.toBeNull();
   expect(host.textContent).not.toContain('Saldo sin actualizar:');
-  expect(host.textContent).toContain('Saldo: 123,00 USDT');
+  expect(host.textContent).toContain('Saldo: 123 USDT');
   expect(host.textContent).toContain('Disponible: 100,00 USDT');
   expect(host.textContent).toContain('Margen ocupado:');
   expect(host.textContent).not.toContain('Patrimonio:');

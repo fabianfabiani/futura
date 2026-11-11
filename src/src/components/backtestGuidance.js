@@ -18,7 +18,6 @@ export const definitions={
  sl:'Stop loss de cada operación, calculado respecto del precio promedio. No es el límite de caída del capital acumulado.',
  trailing:'Avance favorable necesario para activar el trailing; no garantiza cerrar con ese porcentaje. 0 lo desactiva.',
  callback:'Retroceso desde el mejor precio después de activar el trailing. Una reentrada reinicia su activación.',
- maxHours:'Tiempo máximo de una operación. Al alcanzarlo se simula el cierre; no acorta el período del backtest.',
  fee:'Comisión porcentual por ejecución; se cobra al entrar y salir. Ajustala a tus condiciones reales.',
  slippage:'Deslizamiento adverso supuesto para entradas y salidas a mercado.',
  maintenance:'Mantenimiento del modelo de margen virtual. No reproduce los niveles de liquidación CROSS de Binance.'
@@ -27,5 +26,5 @@ export function rememberedTab(key,allowed,fallback){try{const value=JSON.parse(l
 export function btcResearchExample(now=new Date()){
  const end=new Date(Date.UTC(now.getUTCFullYear(),now.getUTCMonth(),0));
  const start=new Date(Date.UTC(end.getUTCFullYear()-3,end.getUTCMonth()+1,1));
- return {symbol:'BTCUSDT',start:start.toISOString().slice(0,10),end:end.toISOString().slice(0,10),mode:'BOTH',signalMode:'DIRECTIONAL_WINDOW',windowMinutes:30,capital:1000,budget:100,leverage:2,orders:3,step:.5,factor:1.2,tp:0,sl:2,trailing:.65,callback:.15,maxHours:12,fee:.05,slippage:.03,maintenance:.5,minVolume:1e9,minPrice:0,moveMin:.3,moveMax:1.5,fastHours:2,slowHours:5,surge:1,cooldown:60};
+ return {symbol:'BTCUSDT',start:start.toISOString().slice(0,10),end:end.toISOString().slice(0,10),mode:'BOTH',signalMode:'DIRECTIONAL_WINDOW',windowMinutes:30,capital:1000,budget:100,leverage:2,orders:3,step:.5,factor:1.2,tp:0,sl:2,trailing:.65,callback:.15,fee:.05,slippage:.03,maintenance:.5,minVolume:1e9,minPrice:0,moveMin:.3,moveMax:1.5,fastHours:2,slowHours:5,surge:1,cooldown:60};
 }

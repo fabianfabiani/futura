@@ -1,3 +1,4 @@
+import ChartFrame from './ChartFrame';
 import { persistChartPanes } from '../services/chartPanes';
 import { saveViewport, readViewport } from '../services/chartViewport';
 import { displayPrice } from '../services/displayNumbers';
@@ -28,7 +29,7 @@ function readPreferences() {
 }
 const price = displayPrice;
 
-function ChartCanvas({ height, symbol, prefs, position, markPrice, markPriceMaxAge = 5000, onEditOrder, onClosePosition, ruler, onRulerDone, readOnly, real, simulatedFills }) {
+function ChartCanvas({ expanded, height, symbol, prefs, position, markPrice, markPriceMaxAge = 5000, onEditOrder, onClosePosition, ruler, onRulerDone, readOnly, real, simulatedFills }) {
   const container = useRef(null), api = useRef(null), lines = useRef([]);
   const viewKey = `${symbol}:${prefs.interval}`;
   const [candles, setCandles] = useState(() => candleViews.get(viewKey) || []), [status, setStatus] = useState('Conectando…');
@@ -60,7 +61,7 @@ function ChartCanvas({ height, symbol, prefs, position, markPrice, markPriceMaxA
       grid: { vertLines: { color: '#19212c' }, horzLines: { color: '#19212c' } },
       crosshair: { mode: CrosshairMode.Normal, vertLine: { visible: true, style: LineStyle.Dashed, width: 1, color: '#95a2b6' }, horzLine: { visible: true, style: LineStyle.Dashed, width: 1, color: '#95a2b6' } },
       localization: { locale: 'es-AR' },
-      timeScale: { timeVisible: true, secondsVisible: false, rightOffset: 5, borderColor: '#293442' },
+      timeScale: { lockVisibleTimeRangeOnResize: true, timeVisible: true, secondsVisible: false, rightOffset: 5, borderColor: '#293442' },
       rightPriceScale: { borderColor: '#293442', minimumWidth: 85 },
     });
     const candle = chart.addSeries(CandlestickSeries, { upColor: '#0ecb81', downColor: '#f6465d', wickUpColor: '#0ecb81', wickDownColor: '#f6465d', borderVisible: false, priceFormat: { type: 'custom', minMove: 0.00000001, formatter: price } });
@@ -144,8 +145,8 @@ function ChartCanvas({ height, symbol, prefs, position, markPrice, markPriceMaxA
       <Button size="small" onClick={() => api.current?.chart.timeScale().scrollToRealTime()}>Última vela</Button>
       {position && <Button size="small" onClick={() => { setFitOrders(!fitOrders); api.current?.candle.priceScale().applyOptions({ autoScale: true }); }}>{fitOrders ? 'Ajustar a velas' : 'Ver todas las órdenes'}</Button>}
     </Box>
-    <Box sx={{ position: 'relative' }}>
-      <Box ref={container} aria-label={`Velas japonesas de ${symbol}, ${prefs.interval}`} sx={{ cursor: 'crosshair', height: height || { xs: 380, lg: 'clamp(280px, 46vh, 560px)' }, width: '100%' }} />
+    <Box sx={{ position: 'relative',...(expanded?{flex:1,minHeight:180}:{}) }}>
+      <Box ref={container} aria-label={`Velas japonesas de ${symbol}, ${prefs.interval}`} sx={{ cursor: 'crosshair', height: expanded?'100%':height || { xs: 380, lg: 'clamp(280px, 46vh, 560px)' }, width: '100%' }} />
       <ChartRuler api={api} enabled={ruler} onDone={onRulerDone} candles={candles} />
       {prefs.executions !== false && <ExecutionMarkers api={api} symbol={symbol} real={real} candles={candles} simulated={simulatedFills}/>}
       <ChartOrders onVisualPrice={setVisualOrder} real={real} readOnly={readOnly} currentPrice={candles[candles.length - 1]?.close} api={api} position={position} onEdit={onEditOrder} onClose={onClosePosition} live={status === 'En vivo'} />
@@ -158,8 +159,9 @@ export default function CandleChart(props) {
   const [chartSettings, setChartSettings] = useState(false);
   useEffect(() => { try { localStorage.setItem(KEY, JSON.stringify(prefs)); } catch { /* Chart remains usable without persistence. */ } }, [prefs]);
   const change = (key, value) => setPrefs(old => ({ ...old, [key]: value }));
-  return <Box sx={{ minWidth: 0 }}>
-    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap', minHeight: 38, '& > *': { flexShrink: 0 } }}>
+  return <ChartFrame title={'Operar · '+props.symbol}>{({expanded,control})=><Box sx={{ minWidth: 0,...(expanded?{height:'100%',display:'flex',flexDirection:'column'}:{}) }}>
+    <Box sx={{ flexShrink:0, display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap', minHeight: 38, '& > *': { flexShrink: 0 } }}>
+      {control}
       {props.showSymbol && <Typography variant="h6" fontWeight={800} sx={{ mr: 1 }}>{props.symbol}</Typography>}
       <TextField select size="small" label="Temporalidad" value={prefs.interval} onChange={e => change('interval', e.target.value)} sx={{ minWidth: 85, '& .MuiSelect-select': { py: .5, fontSize: 12 } }}>
         {INTERVALS.map(interval => <MenuItem key={interval} value={interval}>{interval === '1M' ? '1 mes' : interval}</MenuItem>)}
@@ -182,9 +184,9 @@ export default function CandleChart(props) {
       <DialogContent><FormControlLabel control={<Switch checked={prefs.executions !== false} onChange={e => change('executions', e.target.checked)}/>} label="Mostrar flechas de ejecuciones"/><Typography variant="body2">Ocultarlas conserva el registro de las ejecuciones.</Typography></DialogContent>
       <DialogActions><Button onClick={() => setChartSettings(false)}>Cerrar</Button></DialogActions>
     </MovableDialog>
-    <ChartCanvas key={`${props.symbol}-${prefs.interval}`} {...props} prefs={prefs} ruler={ruler} onRulerDone={() => setRuler(false)} />
+    <ChartCanvas key={`${props.symbol}-${prefs.interval}`} {...props} expanded={expanded} prefs={prefs} ruler={ruler} onRulerDone={() => setRuler(false)} />
     <Typography variant="caption" color="text.secondary">Velas de operaciones · Binance Futures · Gráficos con TradingView Lightweight Charts™</Typography>
-  </Box>;
+  </Box>}</ChartFrame>;
 }
 
 

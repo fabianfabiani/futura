@@ -4,7 +4,7 @@ export function candidateAlert(c, sourceId) {
  if(!/^[\p{L}\p{N}]{1,40}USDT$/u.test(c.symbol))throw Error('Par inválido.');
  const strategy={entryType:'MARKET',firstPricePercent:0,leverage:Number(c.leverage),marginType:'CROSSED',budget:{unit:'USDT',amount:String(c.budget)},
   grid:Number(c.orders)>1?{count:Number(c.orders)-1,stepPercent:String(c.step),factor:String(c.factor)}:null,
-  protection:{tpEnabled:Number(c.tp)>0,tpPercent:String(c.tp),slEnabled:true,slPercent:String(c.sl),maxHours:Number(c.maxHours),...(Number(c.trailing)>0?{trailing:true,activationPercent:String(c.trailing),callbackPercent:String(c.callback)}:{})}};
+  protection:{tpEnabled:Number(c.tp)>0,tpPercent:String(c.tp),slEnabled:true,slPercent:String(c.sl),...(c.maxHours!==undefined?{maxHours:Number(c.maxHours)}:{}),...(Number(c.trailing)>0?{trailing:true,activationPercent:String(c.trailing),callbackPercent:String(c.callback)}:{})}};
  return {exclusiveSymbol:c.symbol,signalMode:'CLOSED_WINDOW',threshold:Number(c.moveMin),windowMinutes:Number(c.windowMinutes),minPrice:Number(c.minPrice||0),minVolume:Number(c.minVolume||0),whitelist:'',direction:({LONG:'DOWN',SHORT:'UP',BOTH:'BOTH'})[c.mode],strategy,research:{sourceId,config:{...c}},name:'Backtest · '+c.symbol};
 }
 export const reservedSymbols=profiles=>new Set(profiles.filter(p=>p.exclusiveSymbol).map(p=>p.exclusiveSymbol));

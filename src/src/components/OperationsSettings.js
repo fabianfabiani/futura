@@ -1,123 +1,81 @@
-import GridDistanceFields from './GridDistanceFields';
-import {NewsSettings} from './News';
-import BinanceConnection from './BinanceConnection';
+import React, {useEffect,useRef,useState} from 'react';
+import {Alert,Box,Button,Dialog,DialogTitle,DialogContent,DialogActions,Divider,FormControlLabel,MenuItem,Paper,Snackbar,Slider,Switch,Typography} from '@mui/material';
+import {BalanceEye,useBalanceVisibility} from './BalanceVisibility';
 import EditableField from './EditableField';
-import { migrateSizing } from '../services/tradeSizing';
-import { gridBudget } from '../services/simulationAccounting';
-import React, { useState } from 'react';
-import {
-  Alert, Box, Button, Divider, FormControlLabel, MenuItem, Paper, Snackbar, Slider, Switch, Typography
-} from '@mui/material';
-import { useTrading } from '../context/TradingContext';
-import { useRealAccount } from '../context/RealAccountContext';
-import { formatUsdt } from '../services/gridMath';
-
-const TextField = ({sx,...props}) => <EditableField size="small" {...props} sx={{width:'100%',maxWidth:props.select||String(props.label).length>25?220:170,...sx}}/>;
-
-export default function OperationsSettings() {
-  const { settings: storedSettings, setSettings, testEntrySound, playCloseSound, availableSimulationMargin, simulationBalance } = useTrading();
-  const { account, error: accountError, reset } = useRealAccount();
-  const usdt = account?.assets?.find(asset => asset.asset === 'USDT');
-  const settings = migrateSizing(storedSettings);
-  const [soundMessage, setSoundMessage] = useState('');
-  const [saved, setSaved] = useState(0);
-  const isReal = settings.mode === 'REAL';
-  const accountBalance = isReal ? Number(usdt?.walletBalance || 0) : simulationBalance;
-  const availableMargin = isReal ? Math.max(0,Number(usdt?.availableBalance || 0)-(account?.grids||[]).filter(g=>!['FINISHED','CANCELED'].includes(g.status)).reduce((sum,g)=>sum+Number(g.remainingBudget||0),0)) : availableSimulationMargin;
-  const budget = gridBudget(settings, accountBalance, availableMargin);
-  const required = budget / settings.leverage + budget * settings.simulationFeePercent / 100 * 2;
-  const update = (key, value) => { setSettings({ ...settings, [key]: value }); setSaved(Date.now()); };
-  const numeric = key => event => update(key, event.target.value);
-
-  return <Paper sx={{ p: 1.5, maxWidth: 1800, mx: 'auto', '& .MuiFormControl-root':{minWidth:0}, '& .MuiInputBase-root':{fontSize:14}, '& .MuiInputBase-inputSizeSmall':{py:.8}, '& .MuiButton-root':{fontSize:12}, '& .MuiSlider-root':{py:1}, '& .MuiFormHelperText-root':{fontSize:11,lineHeight:1.3}, '& .MuiTypography-h6':{fontSize:16,mb:.6}, '& .MuiFormControlLabel-label':{fontSize:13} }}>
-
-
-
-    <Snackbar key={saved} open={!!saved} autoHideDuration={3000} onClose={(_, reason) => { if (reason !== 'clickaway') setSaved(0); }} message="Guardado" />
-    <Box sx={{ display: 'grid', gridTemplateColumns:{xs:'minmax(0,1fr)',md:'repeat(2,minmax(0,1fr))'}, gap: 1, '& > hr':{display:'none'}, '& > div':{minWidth:0}, '& .full-row':{gridColumn:'1 / -1'} }}>
-      <Box>
-        <Typography variant="h6">Saldo</Typography>
-        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(2,minmax(0,1fr))' }, gap: 1.5 }}>
-<TextField label="Saldo (USDT)" helperText={isReal ? accountError ? 'Saldo sin actualizar · ' + accountError : usdt ? undefined : 'Esperando saldo de Binance' : undefined} type={isReal ? 'text' : 'number'} value={isReal ? usdt ? Number(Number(usdt.walletBalance).toFixed(2)) : '' : settings.simulatedBalance} InputProps={{ readOnly: isReal }}
-            inputProps={{ min: 0.00000001, step: 0.01 }} onChange={isReal ? undefined : numeric('simulatedBalance')} />
-          <TextField integer label="Máx. posiciones abiertas" type="number" value={settings.maxOpenPositions}
-            onChange={numeric('maxOpenPositions')} inputProps={{ min: 1, max: 50 }} />
-        </Box>
-      </Box>
-
-      {!isReal && <TextField label="Comisión estimada SIM por ejecución (%)" type="number" value={settings.simulationFeePercent}
-        onChange={numeric('simulationFeePercent')} inputProps={{ min: 0, max: 5, step: 0.01 }}
-        helperText="Supuesto de simulación aplicado a entradas y salidas; no es la tarifa consultada de tu cuenta Binance. Solo nuevas operaciones." />}
-      <Box>
-        <Typography variant="h6">Entrada limitada</Typography>
-        <Box sx={{ display: 'grid', gridTemplateColumns:{xs:'1fr',sm:'repeat(2,minmax(0,1fr))'}, gap: 1.5 }}>
-        <TextField type="number" label="First price (%)" value={settings.firstPricePercent} inputProps={{ min: -99, max: 1000, step: 0.01 }} onChange={numeric('firstPricePercent')} />
-        <TextField type="number" integer label="Vencimiento sin entrada (s)" value={settings.entryTimeoutSeconds} inputProps={{ min: 1, max: 86400, step: 1 }} onChange={numeric('entryTimeoutSeconds')} />
-        </Box>
-      </Box>
-      <Divider />
-
-      <Box className="full-row">
-        <Typography variant="h6">Estrategia automática · nuevas entradas</Typography>
-        {settings.sizingNotice && <Alert severity="info" onClose={() => update('sizingNotice', '')} sx={{ py: 0, mb: 1 }}>{settings.sizingNotice}</Alert>}
-        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: 'repeat(4,1fr)' }, gap: 1 }}>
-          <TextField select label="Importe en" value={settings.sizeUnit} onChange={e => update('sizeUnit', e.target.value)}>
-            <MenuItem value="MARGIN_USDT">USDT</MenuItem><MenuItem value="BALANCE_MARGIN_PERCENT">{isReal?'% del disponible':'% del saldo'}</MenuItem>
-          </TextField>
-          {settings.sizeUnit === 'BALANCE_MARGIN_PERCENT' ? <TextField label={isReal?"Disponible por operación (%)":"Saldo por operación (%)"} type="number" value={settings.walletPercent} inputProps={{ min: 0.00000001, max: 100 }} onChange={numeric('walletPercent')} /> : <TextField label="Importe por operación (USDT)" type="number" value={settings.entryMargin} inputProps={{ min: 0.00000001, ...(accountBalance > 0 ? { max: accountBalance } : {}) }} onChange={numeric('entryMargin')} />}          <TextField integer label="Apalancamiento" type="number" value={settings.leverage}
-            inputProps={{ min: 1, max: 125, step: 1 }} onChange={numeric('leverage')} />
-          <TextField select label="Margen" value={settings.marginType} onChange={e => update('marginType', e.target.value)}>
-            <MenuItem value="CROSSED">CROSS</MenuItem><MenuItem value="ISOLATED">ISOLATED</MenuItem>
-          </TextField>
-        </Box>
-      </Box>
-
-      <Divider />
-
-      <Box>
-        <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1 }}>
-          <Typography variant="h6">Grid / DCA</Typography>
-          <FormControlLabel control={<Switch checked={settings.gridEnabled}
-            onChange={(_, checked) => update('gridEnabled', checked)} />} label="Activado" />
-        </Box>
-        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: 'repeat(3,minmax(0,1fr))',xl:'repeat(4,minmax(0,1fr))' }, gap: 1, mt: .5 }}>
-          <TextField integer label="Órdenes totales" type="number" value={settings.gridOrders} disabled={!settings.gridEnabled}
-            onChange={numeric('gridOrders')} inputProps={{ min: 1, max: isReal?21:30 }} />
-          <GridDistanceFields fixedDraft step={settings.gridStepPercent} initial={settings.gridInitialStepPercent??1.8} multiplier={settings.gridDistanceMultiplier??''} onStep={v=>update('gridStepPercent',v)} onInitial={v=>update('gridInitialStepPercent',v)} onMultiplier={v=>update('gridDistanceMultiplier',v)} disabled={!settings.gridEnabled}/>
-          <TextField label="Factor de importe" type="number" value={settings.gridFactor}
-            disabled={!settings.gridEnabled} inputProps={{ min: 0.00000001, step: 0.01 }} onChange={numeric('gridFactor')} />
-        </Box>
-        {!isReal&&<Typography variant="body2" sx={{ mt: 1 }} color={required > availableMargin ? 'warning.main' : 'text.secondary'}>
-          {isReal ? usdt ? `Disponible ${formatUsdt(availableMargin)} USDT${accountError ? ' · sin actualizar' : ''}` : 'Disponible: esperando Binance' : `Requerido con costos ≈ ${formatUsdt(required)} USDT · Disponible ${formatUsdt(availableMargin)} USDT`}
-        </Typography>}      </Box>
-
-      <Divider />
-
-      <Box>
-        <Typography variant="h6">Protección</Typography>
-        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: 'repeat(3,1fr)' }, gap: 1, mt: 1, '& > div':{display:'flex',flexDirection:'column',alignItems:'flex-start'} }}>
-          <Box><FormControlLabel control={<Switch checked={settings.tpEnabled}
-            onChange={(_, checked) => update('tpEnabled', checked)} />} label="Take Profit" />
-            <TextField fullWidth type="number" label="Take Profit fijo (%)" value={settings.tpPercent}
-              disabled={!settings.tpEnabled} inputProps={{ min: 0.00000001, step: 0.01 }} onChange={numeric('tpPercent')} /></Box>
-          <Box><FormControlLabel control={<Switch checked={settings.trailingEnabled}
-            onChange={(_, checked) => update('trailingEnabled', checked)} />} label="Trailing TP" />
-            <TextField fullWidth type="number" label="Activación trailing (%)" value={settings.trailingActivationPercent}
-              disabled={!settings.trailingEnabled} inputProps={{ min: 0.00000001, step: 0.01 }} onChange={numeric('trailingActivationPercent')} sx={{ mb: 1 }} />
-            <TextField fullWidth type="number" label="Callback / retroceso (%)" value={settings.trailingCallbackPercent}
-              disabled={!settings.trailingEnabled} inputProps={{ min: 0.00000001, step: 0.01 }} onChange={numeric('trailingCallbackPercent')} /></Box>
-          <Box><FormControlLabel control={<Switch checked={settings.slEnabled}
-            onChange={(_, checked) => update('slEnabled', checked)} />} label="Stop Loss" />
-            <TextField fullWidth type="number" label="SL (%)" value={settings.slPercent}
-              disabled={!settings.slEnabled} inputProps={{ min: 0.00000001, step: 0.01 }} onChange={numeric('slPercent')} /></Box>
-        </Box>
-      </Box>
-
-      <Divider />
-
+import GridDistanceFields from './GridDistanceFields';
+import BinanceConnection from './BinanceConnection';
+import {NewsSettings} from './News';
+import {useTrading} from '../context/TradingContext';
+import {useRealAccount} from '../context/RealAccountContext';
+import {useNews} from '../context/NewsContext';
+import {migrateSizing} from '../services/tradeSizing';
+import {validateConfiguration} from '../services/configurationValidation';
+import useConfigurationGuard from './useConfigurationGuard';
+const TextField=props=><EditableField size="small" InputLabelProps={{shrink:true}} {...props}/>;
+const cells={display:'grid',gridTemplateColumns:{xs:'repeat(2,minmax(0,1fr))',md:'repeat(3,minmax(0,1fr))'},gap:1.5,mt:1.5};
+const card={p:2,border:'1px solid',borderColor:'primary.dark',borderRadius:2,minWidth:0,background:'linear-gradient(135deg,#202c36,#141e27)'};
+export default function OperationsSettings({active=true}){
+ const {settings:storedSettings,setSettings,testEntrySound,playCloseSound}=useTrading();
+ const {account,error:accountError,reset}=useRealAccount();const news=useNews();
+ const [draft,setDraft]=useState(()=>migrateSizing(storedSettings)),[newsDraft,setNewsDraft]=useState(()=>news?.settings);
+ const base=useRef({settings:migrateSizing(storedSettings),news:news?.settings});
+ const [section,setSection]=useState('Estrategia'),[saved,setSaved]=useState(0),[error,setError]=useState(''),[saving,setSaving]=useState(false),[soundMessage,setSoundMessage]=useState('');
+ const [credentialsDirty,setCredentialsDirty]=useState(false),[discardToken,setDiscardToken]=useState(0),[rawDirty,setRawDirty]=useState(false);
+ const credentialSave=useRef(),form=useRef();
+ const dirty=rawDirty||credentialsDirty||JSON.stringify(draft)!==JSON.stringify(base.current.settings)||JSON.stringify(newsDraft)!==JSON.stringify(base.current.news);
+ useEffect(()=>{if(!dirty){const s=migrateSizing(storedSettings);base.current={settings:s,news:news?.settings};setDraft(s);setNewsDraft(news?.settings);}},[storedSettings,news?.settings,dirty]);
+ const guard=useConfigurationGuard(dirty,active);
+ const settings={...draft,mode:storedSettings.mode},isReal=settings.mode==='REAL';
+ const {hidden:balanceHidden}=useBalanceVisibility();
+ const usdt=account?.assets?.find(a=>a.asset==='USDT');
+ const update=(key,value)=>setDraft(old=>({...old,[key]:value}));const numeric=key=>e=>update(key,e.target.value);
+ const discard=()=>{setDraft(migrateSizing(storedSettings));setNewsDraft(news?.settings);base.current={settings:migrateSizing(storedSettings),news:news?.settings};setRawDirty(false);setCredentialsDirty(false);setDiscardToken(n=>n+1);setError('');};
+ const save=async()=>{
+  setError('');setSaving(true);
+  try{
+   if(form.current?.querySelector('[data-numeric-invalid="true"]'))throw Error('Revisá los campos numéricos marcados antes de guardar.');
+   const changes=Object.fromEntries(Object.entries(draft).filter(([key,value])=>JSON.stringify(value)!==JSON.stringify(base.current.settings[key])));
+   const next=validateConfiguration({...migrateSizing(storedSettings),...changes,mode:storedSettings.mode});
+   if(newsDraft&&(![2,5,15].includes(Number(newsDraft.minutes))||!(Number(newsDraft.volume)>=0&&Number(newsDraft.volume)<=100)))throw Error('Revisá frecuencia y volumen de noticias.');
+   // Check storage before credential verification; secrets never enter localStorage.
+   localStorage.setItem('fs-config-write-check','1');localStorage.removeItem('fs-config-write-check');
+   if(credentialsDirty)await credentialSave.current?.();
+   if(newsDraft)news?.setSettings(newsDraft);
+   try{await setSettings(next);}catch(e){if(news?.settings)news.setSettings(news.settings);throw e;}
+   base.current={settings:next,news:newsDraft};setDraft(next);setRawDirty(false);setCredentialsDirty(false);setSaved(Date.now());return true;
+  }catch(e){setError(e.message||'No se pudo guardar. Tus cambios siguen pendientes.');return false;}finally{setSaving(false);}
+ };
+ const field=(key,label,min,max,step=.01,integer=false,disabled=false)=><TextField key={key} type="number" label={label} value={settings[key]} onChange={numeric(key)} inputProps={{min,max,step}} integer={integer} disabled={disabled}/>;
+ const toggle=(key,label)=><FormControlLabel label={label} control={<Switch size="small" checked={!!settings[key]} onChange={(_,v)=>update(key,v)}/>}/>;
+ return <Box ref={form} onChangeCapture={()=>setRawDirty(true)} sx={{maxWidth:1800,mx:'auto',p:2,'& .MuiInputBase-inputSizeSmall':{py:.9},'& .MuiInputBase-root':{fontSize:14},'& .MuiFormControl-root':{minWidth:0,width:'100%'},'& .MuiFormControlLabel-label':{fontSize:13}}}>
+ <Typography variant="h5" sx={{mb:2,fontWeight:700}}>Configuración</Typography>
+ <Box sx={{display:'grid',gridTemplateColumns:{xs:'1fr',md:'210px minmax(0,1fr)'},gap:3}}>
+ <Box component="nav" aria-label="Secciones de configuración" sx={{display:'flex',flexDirection:{xs:'row',md:'column'},gap:1,flexWrap:'wrap'}}>{['Estrategia','Sonidos','Conexión y diagnóstico','Apariencia'].map(name=><Button key={name} aria-pressed={section===name} variant={section===name?'contained':'outlined'} onClick={()=>setSection(name)} sx={{textTransform:'none',justifyContent:'flex-start',py:1.3}}>{name}</Button>)}</Box>
+ <Box key={discardToken} sx={{minWidth:0,'@keyframes configEnter':{from:{opacity:0,transform:'translateX(8px)'},to:{opacity:1,transform:'translateX(0)'}},'& .config-section':{animation:'configEnter 190ms ease-out'},'@media(prefers-reduced-motion: reduce)':{'& .config-section':{animation:'none'}}}}>
+ <Box className="config-section" hidden={section!=='Estrategia'}><Box sx={{display:'grid',gridTemplateColumns:{xs:'1fr',lg:'repeat(2,minmax(0,1fr))'},gap:2}}>
+ <Paper sx={card}><Typography variant="h6">Entrada y presupuesto</Typography><Box sx={cells}>
+ <TextField label="Saldo (USDT)" type={isReal?'text':'number'} value={isReal?balanceHidden?'••••':usdt?Number(usdt.walletBalance).toLocaleString('es-AR',{maximumFractionDigits:0}):'':settings.simulatedBalance} InputProps={{readOnly:isReal,endAdornment:isReal?<BalanceEye/>:undefined}} inputProps={{min:.00000001,step:.01}} onChange={isReal?undefined:numeric('simulatedBalance')} helperText={isReal?(accountError?'Saldo sin actualizar':!usdt?'Esperando saldo de Binance':undefined):undefined}/>
+ <TextField select label="Importe en" value={settings.sizeUnit} onChange={numeric('sizeUnit')}><MenuItem value="MARGIN_USDT">USDT</MenuItem><MenuItem value="BALANCE_MARGIN_PERCENT">% del disponible</MenuItem></TextField>
+ {settings.sizeUnit==='BALANCE_MARGIN_PERCENT'?field('walletPercent','Disponible / operación (%)',.00000001,100):field('entryMargin','Importe por operación (USDT)',.00000001)}
+ {field('maxOpenPositions','Máx. posiciones abiertas',1,50,1,true)}{field('leverage','Apalancamiento máximo',1,125,1,true)}
+ <TextField select label="Margen" value={settings.marginType} onChange={numeric('marginType')}><MenuItem value="CROSSED">CROSS</MenuItem><MenuItem value="ISOLATED">ISOLATED</MenuItem></TextField>
+ {!isReal&&field('simulationFeePercent','Comisión SIM (%)',0,5)}
+ </Box></Paper>
+ <Paper sx={card}><Typography variant="h6">Entrada limitada</Typography><Box sx={{...cells,gridTemplateColumns:'repeat(2,minmax(0,1fr))'}}>{field('firstPricePercent','Primera entrada (%)',-99,1000)}{field('entryTimeoutSeconds','Vencimiento sin entrada (s)',1,86400,1,true)}</Box></Paper>
+ <Paper sx={card}><Box sx={{display:'flex',justifyContent:'space-between'}}><Typography variant="h6">Grid / DCA</Typography>{toggle('gridEnabled','Activado')}</Box><Box sx={cells}>
+ {field('gridOrders','Órdenes totales',1,isReal?21:30,1,true,!settings.gridEnabled)}
+ <GridDistanceFields compact fixedDraft step={settings.gridStepPercent} initial={settings.gridInitialStepPercent} multiplier={settings.gridDistanceMultiplier} onStep={v=>update('gridStepPercent',v)} onInitial={v=>update('gridInitialStepPercent',v)} onMultiplier={v=>update('gridDistanceMultiplier',v)} disabled={!settings.gridEnabled}/>
+ {field('gridFactor','Factor de importe',.00000001,undefined,.01,false,!settings.gridEnabled)}
+ </Box></Paper>
+ <Paper sx={card}><Typography variant="h6">Protección y salidas</Typography><Box sx={cells}>
+ <Box>{toggle('tpEnabled','Take Profit')}<Box sx={{mt:1}}>{field('tpPercent','TP (%)',.00000001,undefined,.01,false,!settings.tpEnabled)}</Box></Box>
+ <Box>{toggle('trailingEnabled','Trailing TP')}<Box sx={{mt:1}}>{field('trailingActivationPercent','Activación (%)',.00000001,undefined,.01,false,!settings.trailingEnabled)}<Box sx={{mt:1.5}}>{field('trailingCallbackPercent','Callback / retroceso (%)',.00000001,undefined,.01,false,!settings.trailingEnabled)}</Box></Box></Box>
+ <Box>{toggle('slEnabled','Stop Loss')}<Box sx={{mt:1}}>{field('slPercent','SL (%)',.00000001,undefined,.01,false,!settings.slEnabled)}</Box></Box>
+ </Box></Paper></Box></Box>
+ <Box className="config-section" hidden={section!=='Sonidos'}><Paper sx={card}><Box sx={{display:'grid',gap:2}}>
       <Box>
         <Typography variant="h6">Sonido de cierre</Typography>
-        <TextField select label="Aviso de cierre" value={!settings.closeSoundEnabled?'OFF':settings.closeVoiceEnabled?'VOICE':'SOUND'} onChange={e=>{const mode=e.target.value;setSettings({...settings,closeSoundEnabled:mode!=='OFF',closeVoiceEnabled:mode==='VOICE'});setSaved(Date.now());}}>
+        <TextField select label="Aviso de cierre" value={!settings.closeSoundEnabled?'OFF':settings.closeVoiceEnabled?'VOICE':'SOUND'} onChange={e=>{const mode=e.target.value;setDraft({...settings,closeSoundEnabled:mode!=='OFF',closeVoiceEnabled:mode==='VOICE'});}}>
           <MenuItem value="OFF">Silencio</MenuItem><MenuItem value="VOICE">Dalia: par cerrado</MenuItem><MenuItem value="SOUND">Sonido</MenuItem>
         </TextField>
         <Box sx={{ display: 'flex', gap: 1, alignItems: 'center', flexWrap: 'wrap' }}>
@@ -125,7 +83,7 @@ export default function OperationsSettings() {
             {['Descenso suave', 'Ascenso suave', 'Toque breve', 'Doble tono', 'Tres notas'].map((name, index) => <MenuItem key={name} value={index + 1}>{index + 1} · {name}</MenuItem>)}
           </TextField>
           <Box sx={{ flex: 1, minWidth: 160 }}><Typography variant="body2">Volumen cierre · {settings.closeSoundVolume}%</Typography><Slider aria-label="Volumen de cierre" value={settings.closeSoundVolume} min={0} max={100} onChange={(_, value) => update('closeSoundVolume', value)} /></Box>
-          <Button disabled={!settings.closeSoundEnabled || settings.closeSoundVolume <= 0} onClick={async () => setSoundMessage(await playCloseSound(true) ? 'Sonido de cierre OK.' : 'No se pudo reproducir.')}>Probar cierre</Button>
+          <Button disabled={!settings.closeSoundEnabled || settings.closeSoundVolume <= 0} onClick={async () => setSoundMessage(await playCloseSound(true,'BTCUSDT',settings) ? 'Sonido de cierre OK.' : 'No se pudo reproducir.')}>Probar cierre</Button>
         </Box>
       </Box>
       <Divider />
@@ -139,17 +97,18 @@ export default function OperationsSettings() {
             <Slider aria-label="Volumen de ejecución" value={Number(settings.entrySoundVolume)} min={0} max={100} onChange={(_, value) => update('entrySoundVolume', value)} />
           </Box>
           <Button variant="outlined" disabled={!settings.entrySoundEnabled || settings.entrySoundVolume <= 0}
-            onClick={async () => setSoundMessage(await testEntrySound() ? 'Sonido de ejecución OK.' : 'No se pudo reproducir.')}>Probar</Button>
+            onClick={async () => setSoundMessage(await testEntrySound(settings) ? 'Sonido de ejecución OK.' : 'No se pudo reproducir.')}>Probar</Button>
         </Box>
         {soundMessage && <Typography variant="caption">{soundMessage}</Typography>}
       </Box>
-    </Box>
-  <NewsSettings/>
-  {isReal&&<Box sx={{mt:1}}><Typography variant="h6" sx={{mb:1}}>Conexión Binance</Typography><BinanceConnection onConnected={reset}/></Box>}</Paper>;
+
+ </Box><NewsSettings draft={newsDraft} onDraft={setNewsDraft}/></Paper></Box>
+ <Box className="config-section" hidden={section!=='Conexión y diagnóstico'}><Paper sx={card}><Typography variant="h6">Conexión Binance</Typography><BinanceConnection onConnected={reset} commitRef={credentialSave} onDirty={setCredentialsDirty} discardToken={discardToken}/></Paper></Box>
+ <Box className="config-section" hidden={section!=='Apariencia'}><Paper sx={card}><Typography variant="h6">Apariencia</Typography><Typography>Tema oscuro · Turquesa</Typography><Typography variant="body2" color="text.secondary">Las transiciones respetan la preferencia de movimiento reducido de Windows.</Typography></Paper></Box>
+ {error&&<Alert severity="error" sx={{mt:2}}>{error}</Alert>}
+ <Box sx={{display:'flex',justifyContent:'flex-end',alignItems:'center',gap:2,mt:2}}><Typography variant="caption" color="text.secondary">{dirty?'Cambios sin guardar':''}</Typography><Button variant="contained" disabled={saving} onClick={save}>GUARDAR</Button></Box>
+ </Box></Box>
+ <Snackbar key={saved} open={!!saved} autoHideDuration={3000} onClose={(_,reason)=>{if(reason!=='clickaway')setSaved(0);}} message="Configuración guardada"/>
+ <Dialog open={!!guard.pending} onClose={guard.cancel}><DialogTitle>Cambios sin guardar</DialogTitle><DialogContent>¿Querés guardar la configuración antes de salir?{error&&<Alert severity="error">{error}</Alert>}</DialogContent><DialogActions><Button disabled={saving} onClick={guard.cancel}>Cancelar</Button><Button disabled={saving} onClick={()=>{discard();guard.leave();}}>Descartar</Button><Button disabled={saving} onClick={async()=>{if(await save())guard.leave();}}>Guardar</Button></DialogActions></Dialog>
+ </Box>;
 }
-
-
-
-
-
-

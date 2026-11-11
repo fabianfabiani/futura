@@ -85,3 +85,21 @@ test('unchanged ticks do not write; activation, ratchet and trigger stay durable
  engine.accept({symbol:'BTCUSDT',price:'101',eventTime:++time});assert.equal(writes,1);
  engine.accept({symbol:'BTCUSDT',price:'100',eventTime:++time});assert.equal(writes,2);assert.equal(rows[0].status,'TRIGGERED');
 });
+
+test('transient identity review recovers only the exact verified cycle and preserves best price',()=>{
+ const position={symbol:'BTCUSDT',quantity:'1',entryPrice:'100',updateTime:1000};
+ const group={...base,settings:{trailing:true},legs:[{status:'NEW'}]};
+ for(const patch of [{},{closeId:'pending'},{triggeredAt:900},{entryPrice:'99'},{message:'Unknown failure'}]){
+  let rows=[{...base,status:'REVIEW',bestPrice:'101',stopPrice:'100.9798',message:'La posición cambió; trailing detenido para revisión.',...patch}];
+  const engine=createTrailing({store:{get:()=>structuredClone(rows),set:r=>rows=r}});
+  engine.sync([group],[position]);assert.equal(rows[0].status,Object.keys(patch).length?'REVIEW':'ACTIVE');assert.equal(rows[0].bestPrice,'101');
+ }
+});
+
+test('pre-dispatch trailing review waits before retry and never retries a sent close',()=>{
+ let clock=10000,rows=[{...base,status:'REVIEW',triggeredAt:9000,retryAfter:20000}];
+ const engine=createTrailing({now:()=>clock,store:{get:()=>structuredClone(rows),set:r=>rows=r}});
+ assert.equal(engine.triggered().length,0);clock=20000;assert.equal(engine.triggered().length,1);
+ engine.update('cycle',{closeId:'already-sent'});assert.equal(engine.triggered().length,0);
+ engine.update('cycle',{closeId:undefined,retryAfter:undefined});assert.equal(engine.triggered().length,0);
+});

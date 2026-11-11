@@ -34,16 +34,16 @@ export default function Settings() {
       {draft.exclusiveSymbol&&<Alert severity="info">Exclusiva: {draft.exclusiveSymbol}. Compara cierres de velas de 1 minuto. Conserva la estrategia del candidato; apagada también reserva el par. Eliminála para volver a las alertas generales.</Alert>}
       <Box component="fieldset" disabled={!!draft.exclusiveSymbol} sx={{border:0,p:0,m:0,display:'grid',gap:1.5}}>
       <TextField disabled={!!draft.exclusiveSymbol} size="small" label="Movimiento para alerta (%)" type="number" inputProps={{ min: .000001 }} value={draft.threshold} onChange={signal('threshold')} />
-      <TextField size="small" label="Ventana de tiempo (minutos)" type="number" inputProps={{ min: .000001 }} value={draft.windowMinutes} onChange={signal('windowMinutes')} />
+      <TextField size="small" label="Ventana de tiempo (minutos)" type="number" inputProps={{ min: .000001, step: 1 }} value={draft.windowMinutes} onChange={signal('windowMinutes')} />
       <TextField size="small" select label="Movimiento que detecta" SelectProps={{ native: true }} value={draft.direction} onChange={signal('direction')}>
         <option value="UP">Alcista</option><option value="DOWN">Bajista</option><option value="BOTH">Ambas</option>
       </TextField>
-      <TextField size="small" label="Precio mínimo (USDT)" type="number" inputProps={{ min: 0 }} value={draft.minPrice} onChange={signal('minPrice')} />
-      <TextField size="small" label="Volumen mínimo 24 h (millones USDT)" type="number" inputProps={{ min: 0 }} value={Number(draft.minVolume || 0) / 1000000} onChange={e => setDraft(old => ({ ...old, minVolume: Number(e.target.value) * 1000000 }))} />
+      <TextField size="small" label="Precio mínimo (USDT)" type="number" inputProps={{ min: 0, step: .000001 }} value={draft.minPrice} onChange={signal('minPrice')} />
+      <TextField size="small" label="Volumen mínimo 24 h (millones USDT)" type="number" inputProps={{ min: 0, step: 1 }} value={Number(draft.minVolume || 0) / 1000000} onChange={e => setDraft(old => ({ ...old, minVolume: Number(e.target.value) * 1000000 }))} />
       <TextField size="small" label="Lista blanca" value={draft.whitelist} onChange={signal('whitelist')}
         placeholder="BTCUSDT, ETHUSDT, SOLUSDT" helperText="Estos pares omiten precio y volumen mínimos. Los demás pares siguen usando esos filtros. Todos deben cumplir la señal." multiline minRows={2} />
       </Box>
-      {draft.strategy&&<Typography variant="body2">Presupuesto {draft.strategy.budget.amount} USDT · {draft.strategy.leverage}x · CROSS. Órdenes {(draft.strategy.grid?.count||0)+1}, separación {draft.strategy.grid?.stepPercent||'—'}%, factor {draft.strategy.grid?.factor||'—'}. TP {draft.strategy.protection.tpEnabled?draft.strategy.protection.tpPercent+'%':'apagado'} · SL {draft.strategy.protection.slPercent}% · trailing {draft.strategy.protection.activationPercent||'apagado'} / {draft.strategy.protection.callbackPercent||'—'}% · duración máxima {draft.strategy.protection.maxHours} h (requiere la app abierta). Para cambiar la estrategia, generá otro candidato.</Typography>}
+      {draft.strategy&&<Typography variant="body2">Presupuesto {draft.strategy.budget.amount} USDT · {draft.strategy.leverage}x · CROSS. Órdenes {(draft.strategy.grid?.count||0)+1}, separación {draft.strategy.grid?.stepPercent||'—'}%, factor {draft.strategy.grid?.factor||'—'}. TP {draft.strategy.protection.tpEnabled?draft.strategy.protection.tpPercent+'%':'apagado'} · SL {draft.strategy.protection.slPercent}% · trailing {draft.strategy.protection.activationPercent||'apagado'} / {draft.strategy.protection.callbackPercent||'—'}%{draft.strategy.protection.maxHours!==undefined?` · duración máxima ${draft.strategy.protection.maxHours} h (requiere la app abierta)`:''}. Para cambiar la estrategia, generá otro candidato.</Typography>}
     </Box>
     <Box sx={{ display: 'grid', gap: 1.5, minWidth: 0 }}>
       <Typography variant="subtitle1">Sonidos de alerta</Typography>

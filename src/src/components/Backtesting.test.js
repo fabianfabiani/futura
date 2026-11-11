@@ -14,12 +14,12 @@ const button=text=>[...host.querySelectorAll('button')].find(b=>b.textContent===
 test('starts a research job once and allows cancel without trading IPC',async()=>{await render();await manual();await act(async()=>{button('Hacer backtesting').click();button('Hacer backtesting').click();});expect(window.futuraBacktest.start).toHaveBeenCalledTimes(1);expect(window.futuraBacktest.start.mock.calls[0][0].budget).toBe(50);expect(button('Hacer backtesting').disabled).toBe(true);await act(async()=>button('Cancelar prueba').click());expect(window.futuraBacktest.cancel).toHaveBeenCalledTimes(1);expect(host.textContent).toContain('Cancelado');});
 test('restores running job after navigation and exposes backend failure',async()=>{window.futuraBacktest.state.mockResolvedValue({status:'RUNNING',message:'Caché verificado'});await render();await manual();expect(button('Hacer backtesting').disabled).toBe(true);expect(button('Cancelar prueba').disabled).toBe(false);expect(host.textContent).toContain('Caché verificado');});
 test('download start failure stays visible and does not claim a completed test',async()=>{window.futuraBacktest.start.mockRejectedValue(Error('Archivo no disponible'));await render();await manual();await act(async()=>button('Hacer backtesting').click());expect(host.textContent).toContain('Archivo no disponible');expect(button('Hacer backtesting').disabled).toBe(false);});
-test('saved research remains accessible when public catalog is unavailable',async()=>{window.futuraBacktest.catalog.mockRejectedValue(Error('Catálogo no disponible'));window.futuraBacktest.results.mockResolvedValue([{id:'saved',symbol:'ETHUSDT',start:'2025-01-01',end:'2025-01-02',mode:'FAST',createdAt:1}]);await render();expect(host.textContent).toContain('Catálogo no disponible');expect(window.futuraBacktest.results).toHaveBeenCalledTimes(1);await manual();expect(button('Hacer backtesting').disabled).toBe(false);});
+test('saved research remains accessible when public catalog is unavailable',async()=>{window.futuraBacktest.result=jest.fn().mockResolvedValue({...savedFixture(),id:'saved'});window.futuraBacktest.catalog.mockRejectedValue(Error('Catálogo no disponible'));window.futuraBacktest.results.mockResolvedValue([{id:'saved',symbol:'ETHUSDT',start:'2025-01-01',end:'2025-01-02',mode:'FAST',createdAt:1}]);await render();expect(host.textContent).toContain('Catálogo no disponible');expect(window.futuraBacktest.results).toHaveBeenCalledTimes(1);await manual();expect(button('Hacer backtesting').disabled).toBe(false);});
 test('legacy draft migrates to explicit direction and 30 minute window while unused grid and trailing retain values',async()=>{
  localStorage.setItem('fs-backtest-draft-v1',JSON.stringify({mode:'FAST',orders:1,trailing:0,slowHours:7,step:2.4,factor:1.8,callback:.15}));
  await render();await manual();
  for(const key of ['step','factor','callback'])expect(host.querySelector(`input[name="${key}"]`).disabled).toBe(true);
- for(const key of ['windowMinutes','sl','tp','maxHours'])expect(host.querySelector(`input[name="${key}"]`).disabled).toBe(false);
+ for(const key of ['windowMinutes','sl','tp'])expect(host.querySelector(`input[name="${key}"]`).disabled).toBe(false);
  expect(host.querySelector('input[name="fastHours"]')).toBeNull();expect(host.querySelector('input[name="slowHours"]')).toBeNull();
  expect(host.querySelector('input[name="windowMinutes"]').value).toBe('30');
  const draft=JSON.parse(localStorage.getItem('fs-backtest-draft-v1'));expect(draft.mode).toBe('SHORT');expect(draft.callback).toBe(.15);
@@ -39,7 +39,7 @@ test('robust search starts an isolated job with ranges and supports cancellation
  expect(host.textContent).toContain('prueba final en el último cuarto');
  await act(async()=>button('Iniciar búsqueda robusta').click());
  expect(window.futuraBacktest.optimize).toHaveBeenCalledTimes(1);
- const payload=window.futuraBacktest.optimize.mock.calls[0][0];expect(payload.search.autoLimit).toBe(true);expect(payload.search.ranges.orders.min).toBe(5);expect(payload.config.minVolume).toBe(100000000);
+ const payload=window.futuraBacktest.optimize.mock.calls[0][0];expect(payload.search.autoLimit).toBe(false);expect(payload.search.ranges.orders.min).toBe(5);expect(payload.config.minVolume).toBe(100000000);
  expect(button('Iniciar búsqueda robusta').disabled).toBe(true);
  await act(async()=>button('Cancelar búsqueda').click());expect(window.futuraBacktest.cancel).toHaveBeenCalledTimes(1);
 });
@@ -117,4 +117,75 @@ test('CROSS trade detail exposes activation, extreme, exit and account without t
  await act(async()=>[...host.querySelectorAll('tr')].find(n=>n.textContent.includes('Trailing')).click());
  expect(host.textContent).toContain('Modelo 2');expect(host.textContent).toContain('Mejor precio: 102');expect(host.textContent).toContain('Cuenta antes del cierre');
  expect(window.futuraBacktest.start).not.toHaveBeenCalled();
+});
+
+function savedFixture(open=false){
+ const t={id:open?'open':1,status:open?'OPEN':'CLOSED',side:'LONG',openedAt:1,closedAt:open?null:60001,valuationAt:120001,valuationPrice:99,average:100,exit:open?null:101,quantity:1,levels:1,net:open?null:1,unrealizedPnl:-1,fees:0,funding:0,reason:open?'OPEN_END':'TP',fills:[{level:1,price:100,time:1}]};
+ const metrics={net:open?0:1,totalNet:open?-1:1,finalWallet:1000,unrealizedPnl:open?-1:0,trades:open?0:1,winRate:open?null:100,maxDrawdown:1,maxDrawdownPercent:.1,worstTrade:0,marginExhaustions:0,finalCapital:open?999:1001,fees:0,funding:0,meanHours:0,worstFloatingLoss:20,worstFloatingLossPercent:2,profitFactor:null};
+ return {id:'a',engineVersion:3,config:{symbol:'BTCUSDT',capital:1000,budget:100},limitations:[],runs:['OHLC','OLHC'].map(scenario=>({scenario,regime:'BOTH',metrics,trades:open?[]:[t],openPosition:open?t:null}))};
+}
+test('no duration field survives manual or automatic forms from an older saved draft',async()=>{
+ localStorage.setItem('fs-backtest-draft-v1',JSON.stringify({maxHours:12}));await render();await manual();
+ expect(host.querySelector('input[name="maxHours"]')).toBeNull();await act(async()=>button('Hacer backtesting').click());expect(window.futuraBacktest.start.mock.calls[0][0].maxHours).toBeUndefined();
+ await act(async()=>button('3. Búsqueda automática').click());expect(host.textContent).not.toContain('Duración máxima');
+});
+test('open at sample end is shown without a close price or realized result',async()=>{
+ window.futuraBacktest.state.mockResolvedValue({status:'DONE',resultId:'a'});window.futuraBacktest.result=jest.fn().mockResolvedValue(savedFixture(true));
+ await render();await act(async()=>button('Resultados · disponible').click());
+ const row=[...host.querySelectorAll('tr')].find(n=>n.textContent.includes('Abierta al final del período'));
+ expect(row.textContent).toContain('No realizado');expect(row.textContent).toContain('—');expect(host.textContent).toContain('2% del capital inicial');
+ expect(host.textContent).toContain('Neto realizado (cierres)');expect(host.textContent).toContain('Patrimonio final (con flotante)');
+ await act(async()=>row.click());expect(host.textContent).toContain('Ejecuciones simuladas');
+});
+test('deleting a saved result requires identification and confirmation and updates the list',async()=>{
+ let list=[{id:'a',symbol:'BTCUSDT',start:'2025-01-01',end:'2025-02-01',mode:'BOTH',createdAt:1700000000000},{id:'b',symbol:'ETHUSDT',start:'2025-01-01',end:'2025-03-01',mode:'LONG',createdAt:1700000000001}];
+ window.futuraBacktest.results.mockImplementation(async()=>list);window.futuraBacktest.deleteResult=jest.fn(async id=>{list=list.filter(r=>r.id!==id);return true;});
+ window.futuraBacktest.state.mockResolvedValue({status:'DONE',resultId:'a'});window.futuraBacktest.result=jest.fn().mockResolvedValue(savedFixture());
+ await render();await act(async()=>button('Resultados · disponible').click());
+ await act(async()=>host.querySelector('[role="combobox"]').dispatchEvent(new MouseEvent('mousedown',{bubbles:true})));
+ await act(async()=>document.querySelector('[aria-label="Eliminar resultado a"]').click());
+ expect(document.querySelector('[role="dialog"]').textContent).toContain('BTCUSDT · 2025-01-01 a 2025-02-01');expect(window.futuraBacktest.deleteResult).not.toHaveBeenCalled();
+ await act(async()=>[...document.querySelectorAll('button')].find(n=>n.textContent==='Cancelar').click());expect(window.futuraBacktest.deleteResult).not.toHaveBeenCalled();
+ await act(async()=>document.querySelector('[aria-label="Eliminar resultado a"]').click());
+ await act(async()=>[...document.querySelectorAll('button')].find(n=>n.textContent==='Confirmar eliminación').click());
+ expect(window.futuraBacktest.deleteResult).toHaveBeenCalledWith('a');expect(list.map(r=>r.id)).toEqual(['b']);expect(document.querySelector('[aria-label="Eliminar resultado a"]')).toBeNull();expect(host.textContent).toContain('Perfiles y archivos históricos conservados');
+ expect(window.futuraBacktest.start).not.toHaveBeenCalled();
+});
+
+test('saved summary follows selected result and preserves precise parameters independently of drafts',async()=>{
+ const a=savedFixture(),b={...savedFixture(),id:'b',config:{symbol:'ETHUSDT',budget:75,leverage:3,orders:4,step:.7,factor:1.2,tp:0,sl:3,trailing:.65,callback:.015,fee:.04,slippage:.03}};
+ window.futuraBacktest.results.mockResolvedValue([{id:'a',symbol:'BTCUSDT'},{id:'b',symbol:'ETHUSDT'}]);
+ window.futuraBacktest.state.mockResolvedValue({status:'DONE',resultId:'a'});window.futuraBacktest.result=jest.fn(async id=>id==='b'?b:a);
+ localStorage.setItem('fs-backtest-draft-v1',JSON.stringify({budget:999}));
+ await render();await act(async()=>button('Resultados · disponible').click());
+ const summary=()=>host.querySelector('[aria-label="Parámetros de la prueba seleccionada"]').textContent;
+ expect(summary()).toContain('100 USDT');expect(summary()).not.toContain('999');
+ await act(async()=>host.querySelector('[role="combobox"]').dispatchEvent(new MouseEvent('mousedown',{bubbles:true})));
+ await act(async()=>[...document.querySelectorAll('[role="option"]')].find(n=>n.textContent.includes('ETHUSDT')).click());
+ expect(summary()).toContain('75 USDT');expect(summary()).toContain('0.015%');expect(summary()).toContain('TP 0%');expect(summary()).not.toContain('100 USDT');
+ expect(host.textContent).not.toContain('Supuestos guardados');expect(window.futuraBacktest.start).not.toHaveBeenCalled();
+});
+
+test('selected historical result and scenario survive remount instead of being replaced by last completed job',async()=>{
+ const a=savedFixture(),b={...savedFixture(),id:'b',config:{...savedFixture().config,symbol:'ETHUSDT',budget:77}};
+ window.futuraBacktest.results.mockResolvedValue([{id:'a',symbol:'BTCUSDT'},{id:'b',symbol:'ETHUSDT'}]);window.futuraBacktest.state.mockResolvedValue({status:'DONE',resultId:'a'});window.futuraBacktest.result=jest.fn(async id=>id==='b'?b:a);
+ await render();await act(async()=>button('Resultados · disponible').click());await act(async()=>host.querySelector('[role="combobox"]').dispatchEvent(new MouseEvent('mousedown',{bubbles:true})));
+ await act(async()=>[...document.querySelectorAll('[role="option"]')].find(n=>n.textContent.includes('ETHUSDT')).click());await act(async()=>button('LONG y SHORT · OLHC').click());
+ act(()=>root.unmount());root=createRoot(host);await render();
+ expect(button('Resultados · disponible').getAttribute('aria-selected')).toBe('true');expect(host.querySelector('[role="combobox"]').textContent).toContain('ETHUSDT');expect(host.querySelector('tr.Mui-selected').textContent).toContain('OLHC');
+ await act(async()=>new Promise(r=>setTimeout(r,1100)));expect(host.querySelector('[role="combobox"]').textContent).toContain('ETHUSDT');expect(window.futuraBacktest.start).not.toHaveBeenCalled();
+});
+test('deleted remembered result falls back to an existing result without loading the missing id',async()=>{
+ localStorage.setItem('fs-backtest-navigation-v1',JSON.stringify({resultId:'deleted',page:99,runIndex:99}));localStorage.setItem('fs-backtest-view-v1','1');
+ window.futuraBacktest.results.mockResolvedValue([{id:'a',symbol:'BTCUSDT'}]);window.futuraBacktest.result=jest.fn().mockResolvedValue(savedFixture());await render();expect(window.futuraBacktest.result).toHaveBeenCalledWith('a');expect(window.futuraBacktest.result).not.toHaveBeenCalledWith('deleted');expect(host.querySelector('[role="combobox"]').textContent).toContain('BTCUSDT');
+});
+test('large editable limit requires workload confirmation and preserves blank maximum as fixed minimum',async()=>{
+ window.futuraBacktest.optimize=jest.fn().mockResolvedValue({status:'RUNNING'});await render();await act(async()=>button('3. Búsqueda automática').click());
+ const change=async(input,value)=>act(async()=>{Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,value);input.dispatchEvent(new Event('input',{bubbles:true}));});
+ await change(host.querySelector('input[type="number"]'),'512');
+ await change(host.querySelector('[aria-label="Variación por ventana %: min"]'),'1');await change(host.querySelector('[aria-label="Variación por ventana %: max"]'),'10');
+ await change(host.querySelector('[aria-label="Volumen 24 h · millones USDT: max"]'),'');
+ expect(host.textContent).toContain('Muestreada');expect(host.textContent).toContain('Valores fijos efectivos:');
+ await act(async()=>button('Iniciar búsqueda robusta').click());expect(window.futuraBacktest.optimize).not.toHaveBeenCalled();expect(document.querySelector('[role="dialog"]').textContent).toContain('768 MB');
+ await act(async()=>[...document.querySelectorAll('button')].find(b=>b.textContent==='Iniciar búsqueda grande').click());const payload=window.futuraBacktest.optimize.mock.calls[0][0];expect(payload.search.maxCandidates).toBe('512');expect(payload.config.minVolume).toBe(100000000);expect(payload.search.ranges.minVolume).toBeUndefined();
 });

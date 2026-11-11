@@ -1,6 +1,6 @@
 const MINUTE=60000,DAY=86400000;
 function validateConfig(input,now=Date.now()){
- const c={...input};
+ const c={...input};delete c.maxHours;
  if(c.thresholdOnly!==undefined&&typeof c.thresholdOnly!=='boolean')throw Error('Modo de variación inválido.');
  if(!c||typeof c.symbol!=='string'||!/^[\p{L}\p{N}][\p{L}\p{N}]{0,35}USDT$/u.test(c.symbol))throw Error('Par USDT inválido.');
  for(const k of ['start','end']){if(typeof c[k]!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(c[k])||new Date(c[k]+'T00:00:00Z').toISOString().slice(0,10)!==c[k])throw Error('Fechas inválidas.');}
@@ -14,7 +14,7 @@ function validateConfig(input,now=Date.now()){
   if(!['LONG','SHORT','BOTH'].includes(c.mode))throw Error('Dirección inválida.');
   c.fastHours=2;c.slowHours=5;
  }
- const bounds={capital:[1,1e8],budget:[1,1e7],leverage:[1,50],orders:[1,12],step:[.1,20],factor:[1,3],tp:[0,100],sl:[.1,90],trailing:[0,30],callback:[.01,10],maxHours:[.1,720],fee:[0,1],slippage:[0,2],maintenance:[.1,10],minVolume:[0,1e12],minPrice:[0,1e6],moveMin:[.01,100],moveMax:[.01,200],fastHours:[.5,24],slowHours:[1,24],surge:[.1,1000],cooldown:[0,1440]};
+ const bounds={capital:[1,1e8],budget:[1,1e7],leverage:[1,50],orders:[1,12],step:[.1,20],factor:[1,3],tp:[0,100],sl:[.1,90],trailing:[0,30],callback:[.01,10],fee:[0,1],slippage:[0,2],maintenance:[.1,10],minVolume:[0,1e12],minPrice:[0,1e6],moveMin:[.01,100],moveMax:[.01,200],fastHours:[.5,24],slowHours:[1,24],surge:[.1,1000],cooldown:[0,1440]};
  const unused={...(c.mode==='FAST'?{slowHours:5}:{}),...(Number(c.orders)===1?{step:.5,factor:1}:{}),...(Number(c.trailing)===0?{callback:.02}:{})};
  for(const [k,value] of Object.entries(unused)){const [min,max]=bounds[k];if(c[k]===''||c[k]===null||!Number.isFinite(Number(c[k]))||Number(c[k])<min||Number(c[k])>max)c[k]=value;}
  for(const [k,[min,max]] of Object.entries(bounds)){if(c[k]===''||c[k]===null||!Number.isFinite(Number(c[k]))||Number(c[k])<min||Number(c[k])>max)throw Error('Valor fuera de rango: '+k);c[k]=Number(c[k]);}
@@ -142,14 +142,13 @@ function simulate(rows,funding,c,regime,scenario,providedSignals,options={}){
   gap(b.o,b.t);measure(b.o);
   if(position){const path=scenario==='OHLC'?[b.o,b.h,b.l,b.c]:[b.o,b.l,b.h,b.c];
   for(let j=1;j<4;j++)segment(path[j-1],path[j],b.t+j*15000);}
-  if(position&&b.t+MINUTE-position.openedAt>=c.maxHours*3600000)exit(b.c,b.t+MINUTE-1,'TIME');
   const signal=sig[i]?.regime===regime?sig[i]:null,key=signal?signal.regime+signal.side:'';
   if(key&&key!==lastKey){signalsSeen++;if(!position&&b.t+MINUTE<c.endTime)pending=signal;else skipped++;}lastKey=key;
   if(collect){const day=Math.floor(b.t/DAY);if(day!==lastDay){equity.push({time:b.t/1000,value:markEquity(b.c)});lastDay=day;}}
  }
- let last;for(let i=rows.length-1;i>=0;i--){if(rows[i].t<c.endTime){last=rows[i];break;}}if(position)exit(last.c,last.t+MINUTE-1,'END');
- if(collect)equity.push({time:(c.endTime-1)/1000,value:cash});
- return {regime,scenario,metrics:{net:netSum,finalCapital:cash,returnPercent:(cash/c.capital-1)*100,trades:tradeCount,wins,losses,winRate:tradeCount?wins/tradeCount*100:null,profitFactor:grossLoss?grossWin/grossLoss:null,maxDrawdown:maxDD,maxDrawdownPercent:maxDDpct,minEquity,worstTrade:worst,meanHours:tradeCount?heldHours/tradeCount:0,fees,funding:fundingTotal,maxMarginUsed:maxUsed,worstFloatingLoss:maeWorst,marginExhaustions:exhaustions,rejectedDca,signals:signalsSeen,skipped,levelCounts},equity,months,trades,dropped};
+ let last;for(let i=rows.length-1;i>=0;i--){if(rows[i].t<c.endTime){last=rows[i];break;}}const ending=account(last?.c||0),openPosition=position?{id:'open',status:'OPEN',reason:'OPEN_END',side:position.dir>0?'LONG':'SHORT',openedAt:position.openedAt,closedAt:null,valuationAt:last.t+MINUTE-1,valuationPrice:last.c,entry:position.first,average:position.avg,exit:null,quantity:position.qty,net:null,unrealizedPnl:ending.unrealized,fees:position.fees,funding:position.funding,netContribution:ending.unrealized-position.fees+position.funding,mae:position.mae,levels:position.fills.length,fills:position.fills,signal:position.signal,trailingDetail:{activationPrice:position.activationPrice??null,activatedAt:position.activatedAt??null,bestPrice:position.best,stopPrice:position.trailing?position.best*(1-position.dir*c.callback/100):null,activationPercent:c.trailing,callbackPercent:c.callback},accountAtValuation:ending}:null;
+ if(collect)equity.push({time:(c.endTime-1)/1000,value:ending.equity});
+ return {regime,scenario,openPosition,metrics:{net:netSum,totalNet:ending.equity-c.capital,finalWallet:cash,finalCapital:ending.equity,unrealizedPnl:ending.unrealized,openPositions:openPosition?1:0,returnPercent:(ending.equity/c.capital-1)*100,trades:tradeCount,wins,losses,winRate:tradeCount?wins/tradeCount*100:null,profitFactor:grossLoss?grossWin/grossLoss:null,maxDrawdown:maxDD,maxDrawdownPercent:maxDDpct,minEquity,worstTrade:worst,meanHours:tradeCount?heldHours/tradeCount:0,fees,funding:fundingTotal,maxMarginUsed:maxUsed,worstFloatingLoss:maeWorst,worstFloatingLossPercent:maeWorst/c.capital*100,marginExhaustions:exhaustions,rejectedDca,signals:signalsSeen,skipped,levelCounts},equity,months,trades,dropped};
 }
 function runBacktest(rows,funding,input,now=Date.now()){
  const c=validateConfig(input,now);validateCandles(rows,c.startTime-DAY,c.endTime);
@@ -157,6 +156,6 @@ function runBacktest(rows,funding,input,now=Date.now()){
  const runs=regimes.flatMap(regime=>['OHLC','OLHC'].map(scenario=>simulate(rows,funding,c,regime,scenario,signal)));
  const candles=[];let hour;
  for(const b of rows){if(b.t<c.startTime||b.t>=c.endTime)continue;const t=Math.floor(b.t/3600000)*3600;if(!hour||hour.time!==t){hour={time:t,open:b.o,high:b.h,low:b.l,close:b.c};candles.push(hour);}else{hour.high=Math.max(hour.high,b.h);hour.low=Math.min(hour.low,b.l);hour.close=b.c;}}
- return {engineVersion:2,riskModel:'CROSS_ACCOUNT_V1',config:c,runs,candles,createdAt:now,limitations:['Velas de 1 minuto: OHLC y OLHC son dos escenarios ilustrativos, no límites garantizados.','Ejecución teórica: sin cola, llenados parciales ni reglas históricas de cantidad/precio.','CROSS de una cuenta con una sola posición: todo el capital respalda pérdidas. Presupuesto asigna el grid; margen inicial y reserva restringen reentradas. Mantenimiento fijo, sin escalas históricas, Mark Price, otras posiciones ni cargos reales de liquidación. No reproduce una liquidación exacta de Binance.','Funding histórico aplicado con precio de apertura de minuto como aproximación al nocional.','No es optimización ni validación fuera de muestra. No habilita órdenes reales.']};
+ return {engineVersion:3,riskModel:'CROSS_ACCOUNT_V1',config:c,runs,candles,createdAt:now,limitations:['Sin cierre por duración: al final del histórico, las posiciones abiertas se valoran sin inventar una ejecución ni comisión de salida.','Velas de 1 minuto: OHLC y OLHC son dos escenarios ilustrativos, no límites garantizados.','Ejecución teórica: sin cola, llenados parciales ni reglas históricas de cantidad/precio.','CROSS de una cuenta con una sola posición: todo el capital respalda pérdidas. Presupuesto asigna el grid; margen inicial y reserva restringen reentradas. Mantenimiento fijo, sin escalas históricas, Mark Price, otras posiciones ni cargos reales de liquidación. No reproduce una liquidación exacta de Binance.','Funding histórico aplicado con precio de apertura de minuto como aproximación al nocional.','No es optimización ni validación fuera de muestra. No habilita órdenes reales.']};
 }
 module.exports={validateConfig,validateCandles,signals,simulate,runBacktest,MINUTE,DAY};

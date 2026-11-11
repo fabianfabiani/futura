@@ -203,3 +203,13 @@ test('expired candidate never closes an unrelated changed position',async()=>{
  x.setPositions([{symbol:'BTCUSDT',quantity:'5',entryPrice:'101',updateTime:999999}]);await engine.runTrailing();
  assert.equal(x.calls.filter(c=>c.method==='POST'&&c.params.reduceOnly).length,0);
 });
+
+test('trailing retries a failed read before dispatch after cooldown, with only one close POST',async()=>{
+ const x=exchange(),engine=x.create();await engine.submit(trailingInput);trigger(engine);
+ const snapshot=x.client.snapshot;let fail=true;
+ x.client.snapshot=async()=>{if(fail)throw Error('temporary read timeout');return snapshot();};
+ await engine.runTrailing();assert.equal(x.trailing()[0].status,'REVIEW');assert.equal(x.trailing()[0].closeId,undefined);
+ fail=false;await engine.runTrailing();assert.equal(x.calls.filter(c=>c.method==='POST'&&c.params.reduceOnly).length,0);
+ x.trailing()[0].retryAfter=Date.now()-1;await engine.runTrailing();await engine.runTrailing();
+ assert.equal(x.trailing()[0].status,'FINISHED');assert.equal(x.calls.filter(c=>c.method==='POST'&&c.params.reduceOnly).length,1);
+});

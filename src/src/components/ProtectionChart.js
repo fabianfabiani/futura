@@ -1,3 +1,4 @@
+import ChartFrame from './ChartFrame';
 import { displayPrice } from '../services/displayNumbers';
 import React, { useEffect, useRef, useState } from 'react';
 import { Box, Typography } from '@mui/material';
@@ -53,12 +54,12 @@ export default function ProtectionChart({ position, group, receivedAt, busy, onM
     try { await onMove({ kind: chosen.kind, clientAlgoId: chosen.id, price }); }
     finally { waiting.current = false; setDraft(null); }
   }
-  return <Box sx={{ p: 2, bgcolor: '#101722', borderRadius: 2 }}>
+  return <ChartFrame title={'Protecciones · '+position.symbol}>{({expanded,control})=><Box sx={{ p: 2, bgcolor: '#101722', borderRadius: 2,...(expanded?{height:'100%',display:'flex',flexDirection:'column'}:{}) }}>{control}
     <Typography variant="h6">{position.symbol} · SL / TP en el gráfico</Typography>
     <Typography variant="body2">Arrastrá una línea y soltá para enviar el cambio. Precio de marca por consultas de cuenta; última consulta: {new Date(receivedAt).toLocaleTimeString()}.</Typography>
     <Typography variant="body2">Mover un nivel cancela y recrea esa protección: puede haber un intervalo sin ella. El TP fijo es independiente del trailing.</Typography>
     <svg ref={svg} viewBox="0 0 900 340" preserveAspectRatio="none" width="100%" height="340" aria-label="Gráfico editable de SL y TP"
-      style={{ touchAction: 'none', userSelect: 'none' }} onPointerMove={move} onPointerUp={end}
+      style={{ touchAction: 'none', userSelect: 'none',...(expanded?{flex:1,minHeight:220}:{}) }} onPointerMove={move} onPointerUp={end}
       onPointerCancel={() => { drag.current = null; setDraft(null); }}
       onLostPointerCapture={() => { if (drag.current) { drag.current = null; setDraft(null); } }}>
       {[0, 1, 2, 3, 4].map(i => <g key={i}><line x1="12" x2="895" y1={20 + i * 70} y2={20 + i * 70} stroke="#293343" />
@@ -81,5 +82,5 @@ export default function ProtectionChart({ position, group, receivedAt, busy, onM
     {change && <Typography color={change.phase === 'CONFIRMED' ? 'success.main' : 'warning.main'}>
       Cambio {change.kind}: {change.oldPrice} → {change.params.triggerPrice} · {change.phase} {change.error}
     </Typography>}
-  </Box>;
+  </Box>}</ChartFrame>;
 }

@@ -3,6 +3,12 @@ import BacktestingHelp from './BacktestingHelp';
 import { Paper, Typography } from '@mui/material';
 export default function Help() {
   return <Paper sx={{ p: 2, maxWidth: 850, mx: 'auto', '& p': { mb: 2 } }}>
+    <Typography variant="h6">Visibilidad y pantalla completa</Typography>
+    <Typography>Los tres puntos de la esquina superior derecha muestran u ocultan mercado, órdenes y posiciones. El ojito oculta los importes generales de cuenta durante esta sesión, también en Configuración; los resultados de cada operación siguen visibles. El saldo se muestra sin decimales, pero los cálculos conservan toda su precisión.</Typography>
+    <Typography>El icono de ampliar abre el mismo gráfico interactivo en toda la ventana. Volver o Escape recupera su tamaño normal, conservando el rango, intervalo y herramientas. En backtesting podés seleccionar e inspeccionar operaciones desde la vista ampliada; el gráfico conserva las velas históricas de una hora disponibles en esa prueba.</Typography>
+    <Typography variant="h6">Guardar configuración</Typography>
+    <Typography>Configuración mantiene los cambios pendientes al pasar entre Estrategia, Sonidos, Conexión y diagnóstico y Apariencia. Solo GUARDAR los aplica y conserva. Al salir podés Guardar, Descartar o Cancelar. El saldo REAL es de solo lectura y proviene de Binance; no forma parte del borrador. Las claves pendientes permanecen únicamente en memoria y se verifican y cifran al guardar. Los botones de prueba de audio permiten escuchar el borrador sin cambiar las opciones activas.</Typography>
+    <Typography>Los campos numéricos aceptan coma o punto decimal y las flechas permiten incrementarlos. Vaciar el multiplicador de distancia selecciona separación fija. Ocultar mercado, órdenes o posiciones solo cambia la presentación; el gráfico conserva su estado y las operaciones continúan.</Typography>
     <BacktestingHelp/>
     <Typography variant="h6">Del candidato a una alerta exclusiva</Typography>
     <Typography>Cuando una búsqueda supera los controles, Crear alerta para este par guarda una alerta apagada en Config. alertas. No necesitás repetir la prueba manual. Revisá presupuesto fijo en USDT, apalancamiento, grid, TP, SL, trailing y duración máxima; después activá la alerta, Escanear y Automático. Se usa CROSS y el máximo de posiciones de Config. operaciones. Las reglas y parámetros del candidato quedan conservados; para reemplazarlos eliminá la alerta y generá otra.</Typography>

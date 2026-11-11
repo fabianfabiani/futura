@@ -9,10 +9,33 @@ test('result retention is bounded to last eight completed runs',()=>{const {serv
 test('catalog excludes inactive/non USDT contracts and caches public calls',async()=>{let calls=0;const symbol=(s,extra={})=>({symbol:s,status:'TRADING',contractType:'PERPETUAL',quoteAsset:'USDT',marginAsset:'USDT',...extra});const {service:s}=setup(async url=>{calls++;return {ok:true,json:async()=>url.endsWith('exchangeInfo')?{symbols:[symbol('BTCUSDT'),symbol('BADUSDT',{status:'SETTLING'}),symbol('ZZUSDT')]}:[{symbol:'ZZUSDT',quoteVolume:'123'}]};});const [a,b]=await Promise.all([s.catalog(),s.catalog()]);assert.equal(calls,2);assert.deepEqual(a.symbols.map(s=>s.symbol),['BTCUSDT','ZZUSDT']);assert.equal(a,b);await s.catalog();assert.equal(calls,2);});
 test('optimizer validates ranges before launching, shares lock and persists search result',async()=>{
  const {service:s,workers:w}=setup(),config={...base,start:'2024-01-01',end:'2024-12-31'},search={maxCandidates:4,minTrades:20,maxDrawdown:20,ranges:{orders:{min:2,max:4,step:1}}};
- assert.throws(()=>s.optimize({config,search:{...search,maxCandidates:999}}));assert.equal(w.length,0);
+ assert.throws(()=>s.optimize({config,search:{...search,maxCandidates:2049}}));assert.equal(w.length,0);
  s.optimize({config,search});assert.equal(w[0].options.workerData.search.maxCandidates,4);assert.throws(()=>s.start(base),/curso/);
  w[0].emit('message',{type:'progress',message:'Ajuste 1/4'});assert.equal(s.state().message,'Ajuste 1/4');
  w[0].emit('message',{type:'result',result:{config,kind:'ROBUST_SEARCH',search:{passed:false}}});
  assert.equal(s.results()[0].kind,'ROBUST_SEARCH');assert.match(s.state().message,/ningún/);
  s.optimize({config,search});await s.cancel();assert.equal(w[1].terminated,true);
+});
+
+test('deleting a result changes only that result, retaining other results and profiles',()=>{
+ const {service:s,workers:w,values}=setup();const profile=s.saveProfile({name:'Keep',config:base});
+ const a=s.start(base);w.at(-1).emit('message',{type:'result',result:{config:base,createdAt:1}});
+ const b=s.start(base);w.at(-1).emit('message',{type:'result',result:{config:base,createdAt:2}});
+ assert.throws(()=>s.deleteResult(null),/inválido/);assert.throws(()=>s.deleteResult('missing'),/disponible/);
+ s.deleteResult(b.id);assert.equal(s.state().status,'IDLE');assert.deepEqual(s.results().map(x=>x.id),[a.id]);assert.deepEqual(s.profiles(),[profile]);
+ assert.deepEqual([...values.keys()].sort(),['profiles','results']);assert.throws(()=>s.result(b.id),/disponible/);
+ s.start(base);s.deleteResult(a.id);assert.equal(s.state().status,'RUNNING');w.at(-1).emit('message',{type:'result',result:{config:base,createdAt:3}});assert.equal(s.results().length,1);
+});
+
+test('technical deadline terminates worker and never stores late result',async()=>{
+ const values=new Map();let w;class FakeWorker extends EventEmitter{constructor(){super();w=this;}async terminate(){this.terminated=true;this.emit('exit',1);return 1;}}
+ const s=createBacktestService({directory:'.verify-backtest',store:{get:(k,d)=>values.get(k)||d,set:(k,v)=>values.set(k,v)},WorkerImpl:FakeWorker,maxRunMs:10});
+ s.start(base);await new Promise(r=>setTimeout(r,35));assert.equal(w.terminated,true);assert.equal(s.state().status,'ERROR');assert.match(s.state().message,/2 horas/);w.emit('message',{type:'result',result:{config:base}});assert.equal(s.results().length,0);
+});
+test('cancel interrupts a busy real worker and retains memory cap for expanded search',async()=>{
+ const {Worker}=require('node:worker_threads');let options;
+ class BusyWorker extends Worker{constructor(file,o){options=o;super('while(true){Math.sqrt(Math.random())}',{eval:true,resourceLimits:o.resourceLimits});}}
+ const s=createBacktestService({directory:'.verify-backtest',store:{get:(k,d)=>d,set:()=>{}},WorkerImpl:BusyWorker});
+ s.optimize({config:{...base,start:'2024-01-01',end:'2024-12-31'},search:{maxCandidates:2048,ranges:{factor:{min:1,max:2,step:.01},tp:{min:1,max:11,step:.1}}}});
+ assert.equal(options.resourceLimits.maxOldGenerationSizeMb,768);const start=Date.now();await s.cancel();assert.ok(Date.now()-start<5000);assert.equal(s.state().status,'CANCELED');
 });

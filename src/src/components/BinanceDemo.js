@@ -1,3 +1,4 @@
+import SensitiveAmount from './BalanceVisibility';
 import { displayPrice, displayMoney } from '../services/displayNumbers';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, Box, Button, Checkbox, FormControlLabel, Paper, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, TextField, Typography } from '@mui/material';
@@ -210,7 +211,7 @@ export default function BinanceDemo({ autoRefresh = false }) {
     {error && <Alert severity="error">{error}</Alert>}
     {data && <Paper sx={{ p: 2 }}>
       <Typography>Última consulta correcta: {new Date(data.receivedAt).toLocaleString()} · {sync ? 'actualización automática activa' : 'actualización manual'}</Typography>
-      {data.assets.map(a => <Typography key={a.asset}>{a.asset}: saldo {displayMoney(a.walletBalance)} · disponible {displayMoney(a.availableBalance)} · PnL {displayMoney(a.unrealizedProfit)}</Typography>)}
+      {data.assets.map(a => <Typography key={a.asset}>{a.asset}: saldo <SensitiveAmount value={a.walletBalance} integer/> · disponible <SensitiveAmount value={a.availableBalance}/> · PnL {displayMoney(a.unrealizedProfit)}</Typography>)}
       <Typography variant="h6" sx={{ mt: 2 }}>Posiciones abiertas: {data.positions.length}</Typography>
       <TableContainer><Table size="small"><TableHead><TableRow>
         {['Par', 'Lado', 'Cantidad', 'Entrada', 'Precio de marca', 'PnL', ''].map((label, i) => <TableCell key={i}>{label}</TableCell>)}

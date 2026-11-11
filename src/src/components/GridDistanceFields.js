@@ -4,8 +4,9 @@ import EditableField from './EditableField';
 
 export default function GridDistanceFields({step,initial,multiplier,onStep,onInitial,onMultiplier,disabled=false,fixedDraft=false,compact=false}) {
  const progressive=multiplier!==''&&multiplier!==undefined&&multiplier!==null;
- const field=(label,value,onChange,inactive=false,help)=> <TextField size="small" label={label} value={value??''}
-  disabled={disabled||inactive} helperText={compact?undefined:help} inputProps={{inputMode:'decimal'}}
+ const Field=fixedDraft?EditableField:TextField;
+ const field=(label,value,onChange,inactive=false,help)=> <Field type={fixedDraft?"number":"text"} {...(fixedDraft?{allowEmpty:label==='Multiplicador de distancia'}:{})} size="small" InputLabelProps={{shrink:true}} label={label} value={value??''}
+  disabled={disabled||inactive} helperText={compact?undefined:help} inputProps={{inputMode:'decimal',min:label==='Multiplicador de distancia'?.9:.00000001,max:label==='Multiplicador de distancia'?1.3:undefined,step:.01}}
   sx={inactive?{'& .MuiInputBase-root':{bgcolor:'action.disabledBackground'}}:undefined}
   onChange={e=>onChange(e.target.value.replace(',','.'))}/>;
  return <>

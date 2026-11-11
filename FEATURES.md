@@ -275,3 +275,70 @@ TP/SL en una fila, casilla Trailing TP y Back (%) debajo, sin sustituir el formu
 - Límites: una posición simulada a la vez, precio de velas en lugar de Mark Price, mantenimiento constante sin tramos históricos ni deducciones, sin cartera concurrente, colas, parciales, comisiones especiales de liquidación ni ADL. Reservas y cancelación de DCA son aproximaciones explícitas. No es una réplica exacta de Binance.
 - Referencia: https://www.binance.com/en/support/faq/detail/360033525271 y https://www.binance.com/en/support/faq/detail/b3c689c1f50a44cabb3a84e663b81d93
 - Tecnología: simulador Node.js puro, interfaz React/MUI; resultados JSON existentes de electron-store guardan modelo y detalle. No añade servicio, base ni biblioteca.
+
+
+## 1.3.22 — entrega local: puntos 3, 4 y 5 del documento
+- Resultados: botón Eliminar por prueba en el selector, confirmación con par/período/fecha de ejecución. IPC `futura-backtest:deleteResult` valida origen y elimina solo el id de `backtesting-research.results`; no toca perfiles, alertas ni archivos en caché. La lista se actualiza inmediatamente; se limpia la selección eliminada y el estado DONE que apuntaba a ella. Cancelar no borra nada.
+- Peor pérdida flotante: tooltip y Ayuda; pérdida no realizada máxima de cada simulación en USDT y % del capital inicial. Se distingue del neto realizado de ciclos cerrados.
+- Motor 3: se ignora y elimina `maxHours` de nuevas configuraciones y rangos; ya no hay salidas TIME ni END. TP, trailing, SL y CROSS siguen vigentes. Configuraciones/resultados antiguos almacenados no se reescriben; al repetirlos se usa el motor nuevo.
+- Fin de muestra: `openPosition` separado de `trades`, estado OPEN/OPEN_END, precio/fecha de valoración, sin exit, closedAt ni net realizado. No cobra comisión ficticia de salida ni cuenta como cierre/acierto. Tabla seleccionable y gráfico solo muestran flechas de entradas, sin inventar una salida.
+- Contabilidad: metrics.net = neto de ciclos cerrados; finalWallet = saldo tras fees/funding pagados; unrealizedPnl = flotante bruto abierto; finalCapital = patrimonio (saldo + flotante); totalNet = patrimonio final menos capital inicial. En la posición abierta, netContribution = flotante − fees + funding, para reconciliar totalNet = net + netContribution. Equity final y drawdown incluyen exposición abierta.
+- Búsqueda: cada tramo empieza independiente, no arrastra posiciones; las abiertas se valoran, no se cierran. Se exigen neto realizado positivo, cambio total del patrimonio positivo y cero agotamientos en ambos recorridos. Posiciones pendientes añaden advertencia; no inflan aciertos.
+- Dependencia de exportación: candidatos nuevos sin maxHours omiten el campo opcional para no generar NaN. Candidatos antiguos y alertas existentes mantienen sus valores. No se modificó motor de operaciones reales, credenciales ni sesiones de trading.
+- Punto 6: solo referencia visual recibida, pendiente de implementar; no se compactó la cabecera ni se movió el resumen. No publicar en GitHub esta entrega.
+- Tecnología: React/MUI (confirmación y tooltip), puente IPC Electron con origen validado, simulador Node.js; persiste en el JSON existente de electron-store. No agrega dependencias.
+
+
+## 1.3.23 — Resultados compactos (puntos 6 y 7, local)
+Selector de prueba a la izquierda y parámetros exactos de result.config a la derecha, con distribución adaptable. Se eliminan cabeceras y explicaciones repetidas; Ayuda reúne la guía. Gráficos en paralelo en escritorio y tabla con scroll propio. React/MUI y CSS Grid; sin cambios en el motor, cálculos ni operación real. Sin publicación en GitHub.
+
+
+## 1.3.24 — Backtesting, puntos 8–10 (local)
+Límite editable 2–2048 combinaciones, total/proporción y muestreo reproducible, confirmación de carga >256. Worker con heap 768 MB, cancelación por terminate y plazo técnico 2 h. Rangos con máximo vacío toman mínimo; paso fijo no se exige al valor único. Navegación persistida en fs-backtest-navigation-v1 (localStorage): resultado, escenario, paginación y scroll, sin relanzar pruebas. Polling distingue nueva finalización de resultado histórico seleccionado. No cambia órdenes reales ni credenciales. Sin GitHub.
+
+
+## 1.3.25 — Confirmación de reentradas (local)
+Native grid deriva precio medio solo de cumQuote/ejecutedQty confirmados cuando avgPrice falta o es cero. Si POST aceptado no incluye esa evidencia, consulta GET por el mismo clientOrderId antes de pausar; nunca repite POST ni inventa precio de ejecución con el límite solicitado. Pruebas de lotes completos, consulta por id y falta de evidencia. Rechazo -2015 de Binance sigue requiriendo revisar clave/IP/permisos; no se elude autenticación. Sin GitHub.
+
+El despliegue nativo ya no depende de la disponibilidad inmediata de userTrades después de una entrada. Mantiene las comprobaciones de identidad de posición, cuenta, protección, fondos y órdenes pendientes, y concilia cada nivel por clientOrderId. El modo local anterior conserva su comprobación de última ejecución.
+
+## 1.3.26 — Grid y aportes con trailing activo
+- El grid admite trailing ACTIVE vinculado al mismo ciclo, sin reiniciar su mejor precio. Cierres disparados o ambiguos siguen requiriendo conciliación.
+- Antes de sumar una orden se actualizan las protecciones del par desde Binance, incluyendo cancelaciones y reemplazos externos.
+- Un REVIEW causado por una lectura transitoria solo se recupera si posición y ciclo coinciden exactamente, sin cierre enviado o disparado.
+- Caso AGTUSDT 11/11: entrada 09:45 bloqueada por trailing iniciado; ciclo LONG 10:15 registró siete reentradas posteriormente canceladas. No se enviaron órdenes reales de prueba.
+
+## Corrección de apalancamiento automático — implementación y pruebas locales
+- Búsqueda descendente desde el máximo solicitado hasta 1x, independiente del valor anterior en Binance. Candidatos calculados sin escrituras de red.
+- Plan completo para LONG/SHORT: G1 y reentradas, distribución por factor, distancias fijas/progresivas, redondeos y cantidades del contrato, comisiones y presupuesto. Se comprueban tanto el plan previo como la distribución nativa del presupuesto restante.
+- Comprobación de exposición acumulada a cada precio y del total de cantidades al precio de marca usado por los controles existentes; no se retiran controles de riesgo.
+- Solo se aplica el candidato seleccionado y se consulta la configuración después de cada cambio. Timeout confirmado mediante lectura no genera otro POST.
+- Relectura de tramos, tope confirmado, contrato, precio, saldo y costos después del cambio y antes de G1. Si dejan de ser válidos se omite; no se reduce el presupuesto ni el número de niveles.
+- Preferencias por símbolo: máximo solicitado, efectivo confirmado y margen. Campo de máximo separado de «Binance: Nx». Diagnósticos visibles y registro local acotado a 200 eventos.
+- Sin órdenes reales, sin reiniciar la app ni reemplazar portable, sin cambio de rama y sin GitHub.
+
+
+## 1.3.28 — Configuración con guardado manual e interfaz
+- Cuatro tarjetas siempre abiertas y navegación Estrategia / Sonidos / Conexión y diagnóstico / Apariencia.
+- Borrador React en memoria: GUARDAR valida y persiste; navegar fuera exige Guardar / Descartar / Cancelar. El motor recibe exclusivamente los valores confirmados; conserva cambios concurrentes de modo/automático. No se importan valores de la referencia visual.
+- Noticias y credenciales se editan en el mismo borrador; credenciales se verifican al confirmar y conservan el almacenamiento cifrado existente. Pruebas de audio no guardan ajustes.
+- EditableField agrega botones ▲▼ con coma/punto decimal, límites, incrementos y teclado. Binance sigue suministrando saldo de solo lectura.
+- Paneles de Operar se ocultan completos mediante CSS Grid, opacidad e inert, sin desmontar gráfico ni ticket. Configuración: 190 ms; paneles: 230 ms; respeta prefers-reduced-motion.
+- Validación y pruebas en configurationValidation, OperationsSettings, EditableField y TradingLayout. Sin cambios al envío de órdenes de Binance.
+
+### Archivos de esta entrega y comprobaciones
+- Interfaz: `src/src/App.js`, `src/src/components/OperationsSettings.js`, `Navigation.js`, `EditableField.js`, `GridDistanceFields.js`, `Settings.js`, `Trading.js`, `News.js`, `BinanceConnection.js`, `Help.js`.
+- Estado y validación: `src/src/components/useConfigurationGuard.js`, `src/src/services/configurationValidation.js`, `src/src/context/TradingContext.js`, `NewsContext.js`.
+- Pruebas: `OperationsSettings.test.js`, `EditableField.test.js`, `TradingLayout.test.js`, `Navigation.test.js`, `RealAccountContext.test.js`, `configurationValidation.test.js`.
+- Documentación y versión: `FEATURES.md`, `ARQUITECTURA.md`, `package.json`, `package-lock.json`.
+- Resultado: 498 pruebas backend + 389 interfaz (887). Compilación de producción y portable correctos. Verificación aislada Electron de GUARDAR, navegación interna, Cancelar, Atrás y Descartar; vistas 760/1366/1920 px sin desbordamiento horizontal. Se cotejaron 157 archivos del ejecutable, manifiesto y SHA256. No se enviaron órdenes reales ni se publicó en GitHub.
+
+
+## 1.3.29 — Visibilidad compacta y gráficos ampliables
+- Tres puntos accesibles en la esquina superior derecha alternan Mercado, Órdenes y Posiciones, con tooltip y estado pulsado. Se retiraron los tres botones de texto.
+- Saldo REAL mostrado sin decimales (solo formato). Ojito compartido oculta saldo, disponible y margen agregado, incluida Configuración y vista de cuenta. Preferencia de sesión en memoria; no modifica importes, estrategias, cálculos ni resultados por operación. Los capitales del backtesting son simulados y siguen visibles para investigar.
+- ChartFrame compartido amplía en vivo dentro de toda la ventana, sin portales ni duplicar/desmontar gráficos. Volver/Escape, foco y bloqueo de scroll. Aplicado a Operar, precio/patrimonio del backtesting, Estadísticas y gráfico de protecciones.
+- Lightweight Charts mantiene el rango visible al redimensionar; ambos hosts del backtesting tienen ResizeObserver. Selección e inspección de operaciones disponible en pantalla completa; cambiar la operación ya no recrea ambas instancias.
+- Archivos principales: BalanceVisibility.js, ChartFrame.js, Trading.js, OperationsSettings.js, BinanceDemo.js, CandleChart.js, BacktestCharts.js, Backtesting.js, Statistics.js, ProtectionChart.js; pruebas de visibilidad, expansión y continuidad de instancia. Sin órdenes de prueba reales.
+
+- Validación 1.3.29: 498 pruebas backend + 390 interfaz (888), compilación de producción y revisión visual aislada en Electron. Expansión a 1366×900, inspección de operaciones y Escape conservan el mismo canvas. Sin acceso a Binance en la prueba visual.

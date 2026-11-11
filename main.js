@@ -59,7 +59,7 @@ const trailing = createTrailing({ now: () => demo.serverNow(), store: {
 const dca = createDcaState({ store: { get: () => orderStore.get('dcaPlans', []), set: value => orderStore.set('dcaPlans', value) } });
 let mainWindow;
 require('./portability-diagnostics').registerDiagnostics({ipcMain,app,safeStorage,allowedURL,getWindow:()=>mainWindow,environment:runtime.environment});
-const orders = createDemoOrders({ credentialBinding:()=>{
+const orders = createDemoOrders({ symbolSettingsStore:{get:()=>orderStore.get('symbolLeveragePreferences',{}),set:v=>orderStore.set('symbolLeveragePreferences',v)}, leverageDiagnosticStore:{get:()=>orderStore.get('leverageDiagnostics',[]),set:v=>orderStore.set('leverageDiagnostics',v)}, credentialBinding:()=>{
  const pair=credentials(),fingerprint=pair.apiKey&&createHash('sha256').update(pair.apiKey).digest('hex');
  const revision=orderStore.get('credentialRevision',0);
  return fingerprint&&fingerprint===orderStore.get('keyFingerprint',null)?{fingerprint,revision,initialBinding:revision<=1&&!orderStore.get('legacyBindingUncertain',false)&&orderStore.get('credentialArchives',[]).length===0}:null;

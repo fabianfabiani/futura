@@ -94,3 +94,11 @@ test('external entry, wrong side, symbol and hedge orders still block additions'
   await assert.rejects(f.orders.submit(f.input),/pendientes/);assert.equal(f.posts.length,0);assert.equal(f.pending(),null);
  }
 });
+
+test('addition refreshes canceled protection from Binance before validation',async()=>{
+ const f=await fixture();const group=f.protection.active('BTCUSDT');
+ // User canceled one exit remotely; the remaining exit must not become a stale blocker.
+ f.algos.get(group.legs.find(l=>l.kind==='TP').params.clientAlgoId).algoStatus='CANCELED';
+ await f.orders.submit(f.input);assert.equal(f.posts.length,1);assert.equal(f.pending(),null);
+ assert.equal(f.protection.active('BTCUSDT').legs.find(l=>l.kind==='TP').status,'CANCELED');
+});

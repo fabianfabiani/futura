@@ -1,6 +1,6 @@
 const test=require('node:test'),assert=require('node:assert/strict');
 const {validateConfig,runBacktest,signals,simulate,DAY,MINUTE}=require('./backtest-engine');
-const {validateSearch,candidates,splitPeriods,summary,searchRobust}=require('./backtest-search');
+const {validateSearch,candidates,splitPeriods,summary,searchRobust,qualifies}=require('./backtest-search');
 const base={symbol:'BTCUSDT',start:'2025-01-02',end:'2025-05-01',mode:'FAST',capital:1000,budget:100,leverage:2,orders:3,step:2,factor:1.2,tp:1,sl:20,trailing:0,callback:.02,maxHours:24,fee:.05,slippage:.03,maintenance:.5,minVolume:0,minPrice:0,moveMin:.3,moveMax:6,fastHours:2,slowHours:5,surge:1,cooldown:0};
 const search={maxCandidates:8,minTrades:20,maxDrawdown:20,ranges:{orders:{min:2,max:4,step:1}}};
 function bars(c){return Array.from({length:(c.endTime-c.startTime+DAY)/MINUTE},(_,i)=>({t:c.startTime-DAY+i*MINUTE,o:100,h:100,l:100,c:100,v:1000}));}
@@ -12,7 +12,7 @@ test('ranges are bounded, reproducible and invalid risk combinations are exclude
  const c=validateConfig(base),s=validateSearch(c,{...search,maxCandidates:4,ranges:{orders:{min:1,max:8,step:1},step:{min:1,max:4,step:1}}});
  assert.deepEqual(candidates(c,s),candidates(c,s));assert.equal(candidates(c,s).sampled,4);assert.equal(candidates(c,s).exhaustive,false);
  const invalid=candidates(c,validateSearch(c,{...search,ranges:{step:{min:10,max:11,step:1}}}));assert.equal(invalid.configs.length,0);assert.equal(invalid.invalid,2);
- for(const patch of [{maxCandidates:257},{ranges:{capital:{min:1,max:2,step:1}}},{ranges:{step:{min:1,max:3,step:0}}}])assert.throws(()=>validateSearch(c,{...search,...patch}));
+ for(const patch of [{maxCandidates:2049},{ranges:{capital:{min:1,max:2,step:1}}},{ranges:{step:{min:1,max:3,step:0}}}])assert.throws(()=>validateSearch(c,{...search,...patch}));
  assert.throws(()=>validateSearch({...base,end:'2025-02-02'},search),/120/);
 });
 test('split dates are chronological, disjoint and cover the requested period',()=>{
@@ -44,7 +44,7 @@ test('metrics-only simulation is financially identical to detailed simulation',(
  const c=validateConfig({...base,end:'2025-01-02',moveMin:4,moveMax:6,surge:80}),rows=bars(c);
  rows[1440]={...rows[1440],o:185,h:185,l:185,c:185};rows[1410]={...rows[1410],o:176.2,h:176.2,l:176.2,c:176.2};
  const sig=signals(rows,c),a=simulate(rows,[],c,'FAST','OHLC',sig),b=simulate(rows,[],c,'FAST','OHLC',sig,{collect:false});
- assert.ok(a.metrics.trades>0);assert.deepEqual(a.metrics,b.metrics);assert.equal(b.trades.length,0);assert.equal(b.equity.length,0);
+ assert.ok(a.metrics.trades>0||a.openPosition);assert.deepEqual(a.metrics,b.metrics);assert.equal(b.trades.length,0);assert.equal(b.equity.length,0);
  assert.deepEqual(runBacktest(rows,[],c).runs[0].metrics,a.metrics);
 });
 test('automatic limit follows inclusive ranges and remains bounded for large grids',()=>{
@@ -73,4 +73,25 @@ test('directional search explores minute windows and ignores obsolete regime ran
  const configs=candidates(c,s).configs;assert.deepEqual(configs.map(x=>x.windowMinutes).sort((a,b)=>a-b),[29,30,31]);assert.ok(configs.every(x=>x.mode==='BOTH'));
  const result=await searchRobust(bars(c),[],c,{autoLimit:true,ranges:{windowMinutes:{min:29,max:31,step:1}}});
  assert.equal(result.runs.length,2);assert.equal(result.config.mode,'BOTH');assert.equal(result.search.passed,false);
+});
+
+test('search ignores obsolete duration ranges and does not approve concealed floating losses',()=>{
+ const c=validateConfig(base),s=validateSearch(c,{...search,ranges:{orders:{min:2,max:3,step:1},maxHours:{min:1,max:9999,step:1}}});
+ assert.equal(s.combinations,2);assert.equal(s.ranges.maxHours,undefined);
+ assert.equal(qualifies({net:20,equityNet:-10,exhaustions:0,drawdown:5}),false);
+ assert.equal(qualifies({net:0,equityNet:20,exhaustions:0,drawdown:5}),false);
+ assert.equal(qualifies({net:20,equityNet:10,exhaustions:1,drawdown:5}),false);
+ assert.equal(qualifies({net:20,equityNet:10,exhaustions:0,drawdown:5}),true);
+});
+
+test('expanded sampling is bounded, reproducible and never materializes theoretical product',()=>{
+ const c=validateConfig(base),s=validateSearch(c,{maxCandidates:2048,ranges:{factor:{min:1,max:2,step:.01},moveMin:{min:.1,max:10.1,step:.1},tp:{min:1,max:11,step:.1}}});
+ const a=candidates(c,s);assert.equal(s.combinations,1030301);assert.equal(a.sampled,2048);assert.deepEqual(a,candidates(c,s));assert.ok(a.configs.length<=2048);
+ assert.throws(()=>validateSearch(c,{...s,maxCandidates:2049}),/2048/);
+});
+test('empty maximum fixes minimum without requiring step but non-fixed range requires valid step',()=>{
+ const c=validateConfig(base),r={orders:{min:2,max:3,step:1},tp:{min:2,max:''}};
+ const s=validateSearch(c,{maxCandidates:10,ranges:r});assert.deepEqual(s.ranges.tp.values,[2]);assert.equal(s.combinations,2);
+ for(const step of [undefined,'',0,-1])assert.throws(()=>validateSearch(c,{maxCandidates:10,ranges:{tp:{min:1,max:2,step}}}),/Rango/);
+ assert.throws(()=>validateSearch(c,{maxCandidates:10,ranges:{tp:{min:'',max:''}}}),/Rango/);
 });

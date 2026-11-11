@@ -8,8 +8,12 @@ function createNativeGrid({client,save,list,protection,trailing,n,text,S,identit
   validateOrder(r,{...l,executedQty:'0'},o);
   // A delayed exchange response cannot undo an already confirmed fill.
   if(n(o.executedQty)<n(l.executedQty||'0') || (l.exchangeStatus==='FILLED'&&o.status!=='FILLED'))return o;
-  const avgPrice=o.avgPrice??(n(o.executedQty)===0n?'0':null);
-  if(avgPrice===null)throw Error('Falta el precio ejecutado de la reentrada.');
+  const filled=n(o.executedQty);
+  // Some order acknowledgements omit avgPrice. Only derive it from actual
+  // cumulative execution value, never from the requested limit price.
+  let avgPrice=filled===0n?'0':o.avgPrice;
+  if(filled>0n&&(avgPrice==null||n(avgPrice)===0n)&&o.cumQuote!=null&&n(o.cumQuote)>0n)avgPrice=text(n(o.cumQuote)*S/filled);
+  if(avgPrice==null||(filled>0n&&n(avgPrice)===0n))throw Object.assign(Error('Falta el precio ejecutado de la reentrada; pendiente de consultar la misma orden.'),{code:'MISSING_EXECUTION_PRICE'});
   n(avgPrice);
   Object.assign(l,{orderId:o.orderId,exchangeStatus:o.status,executedQty:o.executedQty,executionPrice:avgPrice,cumQuote:o.cumQuote??text(n(avgPrice)*n(o.executedQty)/S),status:o.status==='FILLED'?'FILLED':terminal.has(o.status)?(n(o.executedQty)?'PARTIAL':'UNFILLED'):'PENDING'});
   save(r);return o;
@@ -54,7 +58,10 @@ function createNativeGrid({client,save,list,protection,trailing,n,text,S,identit
    const results=await Promise.allSettled(waiting.slice(i,i+3).map(async l=>{
    if(r.credentialRevision!==credentialRevision())throw Error('Cambió la cuenta del grid.');
    l.status='SENDING';l.sentAt=now();save(r);
-   try{remember(r,l,await client.signed('/fapi/v1/order',{symbol:r.symbol,side:r.direction==='LONG'?'BUY':'SELL',positionSide:'BOTH',type:'LIMIT',timeInForce:'GTC',quantity:l.quantity,price:l.price,newClientOrderId:l.clientOrderId,newOrderRespType:'RESULT'},'POST'));}
+   try{
+    const response=await client.signed('/fapi/v1/order',{symbol:r.symbol,side:r.direction==='LONG'?'BUY':'SELL',positionSide:'BOTH',type:'LIMIT',timeInForce:'GTC',quantity:l.quantity,price:l.price,newClientOrderId:l.clientOrderId,newOrderRespType:'RESULT'},'POST');
+    try{remember(r,l,response);}catch(error){if(error.code!=='MISSING_EXECUTION_PRICE')throw error;await query(r,l);}
+   }
    catch(e){
     l.status=e.definitiveRejection?'REJECTED':'UNKNOWN';if(e.definitiveRejection)l.exchangeStatus='REJECTED';
     save(r);throw e;

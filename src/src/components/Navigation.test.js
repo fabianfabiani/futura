@@ -13,7 +13,7 @@ test('destaca solo la sección actual y cambia modo sin activar automático', ()
   const host = document.createElement('div'); const root = createRoot(host);
   act(() => root.render(<MemoryRouter initialEntries={['/operation-settings']} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}><Navigation /></MemoryRouter>));
   expect(host.querySelectorAll('a[aria-current="page"]')).toHaveLength(1);
-  expect(host.querySelector('a[aria-current="page"]').textContent).toBe('Config. operaciones');
+  expect(host.querySelector('a[aria-current="page"]').textContent).toBe('Configuración');
   expect(host.textContent).not.toMatch(/Precios en vivo|Activar audio|Cuenta Binance|grids sin entrada/);
   act(() => [...host.querySelectorAll('button')].find(b => b.textContent === 'Real').click());
   expect(mockSet).toHaveBeenCalledWith({ mode: 'REAL', autoByAlerts: false });

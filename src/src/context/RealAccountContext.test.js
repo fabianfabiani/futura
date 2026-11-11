@@ -32,7 +32,7 @@ test('notifies only disappearance after successful snapshots, not initial load, 
 });
 test('operation settings uses authenticated futures wallet, stays read-only and labels stale data', async () => {
  await act(async () => root.render(<RealAccountProvider><Probe /><OperationsSettings /></RealAccountProvider>));
- const field = host.querySelector('input[value="1209.79"]');
+ const field = host.querySelector('input[value="1.210"]');
  expect(field).not.toBeNull(); expect(field.readOnly).toBe(true);
  expect(host.textContent).not.toContain('Cuenta Binance Futures');
  act(() => field.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowUp',bubbles:true})));
@@ -40,7 +40,7 @@ test('operation settings uses authenticated futures wallet, stays read-only and 
  window.binanceDemo.snapshot.mockResolvedValue({ok:false,error:'Sin conexión'});
  await act(async () => jest.advanceTimersByTime(10000));
  expect(host.textContent).toContain('Saldo sin actualizar');
- expect(host.querySelector('input[value="1209.79"]')).not.toBeNull();
+ expect(host.querySelector('input[value="1.210"]')).not.toBeNull();
 });
 
 test('returning to the app refreshes externally replaced orders without waiting for polling',async()=>{

@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Alert, Box, Button, Checkbox, FormControlLabel, TextField, Typography } from '@mui/material';
-export default function BinanceConnection({ onConnected, symbol = 'BTCUSDT' }) {
+export default function BinanceConnection({ onConnected, symbol = 'BTCUSDT', commitRef, onDirty, discardToken }) {
   const [status, setStatus] = useState(null), [apiKey, setKey] = useState(''), [secret, setSecret] = useState('');
   const [replace, setReplace] = useState(false), [diagnosis, setDiagnosis] = useState(null);
   const [support,setSupport]=useState(null),[supportBusy,setSupportBusy]=useState(false),[copied,setCopied]=useState(false);
@@ -16,16 +16,21 @@ export default function BinanceConnection({ onConnected, symbol = 'BTCUSDT' }) {
     }).catch(() => { if (active) setError('No se pudo consultar la conexión local.'); });
     return () => { active = false; };
   }, []);
+  useEffect(()=>{onDirty?.(!!(apiKey||secret||replace));},[apiKey,secret,replace,onDirty]);
+  useEffect(()=>{if(discardToken){setKey('');setSecret('');setReplace(false);}},[discardToken]);
   const save = async () => {
+    if(commitRef&&!apiKey&&!secret&&!replace)return;
+    if(!apiKey.trim()||!secret.trim()||!status?.protectedStorage||status?.environment!=='REAL')throw Error('Completá ambas claves y comprobá que el almacenamiento protegido esté disponible.');
     setBusy(true); setError(''); setMessage(''); setDiagnosis(null);
     try {
       const result = await window.binanceDemo.saveCredentials({ apiKey: apiKey.trim(), secret: secret.trim(), replace });
       if (!result.ok) throw Error(result.error);
       setKey(''); setSecret(''); setStatus(old => ({ ...old, saved: true }));
       setReplace(false); setMessage(result.data?.replaced ? 'Claves reemplazadas. Registros anteriores archivados por separado. Lectura verificada; falta comprobar la operativa.' : 'Lectura de cuenta y órdenes verificada. Claves protegidas guardadas. Esto no confirma todavía el permiso de envío.'); onConnected?.();
-    } catch (e) { setError(e.message); }
+    } catch (e) { setError(e.message); if(commitRef)throw e; }
     finally { setBusy(false); }
   };
+  if(commitRef)commitRef.current=save;
   const diagnose = async () => {
     setBusy(true); setError(''); setDiagnosis(null);
     try {
@@ -45,7 +50,7 @@ export default function BinanceConnection({ onConnected, symbol = 'BTCUSDT' }) {
       {status?.saved && <FormControlLabel control={<Checkbox checked={replace} disabled={busy} onChange={e => setReplace(e.target.checked)} />} label="Reemplazar la clave anterior" />}
       {replace && <Typography variant="caption">Se verificará la nueva clave. Requiere no tener ciclos locales activos ni posiciones u órdenes en la cuenta consultada. Los registros anteriores se archivan por separado; no se cierran ni cancelan operaciones.</Typography>}
       <Box sx={{display:'flex',gap:1,flexWrap:'wrap'}}>
-      <Button variant="contained" disabled={busy || !apiKey.trim() || !secret.trim() || !status?.protectedStorage || status?.environment !== 'REAL'} onClick={save}>{busy ? 'Comprobando cuenta…' : 'Verificar y guardar claves'}</Button>
+      {!commitRef&&<Button variant="contained" disabled={busy || !apiKey.trim() || !secret.trim() || !status?.protectedStorage || status?.environment !== 'REAL'} onClick={save}>{busy ? 'Comprobando cuenta…' : 'Verificar y guardar claves'}</Button>}
       <Button disabled={busy || !status?.saved || status?.environment !== 'REAL'} onClick={diagnose}>Diagnóstico de conexión</Button>
       <Button disabled={busy||!window.binanceDemo?.reconcile} onClick={async()=>{setBusy(true);setError('');setMessage('');try{const r=await window.binanceDemo.reconcile();if(!r.ok)throw Error(r.error||'No se pudo verificar.');setMessage('Verificación terminada. Revisá el estado actualizado de las órdenes.');onConnected?.();}catch(e){setError(e.message);}finally{setBusy(false);}}}>Verificar última orden</Button>
       {window.futuraSupport&&<Button disabled={supportBusy} onClick={portability}>{supportBusy?'Comprobando…':'Diagnóstico del portable'}</Button>}

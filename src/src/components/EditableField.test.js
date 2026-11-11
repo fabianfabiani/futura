@@ -27,3 +27,10 @@ test('enter guarda y campos enteros rechazan fracciones', () => {
   act(() => Simulate.change(input, { target: { value: '3' } }));
   act(() => Simulate.keyDown(input, { key: 'Enter' })); expect(current).toBe(3);
 });
+
+test('visible arrows respect decimals, bounds and readonly controls',()=>{
+ const onChange=jest.fn();act(()=>root.render(<EditableField type="number" label="Valor" value={.65} inputProps={{min:.02,max:.66,step:.01}} onChange={onChange}/>));
+ act(()=>host.querySelector('[aria-label="Aumentar Valor"]').click());expect(onChange).toHaveBeenLastCalledWith({target:{value:'0.66'}});
+ act(()=>host.querySelector('[aria-label="Aumentar Valor"]').click());expect(onChange).toHaveBeenLastCalledWith({target:{value:'0.66'}});
+ act(()=>root.render(<EditableField type="number" value={10} InputProps={{readOnly:true}}/>));expect(host.querySelector('button')).toBe(null);
+});

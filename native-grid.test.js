@@ -219,3 +219,36 @@ test('a rejected level preserves confirmed fills and leaves missing levels revie
  assert.equal(f.grid.list()[0].deploymentError,'quantity limit');assert.equal(f.state.deletes||0,0);
  f.state.position.quantity=String(Number(Number(f.state.position.quantity).toFixed(3)));await f.grid.tick();assert.equal(calls,3);assert.equal(f.grid.list()[0].status,'PAUSED');assert.equal(f.state.rebases.length,1,JSON.stringify(f.grid.list()[0]));
 });
+
+test('filled acknowledgement without average uses actual cumulative quote and completes every level',async()=>{
+ const f=fixture();f.state.fill=1;f.state.resting=false;const signed=f.client.signed;
+ f.client.signed=async(path,p,method)=>{const r=await signed(path,p,method);if(path.endsWith('/order')&&method==='POST')delete r.avgPrice;return r;};
+ await f.activate(5);assert.equal(f.state.posts.length,5);assert(f.grid.list()[0].levels.every(l=>l.status==='FILLED'&&Number(l.executionPrice)>0));
+});
+test('incomplete fill acknowledgement queries same client id and never repeats the POST',async()=>{
+ const f=fixture();f.state.fill=1;f.state.resting=false;const signed=f.client.signed,queries=[];
+ f.client.signed=async(path,p,method)=>{const r=await signed(path,p,method);if(path.endsWith('/order')&&method==='POST'){delete r.avgPrice;delete r.cumQuote;}else if(path.endsWith('/order')&&(!method||method==='GET'))queries.push(p.origClientOrderId);return r;};
+ await f.activate(5);assert.equal(f.state.posts.length,5);assert.equal(queries.length,5);assert.deepEqual(queries,f.state.posts.map(p=>p.newClientOrderId));assert(f.grid.list()[0].levels.every(l=>l.status==='FILLED'));
+});
+test('missing execution evidence remains uncertain without inventing the limit price as fill',async()=>{
+ const f=fixture();f.state.fill=1;f.state.resting=false;const signed=f.client.signed;
+ f.client.signed=async(path,p,method)=>{const r=await signed(path,p,method);if(path.endsWith('/order')){delete r.avgPrice;delete r.cumQuote;}return r;};
+ await f.activate(5);assert.equal(f.state.posts.length,3);assert.equal(f.grid.list()[0].status,'PAUSED');assert(f.grid.list()[0].levels.slice(0,3).every(l=>l.status==='UNKNOWN'&&!l.executionPrice));
+});
+
+test('native deployment does not depend on delayed userTrades after a confirmed entry',async()=>{
+ const f=fixture();const signed=f.client.signed;f.client.signed=async(path,p,method)=>{if(path.endsWith('/userTrades'))throw Error('trade history not available yet');return signed(path,p,method);};
+ const r=await f.activate(5);assert.equal(f.state.posts.length,5);assert.equal(r.status,'ACTIVE');assert(r.levels.every(l=>l.status==='PENDING'));
+});
+
+test('already active trailing does not prevent initial native ladder; triggered closure still blocks',async()=>{
+ for(const short of [false,true]){
+  const f=fixture(short);
+  f.trailing.configure(f.group,f.state.position,true,{tpPercent:'10',activationPercent:'0.65',callbackPercent:'0.02'});
+  f.trailing.accept({symbol:'BTCUSDT',price:short?'99':'101',eventTime:100000});
+  const before=f.trailing.list()[0];assert.equal(before.status,'ACTIVE');
+  await f.activate(5);assert.equal(f.state.posts.length,5);assert.deepEqual(f.trailing.list()[0],before);
+  const g=fixture(short);g.trailing.configure(g.group,g.state.position,true,{tpPercent:'10',activationPercent:'0.65',callbackPercent:'0.02'});
+  g.trailing.update('p1',{status:'TRIGGERED'});await assert.rejects(g.activate(),/trailing/);assert.equal(g.state.posts.length,0);
+ }
+});

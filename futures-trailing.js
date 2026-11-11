@@ -62,6 +62,14 @@ function createTrailing({ store, now = Date.now }) {
         }
         save(row);
       }
+      // A transient snapshot mismatch can recover only on the identical cycle.
+      // Never clear a sent/triggered close or silently adopt a resized position.
+      if(row?.status==='REVIEW'&&!row.closeId&&!row.triggeredAt&&
+          ['No se pudo vincular el trailing a la posición actual.','La posición cambió; trailing detenido para revisión.'].includes(row.message)&&
+          samePosition(row,position)&&samePosition({...group,positionVersion:Number(group.positionVersion)},position)&&
+          group.legs.every(l=>l.status==='NEW')&&(!group.change||['CONFIRMED','FAILED'].includes(group.change.phase))){
+        row={...row,status:row.bestPrice?'ACTIVE':'WAITING',message:'Posición y protecciones verificadas; trailing recuperado.'};save(row);
+      }
       if (!row || ['FINISHED', 'STOPPED', 'CLOSING', 'REVIEW'].includes(row.status)) continue;
       if (!position || group.closed) { row.status = 'FINISHED'; row.message = 'La posición o su protección finalizaron.'; save(row); }
       else if (!samePosition(row, position)) { row.status = 'REVIEW'; row.message = 'La posición cambió; trailing detenido para revisión.'; save(row); }
@@ -96,6 +104,6 @@ function createTrailing({ store, now = Date.now }) {
   }
   return { list, sync, accept, update, finishOrder, configure,
     symbols: () => [...new Set(list().filter(r => ['WAITING', 'ACTIVE'].includes(r.status)).map(r => r.symbol))],
-    triggered: () => list().filter(r => r.status === 'TRIGGERED') };
+    triggered: () => list().filter(r => r.status === 'TRIGGERED'||r.status==='REVIEW'&&r.triggeredAt&&!r.closeId&&Number.isFinite(r.retryAfter)&&r.retryAfter<=now()) };
 }
 module.exports = { validateTrailing, evaluateTrailing, samePosition, createTrailing };

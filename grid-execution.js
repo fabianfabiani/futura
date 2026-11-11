@@ -53,11 +53,11 @@ function createGridExecution({client,store,protection,trailing,validateQuantity,
   const {symbol}=input;
   if(typeof symbol!=='string'||!/^[\p{L}\p{N}]{1,40}USDT$/u.test(symbol))throw Error('Par inválido.');
   if(list().some(r=>r.symbol===symbol&&!terminal(r)))throw Error('Este par ya tiene un grid registrado.');
-  const [dual,{account,position},normal,group,contracts,tradeId]=await Promise.all([client.signed('/fapi/v1/positionSide/dual'),checkPosition(symbol),client.signed('/fapi/v1/openOrders',{symbol}),protections(symbol),client.exchangeInfo(),lastTradeId(symbol)]);
+  const [dual,{account,position},normal,group,contracts,tradeId]=await Promise.all([client.signed('/fapi/v1/positionSide/dual'),checkPosition(symbol),client.signed('/fapi/v1/openOrders',{symbol}),protections(symbol),client.exchangeInfo(),executionMode==='EXCHANGE'?null:lastTradeId(symbol)]);
   if(dual.dualSidePosition!==false)throw Error('El grid requiere One-way.');
   if(!Array.isArray(normal)||normal.length)throw Error('Resolvé las órdenes pendientes antes de activar el grid.');
   if(!same({symbol,quantity:group.quantity,entryPrice:group.entryPrice,updateTime:group.positionVersion},position))throw Error('La protección no corresponde a la posición actual.');
-  if(trailing?.list().some(r=>r.symbol===symbol&&!['WAITING','STOPPED','FINISHED'].includes(r.status)))throw Error('No se activa un grid con trailing iniciado o pendiente.');
+  if(trailing?.list().some(r=>r.symbol===symbol&&!(['STOPPED','FINISHED'].includes(r.status)||r.id===group.id&&['WAITING','ACTIVE'].includes(r.status)&&same({symbol:r.symbol,quantity:r.quantity,entryPrice:r.entryPrice,updateTime:r.positionVersion},position))))throw Error('No se activa un grid con trailing iniciado o pendiente.');
   const contract=contracts.symbols.find(c=>c.symbol===symbol&&c.status==='TRADING'&&c.contractType==='PERPETUAL'&&c.quoteAsset==='USDT');
   if(!contract)throw Error('Contrato no disponible.');
   const available=reserveAccount(account);
@@ -99,9 +99,11 @@ function createGridExecution({client,store,protection,trailing,validateQuantity,
   const original=review.result;
   let fresh;
   if(executionMode==='EXCHANGE'){
-   const [{account,position},group,configs,tradeId]=await Promise.all([checkPosition(original.symbol,original.expected),protections(original.symbol),client.signed('/fapi/v1/symbolConfig',{symbol:original.symbol}),lastTradeId(original.symbol)]);
+   // Native levels reconcile by their own order IDs. Position identity above
+   // detects resizing; an eventually consistent userTrades feed is not a gate.
+   const [{account,position},group,configs]=await Promise.all([checkPosition(original.symbol,original.expected),protections(original.symbol),client.signed('/fapi/v1/symbolConfig',{symbol:original.symbol})]);
    const config=Array.isArray(configs)&&configs.find(c=>c.symbol===original.symbol);
-   if(!config||Number(config.leverage)!==Number(original.leverage)||config.marginType!==original.marginType||group.id!==original.groupId||tradeId!==original.lastTradeId||original.credentialRevision!==credentialRevision())throw Error('Cambió la cuenta o posición del grid.');
+   if(!config||Number(config.leverage)!==Number(original.leverage)||config.marginType!==original.marginType||group.id!==original.groupId||original.credentialRevision!==credentialRevision())throw Error('Cambió la cuenta o posición del grid.');
    const available=reserveAccount(account).assets.find(a=>a.asset==='USDT');if(!available||n(available.availableBalance)<n(original.estimatedRequired))throw Error('Saldo insuficiente para colocar todas las reentradas.');
    fresh=original;
   }else{fresh=await preview(review.input,original.firstNotional);reviews.delete(fresh.token);}

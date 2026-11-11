@@ -115,8 +115,8 @@ export function TradingProvider({ children }) {
   const [closedPositions, setClosedPositions] = useState(initialAccount.history);
   const [realizedPnl, setRealizedPnl] = useState(initialAccount.realizedPnl);
   const realizedPnlRef = useRef(initialAccount.realizedPnl);
-  const playCloseSound = useCallback(async (test = false, symbol = 'BTCUSDT') => {
-    const s = settingsRef.current;
+  const playCloseSound = useCallback(async (test = false, symbol = 'BTCUSDT', preview) => {
+    const s = test && preview ? preview : settingsRef.current;
     if (!test && (!s.closeSoundEnabled || !(s.closeSoundVolume > 0))) return false;
     try { if(s.closeVoiceEnabled)await alertSound.announce('CLOSED',symbol,s.closeSoundVolume,s.closeVoiceStyle||'dalia');else await tradeSound.playClose(s.closeSoundVolume, s.closeSoundChoice); return true; }
     catch { return false; }
@@ -145,9 +145,9 @@ export function TradingProvider({ children }) {
 
   const setSettings = value => {
     const normalized = normalizeTradingSettings(value);
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(normalized));
     settingsRef.current = normalized;
     setSettingsState(normalized);
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(normalized));
   };
 
   const playEntrySound = async () => {
@@ -161,10 +161,10 @@ export function TradingProvider({ children }) {
     }
   };
 
-  const testEntrySound = async () => {
+  const testEntrySound = async (preview) => {
     try {
       await tradeSound.unlock();
-      await tradeSound.play(settingsRef.current.entrySoundVolume);
+      await tradeSound.play((preview || settingsRef.current).entrySoundVolume);
       setEntryAudioStatus('ready');
       return true;
     } catch {

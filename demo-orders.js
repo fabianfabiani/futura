@@ -52,7 +52,12 @@ function reductionQuantity(position, percent, filters) {
   validateQuantity(format(quantity),filters);validateQuantity(format(original-quantity),filters);
   return format(quantity);
 }
-function createDemoOrders({ client, journal, protection, trailing, dca, gridStore, credentialRevision, gridExecutionMode="EXCHANGE", credentialBinding, onOrderPlan=()=>{}, externalEditStore }) {
+function createDemoOrders({ client, journal, protection, trailing, dca, gridStore, credentialRevision, gridExecutionMode="EXCHANGE", credentialBinding, onOrderPlan=()=>{}, externalEditStore, symbolSettingsStore, leverageDiagnosticStore }) {
+  let symbolMemory={},diagnosticMemory=[];
+  const preferences=symbolSettingsStore||{get:()=>symbolMemory,set:v=>symbolMemory=v};
+  const leverageLogs=leverageDiagnosticStore||{get:()=>diagnosticMemory,set:v=>diagnosticMemory=v};
+  const leveragePlan=require('./leverage-plan');
+  const logLeverage=row=>leverageLogs.set([{...row,at:Date.now()},...leverageLogs.get()].slice(0,200));
   let editMemory=[];const externalEdits=require('./external-order-edits').createExternalEdits({client,credentialRevision,store:externalEditStore||{get:()=>editMemory,set:r=>editMemory=r}});
   let busy = false;
   let background = null, manualWaiting = false, automaticWaiting = 0;
@@ -268,6 +273,9 @@ function createDemoOrders({ client, journal, protection, trailing, dca, gridStor
       if (requestedProtection?.trailing && !trailing) throw Error('Motor de trailing no disponible.');
       if(action==='OPEN'&&protection?.active(symbol))await reconcileFlat(await client.snapshot(),symbol);
       if (action === 'OPEN' && protection?.active(symbol)) throw Error('Quedan protecciones del ciclo anterior por verificar.');
+      // Refresh this cycle before validating an addition: Binance edits may have
+      // replaced/canceled protective legs since the last maintenance pass.
+      if(action==='ADD'&&protection?.active(symbol))await protection.monitor(symbol);
       const [mode,normal,algo,rawAccount,info]=await Promise.all([
         client.signed('/fapi/v1/positionSide/dual'),client.signed('/fapi/v1/openOrders',{symbol}),
         client.signed('/fapi/v1/openAlgoOrders',{symbol}),client.snapshot(),client.exchangeInfo()
@@ -304,12 +312,13 @@ function createDemoOrders({ client, journal, protection, trailing, dca, gridStor
         s.contractType === 'PERPETUAL' && s.quoteAsset === 'USDT');
       if (!contract) throw Error('Contrato no disponible.');
       const reductionGroup=['REDUCE','ADD'].includes(action)?protection?.active(symbol):null;
+      if(action==='ADD'&&reductionGroup)trailing?.sync(protection.list(),rawAccount.positions);
       if(['REDUCE','ADD'].includes(action)){
         if(!input.expectedPosition)throw Error('Revisá la posición antes de reducirla.');
         if(reductionGroup&&(!samePosition({...reductionGroup,positionVersion:Number(reductionGroup.positionVersion)},position)||reductionGroup.legs.some(l=>l.status!=='NEW'&&l.status!=='CANCELED')||reductionGroup.change&&!['CONFIRMED','FAILED'].includes(reductionGroup.change.phase)))throw Error('Verificá las protecciones antes de reducir.');
       }
       if(action==='ADD'&&!input.budget)throw Error('Sumar requiere un presupuesto revisado.');
-      if(action==='ADD'&&reductionGroup&&(reductionGroup.legs.some(l=>l.status==='NEW'&&!algo.some(o=>o.clientAlgoId===l.params.clientAlgoId))||['REVIEW','CLOSING'].includes(trailing?.list().find(r=>r.id===reductionGroup.id)?.status)))throw Error('Verificá TP/SL y trailing antes de sumar.');
+      if(action==='ADD'&&reductionGroup&&(reductionGroup.legs.some(l=>l.status==='NEW'&&!algo.some(o=>o.clientAlgoId===l.params.clientAlgoId))||['REVIEW','TRIGGERED','CLOSING'].includes(trailing?.list().find(r=>r.id===reductionGroup.id)?.status)))throw Error('Verificá TP/SL y trailing antes de sumar.');
       if(entryType==='LIMIT'){
         const f=contract.filters.find(f=>f.filterType==='PRICE_FILTER'),v=decimal(input.limitPrice);
         if(!f||!v||!decimal(f.tickSize)||v%decimal(f.tickSize)||v<decimal(f.minPrice)||(decimal(f.maxPrice)>0n&&v>decimal(f.maxPrice)))throw Error('Precio límite fuera del paso o rango permitido.');
@@ -334,7 +343,7 @@ function createDemoOrders({ client, journal, protection, trailing, dca, gridStor
         if(!fresh||['quantity','entryPrice','updateTime'].some(k=>String(fresh[k])!==String(position[k])))throw Error('La posición cambió antes del aporte.');
       }
       if (previewOnly) return { ...estimate, ...(sized ? { budgetCap: sized.budgetCap } : {}), environment: client.environment, side, levels: projected?.legs.map(leg => ({ kind: leg.kind, price: leg.params.triggerPrice })) || [] };
-      if(beforeDispatch)await beforeDispatch();
+      if(beforeDispatch)await beforeDispatch({quantity});
       const id = 'fs-' + randomUUID().replace(/-/g, '');
       const params = { symbol, side: ['CLOSE','REDUCE'].includes(action) ? (Number(position.quantity) > 0 ? 'SELL' : 'BUY') : action==='ADD'?(Number(position.quantity)>0?'BUY':'SELL'):side,
         type: entryType, quantity, ...(entryType==='LIMIT'?{price:String(input.limitPrice),timeInForce:'GTC'}:{}),newClientOrderId: id, newOrderRespType: 'RESULT',
@@ -435,7 +444,13 @@ function createDemoOrders({ client, journal, protection, trailing, dca, gridStor
   async function diagnose(input = {}) {
     if (busy) throw Error('Hay una operación en curso.');
     busy = true;
-    try { return await diagnoseDemo({ client, journal, protection, symbol: input.symbol }); }
+    try {
+      const result=await diagnoseDemo({ client, journal, protection, symbol: input.symbol });
+      const recent=leverageLogs.get().filter(r=>!input.symbol||r.symbol===input.symbol).slice(0,5);
+      result.leverageDiagnostics=recent;
+      for(const [i,r] of recent.entries())result.checks.push({id:'leverage-'+i,label:'Apalancamiento '+r.symbol,status:r.result==='SKIPPED'?'warning':'ok',detail:`Solicitado ${r.requestedLeverage}x; seleccionado ${r.selectedLeverage??'—'}x; límite ${r.exposureLimit??'—'} USDT; Grid ${r.estimatedExposure??'—'} USDT; confirmación ${r.confirmation??'no confirmada'}; ${r.reason||r.result}.`});
+      result.checksPassed=result.checks.every(c=>c.status==='ok');return result;
+    }
     finally { busy = false; }
   }
   async function moveProtection(input = {}) {
@@ -520,7 +535,13 @@ function createDemoOrders({ client, journal, protection, trailing, dca, gridStor
           if (!samePosition(row, position)) throw Error('La posición cambió; revisá el cierre trailing.');
           await submit({ symbol: row.symbol, action: 'CLOSE' }, false, row);
         } catch (error) {
-          if (!journal.get()) trailing.update(row.id, { status: 'REVIEW', message: error.message });
+          if (!journal.get()) {
+            const current=trailing.list().find(r=>r.id===row.id);
+            // Retry only preparation failures: once an id exists the original
+            // close must be reconciled, never replaced by another POST.
+            trailing.update(row.id, { status: 'REVIEW', message: error.message,
+              ...(!current?.closeId?{retryAfter:Date.now()+10000}:{}) });
+          }
         }
         if (journal.get()) break;
       }
@@ -551,44 +572,55 @@ function createDemoOrders({ client, journal, protection, trailing, dca, gridStor
     if(trailing?.list().some(r=>symbol&&r.symbol===symbol&&['REVIEW','CLOSING'].includes(r.status)))throw Error('Hay un trailing pendiente de revisión.');
     if(grid?.list().some(g=>symbol&&g.symbol===symbol&&!['FINISHED','CANCELED'].includes(g.status)&&g.levels.some(l=>(g.executionMode==='EXCHANGE'?['SENDING','UNKNOWN','SETTLING']:['SENDING','UNKNOWN','PENDING','SETTLING']).includes(l.status))))throw Error('Hay una reentrada pendiente de conciliar.');
   }
-  async function automaticSettings(config, symbol, account, check, side, allowRaise=false) {
-    const [current,response] = await Promise.all([symbolSettings({symbol}),client.signed('/fapi/v1/leverageBracket', {symbol})]);
-    let verified=current;
-    const rows = (Array.isArray(response) ? response : [response]).filter(r=>r.symbol===symbol);
-    if(rows.length!==1 || !rows[0].brackets?.length)throw Error('No se pudieron verificar los límites de apalancamiento del par.');
-    const available=decimal(account.assets.find(a=>a.asset==='USDT')?.availableBalance);
-    const budget=config.budget.unit==='PERCENT'?available*decimal(config.budget.amount)/(100n*SCALE):decimal(config.budget.amount);
-    if(!budget||budget>available)throw Error('El presupuesto supera el disponible.');
-    let floor=0n,previous=126;
-    for(const b of rows[0].brackets){
-      const lower=decimal(b.notionalFloor),upper=decimal(b.notionalCap);
-      if(lower!==floor||upper<=lower||!Number.isInteger(b.initialLeverage)||b.initialLeverage<1||b.initialLeverage>125||b.initialLeverage>previous)throw Error('Tramos de apalancamiento inválidos.');
-      floor=upper;previous=b.initialLeverage;
-    }
-    // At a SHORT reentry, previous quantities are valued at the higher price.
-    // Bound the whole grid exposure, including progressive spacing, before G1.
-    const distances=config.grid?gridDistancePercents(config.grid):[];
-    const growth=side==='SELL'&&distances.length?SCALE+decimal(distances.at(-1))/100n:SCALE;
-    const exposure=lev=>(budget*BigInt(lev)*growth+SCALE-1n)/SCALE;
-    let leverage=Math.min(config.leverage,allowRaise?config.leverage:current.leverage);
-    while(leverage>0&&!rows[0].brackets.some(b=>leverage<=b.initialLeverage&&exposure(leverage)<=decimal(b.notionalCap)))leverage--;
-    if(!leverage)throw Error('El presupuesto no cabe en los límites de Binance ni a 1x.');
-    const verifyFlat=async()=>{
-      check();const [latest,pending]=await Promise.all([client.snapshot(),client.openOrders()]);
-      if(latest.positions.some(p=>p.symbol===symbol&&Number(p.quantity)!==0)||pending.orders.some(o=>o.symbol===symbol)||grid?.hasActive(symbol)||protection?.active(symbol))throw Error('No se cambia el apalancamiento/margen de un par con posición, órdenes o un ciclo activo.');
-      check();
-    };
-    for(const [field,value,path] of [['marginType',config.marginType,'marginType'],['leverage',leverage,'leverage']]){
-      if(current[field]===value)continue;
-      await verifyFlat();
-      let failure;
-      try{await client.signed('/fapi/v1/'+path,{symbol,[field]:value},'POST');}catch(error){failure=error;}
-      // A timeout may have applied the setting. Read back; never retry the POST.
+  async function automaticSettings(config, symbol, account, check, side) {
+    const diagnostic={symbol,requestedLeverage:config.leverage,marginType:config.marginType,attempts:[]};
+    try {
+      if(!Number.isInteger(config.leverage)||config.leverage<1||config.leverage>125)throw Error('Apalancamiento solicitado inválido.');
+      const current=await symbolSettings({symbol});
+      const verifyFlat=async()=>{
+        check();const [latest,pending]=await Promise.all([client.snapshot(),client.openOrders()]);
+        if(!Array.isArray(pending.orders)||latest.positions.some(p=>p.symbol===symbol&&Number(p.quantity)!==0)||pending.orders.some(o=>o.symbol===symbol)||grid?.hasActive(symbol)||protection?.active(symbol))throw Error('No se cambia el apalancamiento/margen de un par con posición, órdenes o un ciclo activo.');
+        check();return grid?grid.reserveAccount(latest):latest;
+      };
+      account=await verifyFlat();
+      const inputs=await leveragePlan.readInputs(client,symbol);
+      let selected,lastError;
+      for(let leverage=config.leverage;leverage>=1;leverage--){
+        try{selected=await leveragePlan.evaluate({client,inputs,account,config,side,leverage,confirmedCap:leverage===current.leverage?current.maxNotionalValue:undefined,validateQuantity});break;}
+        catch(error){lastError=error;diagnostic.attempts.push({leverage,limit:leveragePlan.limitAt(inputs.brackets,leverage),reason:error.message});}
+      }
+      if(!selected)throw Error('El Grid no es compatible ni a 1x: '+lastError.message);
+      Object.assign(diagnostic,{selectedLeverage:selected.leverage,exposureLimit:selected.limit,estimatedExposure:selected.exposure});
+      let verified=current;
+      for(const [field,value,path] of [['marginType',config.marginType,'marginType'],['leverage',selected.leverage,'leverage']]){
+        if(verified[field]===value)continue;
+        await verifyFlat();let failure;
+        try{await client.signed('/fapi/v1/'+path,{symbol,[field]:value},'POST');}catch(error){failure=error;}
+        // Read back after either success or timeout; never repeat a setting POST.
+        verified=await symbolSettings({symbol});
+        if(verified[field]!==value)throw Error('Binance no confirmó '+field+' para '+symbol+(failure?': '+failure.message:'.'));
+      }
       verified=await symbolSettings({symbol});
-      if(verified[field]!==value)throw Error('Binance no confirmó '+field+' para '+symbol+(failure?': '+failure.message:'.'));
-    }
-    if(verified.leverage!==leverage||verified.marginType!==config.marginType)throw Error('Cambió la configuración del par antes de calcular la entrada.');
-    check();return {...config,leverage};
+      if(verified.leverage!==selected.leverage||verified.marginType!==config.marginType)throw Error('Cambió la configuración del par antes de calcular la entrada.');
+      diagnostic.confirmation='CONFIRMED';
+      preferences.set({...preferences.get(),[symbol]:{requestedLeverage:config.leverage,effectiveLeverage:verified.leverage,marginType:verified.marginType,confirmedAt:Date.now()}});
+      // Re-read both bracket and confirmed cap, fees, prices, balance and filters.
+      const freshAccount=await verifyFlat(),freshInputs=await leveragePlan.readInputs(client,symbol);
+      const fixed={...config,budget:{unit:'USDT',amount:selected.budget}};
+      const final=await leveragePlan.evaluate({client,inputs:freshInputs,account:freshAccount,config:fixed,side,leverage:verified.leverage,confirmedCap:verified.maxNotionalValue,validateQuantity});
+      Object.assign(diagnostic,{exposureLimit:final.limit,estimatedExposure:final.exposure,result:'READY'});logLeverage(diagnostic);
+      check();return {...fixed,leverage:verified.leverage,requestedLeverage:config.leverage,leverageDecision:final};
+    }catch(error){logLeverage({...diagnostic,result:'SKIPPED',reason:error.message});throw error;}
+  }
+  async function revalidateLeverage(config,symbol,side,entryQuantityCap){
+    if(!config.leverageDecision)return;
+    try{
+      const [account,inputs,verified]=await Promise.all([client.snapshot(),leveragePlan.readInputs(client,symbol),symbolSettings({symbol})]);
+      if(verified.leverage!==config.leverage||verified.marginType!==config.marginType)throw Error('El apalancamiento/margen cambió antes del envío.');
+      const result=await leveragePlan.evaluate({client,inputs,account:grid?grid.reserveAccount(account):account,config,side,leverage:verified.leverage,confirmedCap:verified.maxNotionalValue,entryQuantityCap,validateQuantity});
+      if(entryQuantityCap&&decimal(result.entryQuantity)!==decimal(entryQuantityCap))throw Error('El precio o presupuesto cambió: la cantidad de entrada debe recalcularse.');
+      logLeverage({symbol,requestedLeverage:config.requestedLeverage,selectedLeverage:config.leverage,exposureLimit:result.limit,estimatedExposure:result.exposure,confirmation:'CONFIRMED',result:'PRE_SEND_VALIDATED'});
+    }catch(error){logLeverage({symbol,requestedLeverage:config.requestedLeverage,selectedLeverage:config.leverage,result:'SKIPPED',reason:error.message});throw error;}
   }
 
   async function executeAutomatic(config, signal, check, previewOnly=false) {
@@ -639,6 +671,7 @@ function createDemoOrders({ client, journal, protection, trailing, dca, gridStor
         const [latest,remote]=await Promise.all([client.snapshot(),client.openOrders()]);
         const slots=new Set([...latest.positions.map(p=>p.symbol),...remote.orders.map(o=>o.symbol),...(grid?.list()||[]).filter(g=>!['FINISHED','CANCELED'].includes(g.status)).map(g=>g.symbol)]);
         if(slots.has(signal.symbol)||slots.size>=config.maxOpenPositions)throw Object.assign(Error('Cambió la ocupación de cuenta; alerta omitida.'),{automaticSkip:true});
+        await revalidateLeverage(config,signal.symbol,signal.side,sized.quantity);
         check();
       };
       check.timing?.('preparedAt');
@@ -698,7 +731,7 @@ function createDemoOrders({ client, journal, protection, trailing, dca, gridStor
     const rows=await client.signed('/fapi/v1/symbolConfig',{symbol});
     const row=Array.isArray(rows)&&rows.find(r=>r.symbol===symbol);
     if(!row||!Number.isInteger(row.leverage)||!['CROSSED','ISOLATED'].includes(row.marginType))throw Error('No se pudo consultar la configuración del par.');
-    return {symbol,leverage:row.leverage,marginType:row.marginType,maxNotionalValue:row.maxNotionalValue};
+    return {symbol,leverage:row.leverage,effectiveLeverage:row.leverage,requestedLeverage:preferences.get()[symbol]?.requestedLeverage,marginType:row.marginType,maxNotionalValue:row.maxNotionalValue};
   }
   async function executeManual(input={}) {
     if(busy||journal.get())throw Error('Hay un envío pendiente de verificar; no se repetirá la orden.');
@@ -707,24 +740,24 @@ function createDemoOrders({ client, journal, protection, trailing, dca, gridStor
     validateProtection(input.protection);
     const revision=credentialRevision?.();
     const guard=()=>{if(revision!==credentialRevision?.())throw Error('Las claves cambiaron durante el envío.');};
-    let current;
+    let current,applied;
     busy=true;
     try {
       current=await symbolSettings(input);
       const desired=input.settings || current;
       if(!Number.isInteger(desired.leverage)||desired.leverage<1||desired.leverage>125||!['CROSSED','ISOLATED'].includes(desired.marginType))throw Error('Apalancamiento o margen inválido.');
-      const account=await client.snapshot();await grid?.reconcileClosed(account);
-      const applied=await automaticSettings({leverage:desired.leverage,marginType:desired.marginType,budget:input.budget,grid:input.grid},input.symbol,account,guard,input.side,true);
-      current={...current,leverage:applied.leverage,marginType:applied.marginType};
+      const account=await reconcileFlat(await client.snapshot(),input.symbol);await grid?.reconcileClosed(account);
+      applied=await automaticSettings({leverage:desired.leverage,marginType:desired.marginType,budget:input.budget,grid:input.grid,protection:input.protection,entryType:input.entryType,limitPrice:input.limitPrice},input.symbol,account,guard,input.side,true);
+      current={...current,leverage:applied.leverage,effectiveLeverage:applied.leverage,requestedLeverage:desired.leverage,marginType:applied.marginType};
 
     }finally{busy=false;}
     guard();
     if(input.grid){
       const config=validateAutomaticConfig({entryType:'MARKET',firstPricePercent:0,maxOpenPositions:input.maxOpenPositions??5,leverage:current.leverage,marginType:current.marginType,budget:input.budget,protection:input.protection,grid:input.grid},false);
-      const result=await executeAutomatic({...config,entryType:input.entryType||'MARKET',limitPrice:input.limitPrice},{symbol:input.symbol,side:input.side,manual:true,id:'manual-'+randomUUID()},guard);
+      const result=await executeAutomatic({...config,...applied,entryType:input.entryType||'MARKET',limitPrice:input.limitPrice},{symbol:input.symbol,side:input.side,manual:true,id:'manual-'+randomUUID()},guard);
       return {...result,appliedSettings:current};
     }
-    const result=await submit({...input,action:'OPEN',strategyId:'manual-'+randomUUID(),expectedConfig:current},false,null,false,guard);
+    const result=await submit({...input,budget:applied.budget,action:'OPEN',strategyId:'manual-'+randomUUID(),expectedConfig:current},false,null,false,async({quantity})=>{guard();await revalidateLeverage(applied,input.symbol,input.side,quantity);});
     return {...result,appliedSettings:current};
   }
   async function gridCommand(method,input){
@@ -732,7 +765,7 @@ function createDemoOrders({ client, journal, protection, trailing, dca, gridStor
     if(!grid)throw Error('Motor grid no disponible.');busy=true;
     try{return await grid[method](input);}finally{busy=false;}
   }
-  return { isPriorityBusy:()=>busy||manualWaiting||automaticWaiting>0, reconcileFlat:()=>foreground(async()=>{if(busy)throw Error('Hay una operación en curso; esperá que termine antes de activar Automático.');const pending=journal.get();if(pending)throw Error('Hay un envío pendiente de verificar para '+pending.symbol+'. En Config. operaciones → Conexión Binance, pulsá Verificar última orden. No se repetirá el envío.');busy=true;try{return await reconcileFlat(await client.snapshot());}finally{busy=false;}}), symbolSettings, executeManual:input=>foreground(()=>executeManual(input)), previewStrategy:input=>foreground(()=>previewStrategy(input)), submitStrategy:input=>foreground(()=>submitStrategy(input)), executeAutomatic:automaticEntry, verifyAutomaticReady:()=>foreground(async()=>{if(busy)throw Error('Hay una operación en curso.');busy=true;try{const account=await client.snapshot();checkAutomaticReady(account,true);return account;}finally{busy=false;}}), checkAutomaticReady, gridState:()=>grid?.list() || [], previewGrid:input=>gridCommand('preview',input), activateGrid:input=>gridCommand('activate',input?.token), controlGrid:input=>foreground(()=>gridCommand('control',input)),
+  return { isPriorityBusy:()=>busy||manualWaiting||automaticWaiting>0, reconcileFlat:()=>foreground(async()=>{if(busy)throw Error('Hay una operación en curso; esperá que termine antes de activar Automático.');const pending=journal.get();if(pending)throw Error('Hay un envío pendiente de verificar para '+pending.symbol+'. En Config. operaciones → Conexión Binance, pulsá Verificar última orden. No se repetirá el envío.');busy=true;try{return await reconcileFlat(await client.snapshot());}finally{busy=false;}}), leverageDiagnostics:()=>leverageLogs.get(), symbolSettings, executeManual:input=>foreground(()=>executeManual(input)), previewStrategy:input=>foreground(()=>previewStrategy(input)), submitStrategy:input=>foreground(()=>submitStrategy(input)), executeAutomatic:automaticEntry, verifyAutomaticReady:()=>foreground(async()=>{if(busy)throw Error('Hay una operación en curso.');busy=true;try{const account=await client.snapshot();checkAutomaticReady(account,true);return account;}finally{busy=false;}}), checkAutomaticReady, gridState:()=>grid?.list() || [], previewGrid:input=>gridCommand('preview',input), activateGrid:input=>gridCommand('activate',input?.token), controlGrid:input=>foreground(()=>gridCommand('control',input)),
     runGrid:()=>maintenance(async()=>{if(!grid||busy||journal.get()||!grid.list().some(g=>!['FINISHED','CANCELED'].includes(g.status)))return;busy=true;try{await grid.tick();}finally{busy=false;}}),
     saveDca: input => previewDca(input, true), cancelDca: (input = {}) => {
       if (busy || journal.get()) throw Error('Primero verificá la operación pendiente.');

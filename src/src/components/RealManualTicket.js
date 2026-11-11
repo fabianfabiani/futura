@@ -1,17 +1,21 @@
 import GridPresetList from './GridPresetList';
 import {ticketStyle,ticketCard,ticketTabs} from './OrderTicketStyle';
 import GridDistanceFields from './GridDistanceFields';
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, Box, Button, FormControlLabel, Checkbox, Tabs, Tab, ToggleButton, ToggleButtonGroup, MenuItem, TextField, Typography } from '@mui/material';
 import { TicketGrid } from './TerminalPresentation';
 
 function loadPresets() { try { return JSON.parse(localStorage.getItem('fs-real-manual-presets-v1')) || []; } catch { return []; } }
 function useDraft(key, initial) {
   const storageKey='fs-real-ticket-v1:'+key;
-  const [value,setValue]=useState(()=>{try {const saved=JSON.parse(localStorage.getItem(storageKey));return typeof saved===typeof initial?saved:initial;} catch {return initial;}});
+  const read=useCallback(()=>{try {const saved=JSON.parse(localStorage.getItem(storageKey));return typeof saved===typeof initial?saved:initial;}catch{return initial;}},[storageKey,initial]);
+  const [drafts,setDrafts]=useState({});
+  const value=Object.prototype.hasOwnProperty.call(drafts,storageKey)?drafts[storageKey]:read();
+  const setValue=useCallback(next=>setDrafts(previous=>{const old=Object.prototype.hasOwnProperty.call(previous,storageKey)?previous[storageKey]:read();return {...previous,[storageKey]:typeof next==='function'?next(old):next};}),[storageKey,read]);
   useEffect(()=>{try{localStorage.setItem(storageKey,JSON.stringify(value));}catch{}},[storageKey,value]);
   return [value,setValue];
 }
+
 export default function RealManualTicket({ engine, maxOpenPositions = 5 }) {
   const [panel,setPanel]=useDraft('panel','SINGLE');
   const [withGrid,setWithGrid]=useDraft('withGrid',false),[gridCount,setGridCount]=useDraft('gridCount','4'),[gridStep,setGridStep]=useDraft('gridStep','0.5'),[gridFactor,setGridFactor]=useDraft('gridFactor','1.8');
@@ -25,17 +29,18 @@ export default function RealManualTicket({ engine, maxOpenPositions = 5 }) {
   const [tpEnabled,setTpEnabled]=useDraft('tpEnabled',true),[slEnabled,setSlEnabled]=useDraft('slEnabled',true);
   const [tp, setTp] = useDraft('tp','0.65'), [sl, setSl] = useDraft('sl','3');
   const [trailing, setTrailing] = useDraft('trailing',false), [activation, setActivation] = useDraft('activation','0.65'), [callback, setCallback] = useDraft('callback','0.02');
-  const [leverage,setLeverage]=useDraft(engine.selectedSymbol+':leverage',''),[marginType,setMarginType]=useDraft(engine.selectedSymbol+':margin','');
+  const [leverage,setLeverage]=useDraft(engine.selectedSymbol+':requestedLeverage',''),[marginType,setMarginType]=useDraft(engine.selectedSymbol+':margin','');
   const [settingsError,setSettingsError]=useState('');
+  const [effectiveLeverage,setEffectiveLeverage]=useState(null);
   const [busy, setBusy] = useState(false), [error, setError] = useState(''), [message, setMessage] = useState('');
   const [presets,setPresets]=useState(loadPresets),[selected,setSelected]=useState(''),[name,setName]=useState('');
   const mounted = useRef(true), lock = useRef(false);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const readSymbolSettings=engine.queries.symbolSettings;
   useEffect(()=>{
-    let live=true;
+    let live=true;setEffectiveLeverage(null);
     if(engine.capabilities.create&&readSymbolSettings)readSymbolSettings({symbol:engine.selectedSymbol}).then(data=>{
-      if(live){setLeverage(previous=>previous||String(data.leverage));setMarginType(previous=>previous||data.marginType);}
+      if(live){setEffectiveLeverage(data.effectiveLeverage??data.leverage);setLeverage(previous=>previous||String(data.requestedLeverage??data.leverage));setMarginType(previous=>previous||data.marginType);}
     }).catch(e=>{if(live)setSettingsError(e.message);});
     return ()=>{live=false;};
   },[engine.selectedSymbol,engine.capabilities.create,readSymbolSettings,setLeverage,setMarginType]);
@@ -53,7 +58,7 @@ export default function RealManualTicket({ engine, maxOpenPositions = 5 }) {
     finally { clearTimeout(warning); lock.current = false; if (mounted.current) setBusy(false); }
   }
   function receipt(result) {
-    if(result?.appliedSettings){setLeverage(String(result.appliedSettings.leverage));setMarginType(result.appliedSettings.marginType);}
+    if(result?.appliedSettings){setEffectiveLeverage(result.appliedSettings.effectiveLeverage??result.appliedSettings.leverage);setLeverage(String(result.appliedSettings.requestedLeverage??result.appliedSettings.leverage));setMarginType(result.appliedSettings.marginType);}
     if(result?.entry){receipt(result.entry);return;}
     if (!mounted.current) return;
     setMessage(result ? (result.status==='FILLED'?'Entrada ejecutada.':result.status==='NEW'?'Orden aceptada por Binance.':'Solicitud verificada.') : 'No hay envíos pendientes de verificar.');
@@ -91,7 +96,7 @@ export default function RealManualTicket({ engine, maxOpenPositions = 5 }) {
       <TextField select size="small" label="Tipo" value={entryType} disabled={busy} onChange={e=>setEntryType(e.target.value)}><MenuItem value="MARKET">Mercado</MenuItem><MenuItem value="LIMIT">Límite</MenuItem></TextField>
       <TextField select size="small" label="Importe en" value={unit} disabled={busy} onChange={e=>setUnit(e.target.value)}><MenuItem value="USDT">USDT</MenuItem><MenuItem value="PERCENT">% disponible</MenuItem></TextField>
       {(withGrid||unit==='PERCENT')&&input(unit==='PERCENT'?'Porcentaje':'Importe USDT',amount,setAmount)}
-      <TextField size="small" label="Apalancamiento" value={position?.leverage??leverage} placeholder="Cargando…" disabled={busy||!!position} onChange={change(setLeverage)} inputProps={{inputMode:'numeric'}} title={settingsError||'Se aplica al enviar una entrada'}/>
+      <TextField size="small" label="Apalancamiento máximo" helperText={effectiveLeverage?`Binance: ${position?.leverage??effectiveLeverage}x`:null} value={position?.leverage??leverage} placeholder="Cargando…" disabled={busy||!!position} onChange={change(setLeverage)} inputProps={{inputMode:'numeric'}} title={settingsError||'Se aplica al enviar una entrada'}/>
     </TicketGrid>
     <Typography variant="caption" sx={{display:'block',mt:.5}}>Margen</Typography><ToggleButtonGroup exclusive fullWidth size="small" value={position?.marginType??marginType} disabled={busy||!!position} onChange={(_,v)=>{if(v)setMarginType(v);}} sx={{'& .MuiToggleButton-root':{border:0,borderRadius:6,py:.25}}}><ToggleButton value="CROSSED">CROSS</ToggleButton><ToggleButton value="ISOLATED">ISOLATED</ToggleButton></ToggleButtonGroup>
     </Box>

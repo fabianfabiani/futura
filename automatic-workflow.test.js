@@ -1,6 +1,6 @@
 const {test}=require('node:test');const assert=require('node:assert/strict');
 const {createDemoOrders}=require('./demo-orders');const {createDemoProtection}=require('./demo-protection');
-function fixture(native=false,symbol='BTCUSDT',onOrderPlan=()=>{}){
+function fixture(native=false,symbol='BTCUSDT',onOrderPlan=()=>{},stores={}){
  let positions=[],pending=null,history=[],groups=[],grids=[],lastOrder;const posts=[],algos=new Map();
  const state={marginType:'CROSSED',settingsPosts:[],limitStatus:null,leverage:10,fill:true,timeout:false,other:[],normal:[],available:'1000'};
  const contract={symbol:symbol,status:'TRADING',contractType:'PERPETUAL',quoteAsset:'USDT',filters:[{filterType:'LOT_SIZE',stepSize:'0.001',minQty:'0.001',maxQty:'10000'},{filterType:'PRICE_FILTER',tickSize:'0.01',minPrice:'0.01',maxPrice:'1000000'},{filterType:'MIN_NOTIONAL',notional:'5'}]};
@@ -38,7 +38,7 @@ function fixture(native=false,symbol='BTCUSDT',onOrderPlan=()=>{}){
  }};
  const clone=x=>structuredClone(x);
  const protection=createDemoProtection({client,store:{get:()=>clone(groups),set:g=>groups=clone(g)}});
- const orders=createDemoOrders({onOrderPlan,gridExecutionMode:native?"EXCHANGE":"LOCAL",client,protection,gridStore:{get:()=>clone(grids),set:g=>grids=clone(g)},journal:{get:()=>pending,set:p=>pending=p,history:()=>history,record:r=>{const i=history.findIndex(h=>h.id===r.id);if(i<0)history.push(r);else history[i]=r;}}});
+ const orders=createDemoOrders({...stores,onOrderPlan,gridExecutionMode:native?"EXCHANGE":"LOCAL",client,protection,gridStore:{get:()=>clone(grids),set:g=>grids=clone(g)},journal:{get:()=>pending,set:p=>pending=p,history:()=>history,record:r=>{const i=history.findIndex(h=>h.id===r.id);if(i<0)history.push(r);else history[i]=r;}}});
  const config={entryType:'MARKET',firstPricePercent:0,maxOpenPositions:2,leverage:10,marginType:'CROSSED',budget:{unit:'USDT',amount:'100'},protection:{tpPercent:'1',slPercent:'10'},grid:{count:2,stepPercent:'2',factor:'1'}};
  return {flatten:()=>{positions=[];},algos,fillNative:index=>{const o=state.normal[index],q=Number(o.origQty),old=positions[0];Object.assign(o,{executedQty:o.origQty,avgPrice:o.price,cumQuote:String(q*Number(o.price)),status:'FILLED'});positions=[{...old,quantity:(Math.sign(Number(old.quantity))*(Math.abs(Number(old.quantity))+q)).toFixed(3),entryPrice:((Math.abs(Number(old.quantity))*Number(old.entryPrice)+q*Number(o.price))/(Math.abs(Number(old.quantity))+q)).toFixed(8),updateTime:old.updateTime+1}];},externalClose:()=>{positions=[];for(const g of groups)g.closed=true;for(const o of algos.values())o.algoStatus='FINISHED';},fillLimit:()=>{lastOrder={...lastOrder,status:'FILLED',executedQty:lastOrder.origQty};positions=[{symbol:lastOrder.symbol,quantity:lastOrder.side==='BUY'?lastOrder.origQty:'-'+lastOrder.origQty,entryPrice:state.entryPrice||'100',markPrice:state.markPrice||'100',updateTime:1,positionSide:'BOTH'}];},client,orders,config,state,posts,protection,contract,grids:()=>grids,pending:()=>pending,history:()=>history,signal:{id:'alert1',symbol:symbol,side:'BUY'}};
 }
@@ -252,10 +252,10 @@ test('automatic lowers leverage to configured ceiling and synchronizes margin on
  await f.orders.executeAutomatic({...f.config,grid:null},f.signal,()=>{});
  assert.equal(f.state.leverage,10);assert.equal(f.state.marginType,'CROSSED');assert.equal(f.posts.length,1);assert.equal(f.state.settingsPosts.length,2);
 });
-test('lower leverage already saved in Binance persists and sizes entry without raising risk',async()=>{
+test('lower Binance leverage is raised to the highest compatible requested maximum',async()=>{
  const f=fixture();f.state.leverage=5;
  await f.orders.executeAutomatic({...f.config,grid:null},f.signal,()=>{});
- assert.equal(f.state.leverage,5);assert.equal(f.state.settingsPosts.length,0);assert.ok(Number(f.posts[0].quantity)*100<=500);
+ assert.equal(f.state.leverage,10);assert.equal(f.state.settingsPosts.length,1);assert.ok(Number(f.posts[0].quantity)*100<=1000);
 });
 test('account brackets lower leverage further before any entry',async()=>{
  const f=fixture();f.state.brackets=[{initialLeverage:5,notionalFloor:'0',notionalCap:'1000000'}];
@@ -326,7 +326,7 @@ test('entry timings distinguish preparation, POST dispatch and exchange response
 test('automatic grid recovers a rate-limited preparation without duplicating initial entry',async()=>{
  const f=fixture(true),signed=f.client.signed;let limited=false;
  f.client.signed=async(path,params,method)=>{
-  if(path.endsWith('/userTrades')&&f.posts.length===1&&!limited){limited=true;throw Object.assign(Error('429'),{httpStatus:429,retryAt:Date.now()});}
+  if(path.endsWith('/openOrders')&&f.posts.length===1&&!limited){limited=true;throw Object.assign(Error('429'),{httpStatus:429,retryAt:Date.now()});}
   return signed(path,params,method);
  };
  const result=await f.orders.executeAutomatic(f.config,f.signal,()=>{});
@@ -363,4 +363,102 @@ test('a protection requiring review does not prevent arming for other symbols',a
  const g=f.protection.active('BTCUSDT');f.algos.get(g.legs[0].params.clientAlgoId).algoStatus='CANCELED';await f.protection.monitor('BTCUSDT');
  await f.orders.verifyAutomaticReady();
  assert.throws(()=>f.orders.checkAutomaticReady({positions:[]},false,'BTCUSDT'),/protección/);
+});
+
+for(const side of ['BUY','SELL'])for(const target of [10,6])test(`requested 20x selects highest compatible ${target}x before single ${side} entry`,async()=>{
+ const f=fixture(true,'ARIAUSDT');f.state.leverage=3;f.signal.side=side;
+ f.state.brackets=[{initialLeverage:10,notionalFloor:'0',notionalCap:target===10?'1000000':'650'}];
+ f.config.leverage=20;f.config.grid={count:2,stepPercent:'2',factor:'1'};
+ const r=await f.orders.executeAutomatic(f.config,f.signal,()=>{});
+ assert.equal(f.state.leverage,target);assert.equal(f.state.settingsPosts.filter(p=>p.leverage).length,1);
+ assert.equal(f.posts.filter(p=>p.type==='MARKET').length,1);assert.equal(r.grid.levels.length,2);
+ const logs=f.orders.leverageDiagnostics();assert.equal(logs[0].requestedLeverage,20);assert.equal(logs[0].selectedLeverage,target);
+ assert.ok(Number(logs[0].estimatedExposure)<=Number(logs[0].exposureLimit));
+ const settings=await f.orders.symbolSettings({symbol:'ARIAUSDT'});assert.equal(settings.requestedLeverage,20);assert.equal(settings.effectiveLeverage,target);
+});
+
+test('no compatible leverage at 1x omits without settings or order POST',async()=>{
+ const f=fixture(true);f.state.brackets=[{initialLeverage:125,notionalFloor:'0',notionalCap:'1'}];
+ await assert.rejects(f.orders.executeAutomatic({...f.config,leverage:20},f.signal,()=>{}),/ni a 1x/);
+ assert.equal(f.posts.length,0);assert.equal(f.state.settingsPosts.length,0);assert.equal(f.orders.leverageDiagnostics()[0].attempts.length,20);
+});
+
+test('position detected after preflight forbids leverage change',async()=>{
+ const f=fixture(true),snapshot=f.client.snapshot;let count=0;
+ f.client.snapshot=async()=>{const r=await snapshot();if(++count>=2)r.positions=[{symbol:'BTCUSDT',quantity:'1'}];return r;};
+ await assert.rejects(f.orders.executeAutomatic({...f.config,leverage:20},f.signal,()=>{}));
+ assert.equal(f.posts.length,0);assert.equal(f.state.settingsPosts.length,0);
+});
+
+test('changed bracket or confirmed cap after applying leverage prevents G1',async()=>{
+ for(const type of ['bracket','cap']){
+ const f=fixture(true),signed=f.client.signed;let changed=false;
+ f.client.signed=async(path,p,m)=>{
+  if(changed&&type==='bracket'&&path.endsWith('/leverageBracket'))return [{symbol:p.symbol,brackets:[{initialLeverage:125,notionalFloor:'0',notionalCap:'1'}]}];
+  const r=await signed(path,p,m);if(path.endsWith('/leverage')&&m==='POST')changed=true;
+  if(changed&&type==='cap'&&path.endsWith('/symbolConfig'))return r.map(c=>({...c,maxNotionalValue:'1'}));return r;
+ };
+ await assert.rejects(f.orders.executeAutomatic({...f.config,leverage:20},f.signal,()=>{}));assert.equal(f.posts.length,0);
+ assert.equal(f.state.settingsPosts.length,1);assert.equal(f.orders.leverageDiagnostics()[0].result,'SKIPPED');
+ }
+});
+
+test('ambiguous settings POST is read back once and never repeated',async()=>{
+ for(const applied of [false,true]){
+ const f=fixture(true),signed=f.client.signed;let writes=0;
+ f.client.signed=async(path,p,m)=>{if(path.endsWith('/leverage')&&m==='POST'){writes++;if(applied)await signed(path,p,m);throw Error('timeout');}return signed(path,p,m);};
+ const task=f.orders.executeAutomatic({...f.config,leverage:20},f.signal,()=>{});
+ if(applied){await task;assert.equal(f.posts.filter(p=>p.type==='MARKET').length,1);}else{await assert.rejects(task,/no confirmó/);assert.equal(f.posts.length,0);}
+ assert.equal(writes,1);
+ }
+});
+
+test('per-symbol requested and confirmed preferences persist independently across engines',async()=>{
+ let values={};const stores={symbolSettingsStore:{get:()=>structuredClone(values),set:v=>values=structuredClone(v)}};
+ for(const [symbol,max] of [['BTCUSDT',20],['ARIAUSDT',10],['INITUSDT',6]]){
+  const f=fixture(true,symbol,()=>{},stores);f.state.brackets=[{initialLeverage:max,notionalFloor:'0',notionalCap:'1000000'}];
+  await f.orders.executeAutomatic({...f.config,leverage:20},f.signal,()=>{});
+ }
+ assert.deepEqual(Object.fromEntries(Object.entries(values).map(([s,v])=>[s,[v.requestedLeverage,v.effectiveLeverage]])),{BTCUSDT:[20,20],ARIAUSDT:[20,10],INITUSDT:[20,6]});
+ const restored=fixture(true,'ARIAUSDT',()=>{},stores);restored.state.leverage=8;
+ const settings=await restored.orders.symbolSettings({symbol:'ARIAUSDT'});assert.equal(settings.requestedLeverage,20);assert.equal(settings.effectiveLeverage,8);
+});
+
+test('current 7x cap of 6000 is considered during descent and selects 6x',async()=>{
+ const f=fixture(true,'ARIAUSDT'),signed=f.client.signed;f.state.leverage=7;
+ f.config.budget={unit:'USDT',amount:'900'};f.config.leverage=20;
+ f.state.brackets=[{initialLeverage:7,notionalFloor:'0',notionalCap:'6000'},{initialLeverage:6,notionalFloor:'6000',notionalCap:'10000'}];
+ f.client.signed=async(path,p,m)=>{const r=await signed(path,p,m);return path.endsWith('/symbolConfig')?r.map(c=>({...c,maxNotionalValue:f.state.leverage===7?'6000':'10000'})):r;};
+ await f.orders.executeAutomatic(f.config,f.signal,()=>{});assert.equal(f.state.leverage,6);assert.equal(f.posts.filter(p=>p.type==='MARKET').length,1);
+});
+
+test('limits changed at final pre-send validation omit without any entry',async()=>{
+ const f=fixture(true),signed=f.client.signed;let reads=0;
+ f.client.signed=async(path,p,m)=>{if(path.endsWith('/leverageBracket')&&++reads>=3)return [{symbol:p.symbol,brackets:[{initialLeverage:125,notionalFloor:'0',notionalCap:'1'}]}];return signed(path,p,m);};
+ await assert.rejects(f.orders.executeAutomatic({...f.config,leverage:20},f.signal,()=>{}));assert.equal(f.posts.length,0);
+ assert.equal(f.orders.leverageDiagnostics()[0].result,'SKIPPED');
+});
+
+test('failed confirmation read never opens or repeats setting',async()=>{
+ const f=fixture(true),signed=f.client.signed;let posted=false;
+ f.client.signed=async(path,p,m)=>{if(posted&&path.endsWith('/symbolConfig'))throw Error('read offline');const r=await signed(path,p,m);if(path.endsWith('/leverage')&&m==='POST')posted=true;return r;};
+ await assert.rejects(f.orders.executeAutomatic({...f.config,leverage:20},f.signal,()=>{}),/offline/);
+ assert.equal(f.posts.length,0);assert.equal(f.state.settingsPosts.length,1);
+});
+
+test('balance drops before dispatch: no G1 and no budget is reduced to force entry',async()=>{
+ const f=fixture(true),signed=f.client.signed;let bracketReads=0;
+ f.client.signed=async(path,p,m)=>{if(path.endsWith('/leverageBracket')&&++bracketReads===2)f.state.available='1';return signed(path,p,m);};
+ await assert.rejects(f.orders.executeAutomatic({...f.config,leverage:20},f.signal,()=>{}),/presupuesto|saldo|Margen/i);
+ assert.equal(f.posts.length,0);
+});
+
+for(const side of ['BUY','SELL'])test(`progressive distance and amount plan fits selected cap for ${side}`,async()=>{
+ const f=fixture(true);f.signal.side=side;f.state.leverage=2;
+ f.state.brackets=[{initialLeverage:20,notionalFloor:'0',notionalCap:'1600'},{initialLeverage:8,notionalFloor:'1600',notionalCap:'10000'}];
+ const config={...f.config,leverage:20,protection:{tpPercent:'8',slPercent:'60'},grid:{count:5,stepPercent:'99',initialStepPercent:'2.3',distanceMultiplier:'1.2',factor:'1.8'}};
+ const result=await f.orders.executeAutomatic(config,f.signal,()=>{});
+ assert.equal(result.grid.levels.length,5);assert.equal(f.posts.filter(p=>p.type==='MARKET').length,1);
+ const log=f.orders.leverageDiagnostics()[0];assert.ok(Number(log.estimatedExposure)<=Number(log.exposureLimit));
+ assert.equal(log.selectedLeverage,f.state.leverage);assert.ok(f.state.leverage<20);
 });

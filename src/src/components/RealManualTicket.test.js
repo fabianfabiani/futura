@@ -165,3 +165,12 @@ test('grid uses central position limit and templates list deletes only the saved
  expect(host.textContent).toContain('No hay plantillas Grid guardadas.');
  expect(engine.actions.executeManual).toHaveBeenCalledTimes(1);
 });
+
+test('requested leverage stays independent per symbol and is not replaced by confirmed lower leverage',async()=>{
+ const engine={selectedSymbol:'BTCUSDT',positions:[],capabilities:{create:true},queries:{symbolSettings:jest.fn(async({symbol})=>({requestedLeverage:symbol==='BTCUSDT'?20:10,effectiveLeverage:symbol==='BTCUSDT'?20:6,leverage:6,marginType:'CROSSED'}))},actions:{executeManual:jest.fn().mockResolvedValue({status:'FILLED',appliedSettings:{requestedLeverage:10,effectiveLeverage:6,leverage:6,marginType:'CROSSED'}})}};
+ const field=()=>{const l=[...host.querySelectorAll('label')].find(l=>l.textContent==='Apalancamiento máximo');return host.querySelector(`[id="${l.htmlFor}"]`);};
+ await act(async()=>root.render(<RealManualTicket engine={engine}/>));expect(field().value).toBe('20');
+ await act(async()=>root.render(<RealManualTicket engine={{...engine,selectedSymbol:'ARIAUSDT'}}/>));expect(field().value).toBe('10');expect(host.textContent).toContain('Binance: 6x');
+ await act(async()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='LONG').click());expect(field().value).toBe('10');
+ await act(async()=>root.render(<RealManualTicket engine={engine}/>));expect(field().value).toBe('20');
+});

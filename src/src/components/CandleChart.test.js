@@ -27,5 +27,8 @@ test('navigating away and back restores horizontal space and manual price scale'
  await act(async()=>root.render(<CandleChart symbol="VIEWUSDT" height={400}/>));
  expect(charts[1].timeScale().setVisibleLogicalRange).toHaveBeenCalledWith({from:-25,to:30});
  expect(charts[1].priceScale().setVisibleRange).toHaveBeenCalledWith({from:80,to:130});
+ const before=charts.length;
+ await act(async()=>host.querySelector('[aria-label="Pantalla completa: Operar · VIEWUSDT"]').click());expect(host.querySelector('[data-chart-expanded="true"]')).not.toBeNull();expect(charts).toHaveLength(before);
+ await act(async()=>window.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'})));expect(host.querySelector('[data-chart-expanded="true"]')).toBeNull();expect(charts).toHaveLength(before);expect(charts[1].timeScale().getVisibleLogicalRange()).toEqual({from:-25,to:30});
  await act(async()=>root.unmount());
 });
