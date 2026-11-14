@@ -1,6 +1,8 @@
+const {validateFilters,warmupMs,technicalMask}=require('./backtest-indicators');
+const {validateStrategy,volatilitySide}=require('./backtest-strategies');
 const MINUTE=60000,DAY=86400000;
 function validateConfig(input,now=Date.now()){
- const c={...input};delete c.maxHours;
+ const c={...input};delete c.maxHours;Object.assign(c,validateStrategy(c));const filters=validateFilters(c);if(filters!==undefined)c.technicalFilters=filters;
  if(c.thresholdOnly!==undefined&&typeof c.thresholdOnly!=='boolean')throw Error('Modo de variación inválido.');
  if(!c||typeof c.symbol!=='string'||!/^[\p{L}\p{N}][\p{L}\p{N}]{0,35}USDT$/u.test(c.symbol))throw Error('Par USDT inválido.');
  for(const k of ['start','end']){if(typeof c[k]!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(c[k])||new Date(c[k]+'T00:00:00Z').toISOString().slice(0,10)!==c[k])throw Error('Fechas inválidas.');}
@@ -27,18 +29,18 @@ function validateCandles(rows,start,end){
  if(!Array.isArray(rows)||!rows.length)throw Error('No hay velas para el período.');
  let previous=null;
  for(const b of rows){if(!Number.isSafeInteger(b.t)||b.t%MINUTE||![b.o,b.h,b.l,b.c,b.v].every(Number.isFinite)||b.l<=0||b.v<0||b.h<Math.max(b.o,b.c)||b.l>Math.min(b.o,b.c)||b.h<b.l)throw Error('Velas inválidas.');if(previous!==null&&b.t!==previous+MINUTE)throw Error('Hay huecos o duplicados en el histórico. No se simula atravesando datos faltantes.');previous=b.t;}
- if(rows[0].t>start||rows.at(-1).t+MINUTE<end)throw Error('El par no tiene cobertura completa, incluido el día previo para calcular señales. Acortá el período.');
+ if(rows[0].t>start||rows.at(-1).t+MINUTE<end)throw Error('El par no tiene cobertura completa, incluido el historial previo requerido para calcular señales e indicadores. Acortá el período.');
 }
 function signals(rows,c){
- const out=new Array(rows.length).fill(null),fast=c.fastHours*60,slow=c.slowHours*60;let volume=0;
+ const mask=technicalMask(rows,c),out=new Array(rows.length).fill(null),fast=c.fastHours*60,slow=c.slowHours*60;let volume=0;
  for(let i=0;i<rows.length;i++){
   volume+=rows[i].v;if(i>=1440)volume-=rows[i-1440].v;
   if(i<1440||rows[i].t<c.startTime||rows[i].t>=c.endTime)continue;
   const price=rows[i].c;
   if(c.signalMode==='DIRECTIONAL_WINDOW'){
    const move=(price/rows[i-c.windowMinutes].c-1)*100;
-   const side=move>0?'SHORT':'LONG';
-   if(price>=c.minPrice&&volume>=c.minVolume&&Math.abs(move)+1e-10>=c.moveMin&&(c.mode==='BOTH'||c.mode===side))out[i]={regime:c.mode,side,move,volume,windowMinutes:c.windowMinutes};
+   const side=volatilitySide(move,c.entryStrategy);
+   if(price>=c.minPrice&&volume>=c.minVolume&&Math.abs(move)+1e-10>=c.moveMin&&(c.mode==='BOTH'||c.mode===side)&&(!mask||(mask[i]&(side==='LONG'?1:2))))out[i]={regime:c.mode,side,move,volume,windowMinutes:c.windowMinutes};
    continue;
   }
   if(c.signalMode==='WINDOW_CHANGE'){
@@ -151,7 +153,7 @@ function simulate(rows,funding,c,regime,scenario,providedSignals,options={}){
  return {regime,scenario,openPosition,metrics:{net:netSum,totalNet:ending.equity-c.capital,finalWallet:cash,finalCapital:ending.equity,unrealizedPnl:ending.unrealized,openPositions:openPosition?1:0,returnPercent:(ending.equity/c.capital-1)*100,trades:tradeCount,wins,losses,winRate:tradeCount?wins/tradeCount*100:null,profitFactor:grossLoss?grossWin/grossLoss:null,maxDrawdown:maxDD,maxDrawdownPercent:maxDDpct,minEquity,worstTrade:worst,meanHours:tradeCount?heldHours/tradeCount:0,fees,funding:fundingTotal,maxMarginUsed:maxUsed,worstFloatingLoss:maeWorst,worstFloatingLossPercent:maeWorst/c.capital*100,marginExhaustions:exhaustions,rejectedDca,signals:signalsSeen,skipped,levelCounts},equity,months,trades,dropped};
 }
 function runBacktest(rows,funding,input,now=Date.now()){
- const c=validateConfig(input,now);validateCandles(rows,c.startTime-DAY,c.endTime);
+ const c=validateConfig(input,now);validateCandles(rows,c.startTime-warmupMs(c),c.endTime);
  const signal=signals(rows,c),regimes=c.mode==='COMPARE'?['FAST','SLOW']:[c.mode];
  const runs=regimes.flatMap(regime=>['OHLC','OLHC'].map(scenario=>simulate(rows,funding,c,regime,scenario,signal)));
  const candles=[];let hour;

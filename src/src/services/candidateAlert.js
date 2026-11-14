@@ -1,6 +1,8 @@
+import {canCreateLiveAlert} from './backtestStrategies';
 // A promoted profile owns its symbol and retains an immutable research snapshot.
 export function candidateAlert(c, sourceId) {
  if(c.signalMode!=='DIRECTIONAL_WINDOW'||!['LONG','SHORT','BOTH'].includes(c.mode))throw Error('Este resultado usa reglas anteriores. Repetí la búsqueda con variación por ventana.');
+ if(!canCreateLiveAlert(c))throw Error('Esta estrategia es solo de investigación. Las alertas con Continuación o filtros técnicos todavía no están implementadas.');
  if(!/^[\p{L}\p{N}]{1,40}USDT$/u.test(c.symbol))throw Error('Par inválido.');
  const strategy={entryType:'MARKET',firstPricePercent:0,leverage:Number(c.leverage),marginType:'CROSSED',budget:{unit:'USDT',amount:String(c.budget)},
   grid:Number(c.orders)>1?{count:Number(c.orders)-1,stepPercent:String(c.step),factor:String(c.factor)}:null,

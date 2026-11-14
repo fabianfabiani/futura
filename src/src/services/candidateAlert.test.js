@@ -5,3 +5,18 @@ test('a paused exclusive rule still reserves its pair; other pairs retain genera
 test('legacy candidate cannot silently change its signal',()=>{expect(()=>candidateAlert({...config,signalMode:'WINDOW_CHANGE'},'r')).toThrow(/anteriores/);});
 
 test('new no-duration candidates omit the optional live field instead of sending NaN',()=>{const {maxHours,...c}=config;const p=candidateAlert(c,'new');expect(p.strategy.protection).not.toHaveProperty('maxHours');expect(p.research.config).not.toHaveProperty('maxHours');});
+
+test('continuation and unknown research versions cannot create real reversal alerts',()=>{
+ for(const extra of [{entryStrategy:'VOLATILITY_CONTINUATION'},{entryStrategy:'unknown'},{strategyVersion:2}])expect(()=>candidateAlert({...config,...extra},'r')).toThrow(/investigación/);
+ expect(candidateAlert({...config,entryStrategy:'VOLATILITY_REVERSAL',strategyVersion:1},'r').direction).toBe('UP');
+});
+
+test('reversal with research technical filters cannot be promoted to live alert',()=>{
+ expect(()=>candidateAlert({symbol:'BTCUSDT',mode:'BOTH',signalMode:'DIRECTIONAL_WINDOW',technicalFilters:{ema:{enabled:true}}},'test')).toThrow(/investigación/);
+});
+
+
+test.each(['stochastic','atr','bollinger'])('%s research filters cannot be promoted to live alerts',key=>{
+ expect(()=>candidateAlert({...config,technicalFilters:{[key]:{enabled:true}}},'test')).toThrow(/investigación/);
+ expect(candidateAlert({...config,technicalFilters:{[key]:{enabled:false}}},'test').exclusiveSymbol).toBe('BTCUSDT');
+});

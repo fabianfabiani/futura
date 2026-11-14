@@ -342,3 +342,41 @@ El despliegue nativo ya no depende de la disponibilidad inmediata de userTrades 
 - Archivos principales: BalanceVisibility.js, ChartFrame.js, Trading.js, OperationsSettings.js, BinanceDemo.js, CandleChart.js, BacktestCharts.js, Backtesting.js, Statistics.js, ProtectionChart.js; pruebas de visibilidad, expansión y continuidad de instancia. Sin órdenes de prueba reales.
 
 - Validación 1.3.29: 498 pruebas backend + 390 interfaz (888), compilación de producción y revisión visual aislada en Electron. Expansión a 1366×900, inspección de operaciones y Escape conservan el mismo canvas. Sin acceso a Binance en la prueba visual.
+
+## 1.3.30 — Autocompletar parámetros de investigación
+- Botón junto a Restablecer rangos, progreso y cancelación mediante el worker compartido. Reutiliza archivos Binance/caché con SHA256. Solo carga la mitad de ajuste y su calentamiento; no calcula con validación/prueba final.
+- Diez rangos adaptados al par/dirección, en bloque al terminar. Conversión explícita volumen absoluto → millones en formulario. Errores, cancelación o borradores modificados conservan rangos; no inicia búsqueda ni crea alertas/órdenes.
+- Límite nuevo 1024, manual 2–2048. Conserva límite guardado incluso en borradores autoLimit antiguos; elimina tope implícito 256. Confirmación de carga >256, semilla y selección robusta intactas.
+- Validación: 505 pruebas backend +395 interfaz (900), build de producción. Prueba aislada Electron→servicio→worker con caché BTC real: 262080 velas de ajuste, 240 eventos y diez rangos aplicados, sin iniciar búsqueda ni tocar trading. Cobertura de errores, cancelación, concurrencia, no uso del holdout, unidades y límites guardados.
+
+## 1.3.31 — Estrategias de investigación, etapa 1
+- Retira Autocompletar y su IPC/worker exclusivo; conserva caché, perfiles, resultados y rangos guardados. Límite predeterminado 1024, manual 2–2048.
+- Estrategia de entrada en Datos comunes: Volatilidad/Reversión actual y Volatilidad/Continuación experimental sin confirmaciones técnicas. La dirección se filtra después de determinar el lado de la señal; entrada en apertura de minuto siguiente.
+- Identidad entryStrategy/strategyVersion en configuraciones nuevas, perfiles, resultados y clave de caché de señales. Resultados históricos sin reescritura.
+- Continuación no puede crear una alerta real: botón deshabilitado y conversor rechaza estrategia/versión no soportada. La alerta especial queda pospuesta por decisión del usuario.
+- Sin cambios a ejecución real, grid, salidas, ranking, separación 50/25/25 o elección del ganador. Prueba congelada contra versión anterior exige señales y ejecuciones OHLC/OLHC exactamente iguales en Reversión.
+- Próximas etapas: EMA/RSI con temporalidad seleccionable y velas cerradas; otros indicadores; comparación de estrategias con presupuesto global; interfaz de comparación. No implementadas en esta entrega.
+- Validación: 505 pruebas backend y 394 de interfaz (899), compilación de producción y revisión visual aislada. Electron→servicio→worker con caché BTC de enero de 2025 conserva estrategia/versión y ambos escenarios. Sin órdenes reales.
+
+### 1.3.32 — Entradas con precio variable y cancelación de SL/TP
+- Revalidación previa al único envío: adapta la cantidad a la baja al precio actual, dentro del presupuesto y los límites del grid completo. No reenvía resultados ambiguos.
+- La cruz del gráfico usa la misma cancelación confirmada que Configurar y actualiza la protección del grid para no recrear un SL desactivado tras una reentrada.
+- Se mantienen los límites de consultas de Binance y los bloqueos ante cancelaciones sin confirmar.
+
+### 1.3.33 — Cierre trailing durante ejecuciones del grid
+- Un cierre trailing reconoce las reentradas propias ejecutadas durante su cancelación, verificando cantidad y precio medio antes del único cierre reduce-only. Cambios externos no explicados mantienen revisión.
+- Diagnóstico conserva el motivo de cancelación del grid y el último error de preparación del cierre trailing.
+
+## 1.3.34 — Investigación, etapa 2: EMA y RSI
+Filtros opcionales en Datos comunes, compartidos por prueba manual y búsqueda automática. EMA rápida/lenta (2–200 períodos): alineación con precio, pendiente de la rápida o cruce. RSI de Wilder (2–100): impulso, sobrecompra/sobreventa o cruce de niveles. Velas UTC de 1/5/15/30/60 minutos, independientes de la ventana de variación. Ambos habilitados requieren confirmación conjunta; cruces solo en la vela del cruce. Sin filtros, las estrategias anteriores conservan sus señales y resultados.
+Cálculo incremental propio JavaScript, sin servicios externos ni librerías nuevas. EMA con semilla SMA; RSI plano vale50. Historial previo de al menos cinco períodos, redondeado a días, y controles de cobertura. No usa velas futuras ni incompletas. Descarga/caché ZIP+CSV Binance existentes. Los resultados/perfiles conservan versión del filtro y parámetros; no se migran los resultados anteriores. Borradores locales mediante localStorage existente, resultados mediante electron-store e IPC/worker existentes.
+Esta etapa mantiene fijos los filtros durante la búsqueda; no optimiza todavía sus parámetros ni compara familias de estrategias. No permite convertir en alertas reales configuraciones con filtros, tampoco Continuación. Trading real sin cambios. Pendientes etapas3 (Estocástico/ATR/Bollinger),4 (comparación/optimización de indicadores dentro del presupuesto global) y5 (comparativa).
+
+## 1.3.35 — Backtesting: filtros Estocástico, ATR y Bollinger
+- Datos comunes permite activar cada filtro por separado, con velas cerradas UTC de 1, 5, 15, 30 o 60 minutos. La variación por ventana sigue siendo la señal de entrada; los filtros seleccionados deben confirmarla. Apagados conservan resultados anteriores.
+- Estocástico: período %K, suavizado SMA de %K, período SMA de %D, niveles y reglas de impulso, reversión o cruce confirmado. Rango plano = 50, convención del modelo.
+- ATR: período y mínimo/máximo de ATR como porcentaje del cierre. True Range incluye gaps y suavizado Wilder. Solo filtra volatilidad: no modifica presupuesto, Grid, SL, TP o trailing.
+- Bollinger: período, desviaciones y ruptura, reversión, retorno dentro de bandas, expansión o contracción de amplitud porcentual. Media simple y desviación poblacional; amplitud cero no confirma.
+- Perfiles, borradores, resultados y los dos trabajos de investigación conservan los filtros. Resumen junto a parámetros y guía actualizados. La promoción a alertas reales permanece bloqueada con cualquier filtro técnico; Continuación sigue solo investigación.
+- Los parámetros técnicos permanecen fijos durante la búsqueda actual; su optimización y comparación de estrategias corresponde a etapa 4. No cambian ranking, particiones temporales, límite 2048 ni operaciones reales.
+- Pruebas: referencias numéricas, agregación high/low, causalidad y velas completas, compatibilidad desactivada, perfiles/worker, edición decimal española y restricción de alertas reales. Release ejecuta suite backend/UI, compilación y empaquetado; verificación visual aislada sin envíos reales.

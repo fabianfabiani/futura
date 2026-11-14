@@ -38,7 +38,7 @@ function createBacktestService({directory,store,fetchImpl=fetch,WorkerImpl=Worke
   return {...state};
  }
  async function cancel(){clearTimeout(deadline);const current=worker;worker=null;if(current){state={...state,status:'CANCELED',message:'Prueba cancelada. Caché conservado.'};await current.terminate();}return {...state};}
- function results(){return store.get('results',[]).map(r=>({id:r.id,symbol:r.config.symbol,start:r.config.start,end:r.config.end,mode:r.config.mode,kind:r.kind,createdAt:r.createdAt}));}
+ function results(){return store.get('results',[]).map(r=>({id:r.id,symbol:r.config.symbol,start:r.config.start,end:r.config.end,mode:r.config.mode,signalMode:r.config.signalMode,entryStrategy:r.config.entryStrategy,strategyVersion:r.config.strategyVersion,kind:r.kind,createdAt:r.createdAt}));}
  function result(id){if(typeof id!=='string')throw Error('Resultado inválido.');const found=store.get('results',[]).find(r=>r.id===id);if(!found)throw Error('Resultado no disponible: se conservan las últimas ocho pruebas.');return found;}
  function deleteResult(id){
   if(typeof id!=='string'||!id)throw Error('Resultado inválido.');

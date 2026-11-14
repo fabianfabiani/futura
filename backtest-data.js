@@ -1,3 +1,4 @@
+const {warmupMs}=require('./backtest-indicators');
 const fs=require('node:fs/promises'),path=require('node:path'),crypto=require('node:crypto');
 const {unzipSync,strFromU8}=require('fflate');
 const {DAY}=require('./backtest-engine');
@@ -29,10 +30,10 @@ function parseFunding(csv){
  const rows=[];for(const line of csv.trim().split(/\r?\n/)){const a=line.split(',');if(a[0]==='calc_time')continue;const time=Number(a[0]),interval=Number(a[1]),rate=Number(a[2]);if(a.length!==3||!Number.isSafeInteger(time)||!Number.isFinite(rate)||Math.abs(rate)>1||!(interval>0&&interval<=24))throw Error('CSV de funding inválido.');rows.push({time,rate,interval});}return rows;
 }
 async function loadData(config,cacheDir,report=()=>{},fetchImpl=fetch){
- const first=new Date(config.startTime-DAY),last=new Date(config.endTime-1),rows=[],funding=[],sources=[];
+ const first=new Date(config.startTime-warmupMs(config)),last=new Date(config.endTime-1),rows=[],funding=[],sources=[];
  for(let date=new Date(Date.UTC(first.getUTCFullYear(),first.getUTCMonth(),1));date<=last;date.setUTCMonth(date.getUTCMonth()+1)){
   const month=date.toISOString().slice(0,7);
-  const candles=await archive(config.symbol,month,'klines',cacheDir,report,fetchImpl);sources.push(candles.source);rows.push(...parseCandles(candles.csv).filter(b=>b.t>=config.startTime-DAY&&b.t<config.endTime));
+  const candles=await archive(config.symbol,month,'klines',cacheDir,report,fetchImpl);sources.push(candles.source);rows.push(...parseCandles(candles.csv).filter(b=>b.t>=config.startTime-warmupMs(config)&&b.t<config.endTime));
   if(Date.UTC(date.getUTCFullYear(),date.getUTCMonth()+1,1)>config.startTime){const rates=await archive(config.symbol,month,'fundingRate',cacheDir,report,fetchImpl);sources.push(rates.source);funding.push(...parseFunding(rates.csv).filter(f=>f.time>=config.startTime&&f.time<config.endTime));}
  }
  rows.sort((a,b)=>a.t-b.t);funding.sort((a,b)=>a.time-b.time);

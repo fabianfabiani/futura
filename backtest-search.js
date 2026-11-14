@@ -1,9 +1,10 @@
+const {warmupMs}=require('./backtest-indicators');
 const {validateConfig,validateCandles,signals,simulate,runBacktest,DAY}=require('./backtest-engine');
 const RANGES={windowMinutes:[1,1440,true],orders:[1,12,true],step:[.1,20],factor:[1,3],tp:[0,100],sl:[.1,90],trailing:[0,30],callback:[.01,10],minVolume:[0,1e12],minPrice:[0,1e6],moveMin:[.01,100],moveMax:[.01,200],fastHours:[.5,24],slowHours:[1,24],surge:[.1,1000],cooldown:[0,1440]};
 const date=t=>new Date(t).toISOString().slice(0,10);
 function validateSearch(base,input){
  const config=validateConfig(base),s=input||{},ranges={};
- const count=s.autoLimit===true?2:Number(s.maxCandidates),minTrades=20,maxDrawdown=20;
+ const count=Number(s.maxCandidates??1024),minTrades=20,maxDrawdown=20;
  if(!Number.isInteger(count)||count<2||count>2048)throw Error('Búsqueda: elegí 2–2048 combinaciones.');
  if((config.endTime-config.startTime)/DAY<120)throw Error('La búsqueda necesita al menos 120 días para separar ajuste, validación y prueba final.');
  for(const [key,r] of Object.entries(s.ranges||{})){
@@ -25,7 +26,7 @@ function validateSearch(base,input){
  if(!Object.values(ranges).some(r=>r.values.length>1))throw Error('Activá al menos un rango con dos valores distintos.');
  const combinations=Object.values(ranges).reduce((n,r)=>n*r.values.length,1);
  if(!Number.isSafeInteger(combinations)||combinations>1e12)throw Error('Demasiadas combinaciones posibles: reducí los rangos.');
- return {ranges,maxCandidates:s.autoLimit===true?Math.max(2,Math.min(256,combinations)):count,autoLimit:s.autoLimit===true,evaluationPolicy:'PROFIT_WITH_WARNINGS',minTrades,maxDrawdown,combinations,seed:20261027};
+ return {ranges,maxCandidates:s.autoLimit===true?Math.max(2,Math.min(count,combinations)):count,autoLimit:s.autoLimit===true,evaluationPolicy:'PROFIT_WITH_WARNINGS',minTrades,maxDrawdown,combinations,seed:20261027};
 }
 function splitPeriods(c){
  const days=(c.endTime-c.startTime)/DAY,a=c.startTime+Math.floor(days*.5)*DAY,b=c.startTime+Math.floor(days*.75)*DAY;
@@ -62,17 +63,17 @@ function neighbors(c,settings){
 }
 async function searchRobust(rows,funding,input,searchInput,report=()=>{},hooks={}){
  const base=validateConfig(input),settings=validateSearch(base,searchInput),periods=splitPeriods(base);
- validateCandles(rows,base.startTime-DAY,base.endTime);
+ validateCandles(rows,base.startTime-warmupMs(base),base.endTime);
  const generated=candidates(base,settings);if(!generated.configs.length)throw Error('Ninguna combinación cumple las reglas del grid, SL y trailing. Revisá los límites.');
  const regimes=base.mode==='COMPARE'?['FAST','SLOW']:[base.mode],ranked=[];
  // Views retain candle objects without copying the three-year data set. Each
  // segment starts flat, with its own preceding 24h signal warmup and capital.
- const views={};for(const [name,p] of Object.entries(periods)){const c=validateConfig({...base,...p});const start=Math.max(0,Math.round((c.startTime-DAY-rows[0].t)/60000)),end=Math.round((c.endTime-rows[0].t)/60000);views[name]={rows:rows.slice(start,end),funding:funding.filter(f=>f.time>=c.startTime&&f.time<c.endTime),period:p};}
+ const views={};for(const [name,p] of Object.entries(periods)){const c=validateConfig({...base,...p});const start=Math.max(0,Math.round((c.startTime-warmupMs(c)-rows[0].t)/60000)),end=Math.round((c.endTime-rows[0].t)/60000);views[name]={rows:rows.slice(start,end),funding:funding.filter(f=>f.time>=c.startTime&&f.time<c.endTime),period:p};}
  let cachedKey='',cachedSignals;
  const evaluate=async(c,segment)=>{
   if(hooks.evaluate)return hooks.evaluate(c,segment,periods[segment]);
   const v=views[segment],cfg=validateConfig({...c,...v.period,fee:Math.min(1,c.fee),slippage:Math.min(2,c.slippage)});cfg.fee=c.fee;cfg.slippage=c.slippage;
-  const key=JSON.stringify([segment,c.signalMode,c.windowMinutes,c.mode,c.minVolume,c.minPrice,c.moveMin,c.moveMax,c.fastHours,c.slowHours,c.surge]);
+  const key=JSON.stringify([segment,c.entryStrategy,c.strategyVersion,c.technicalFilters,c.signalMode,c.windowMinutes,c.mode,c.minVolume,c.minPrice,c.moveMin,c.moveMax,c.fastHours,c.slowHours,c.surge]);
   if(key!==cachedKey){cachedSignals=signals(v.rows,cfg);cachedKey=key;}
   const runs=['OHLC','OLHC'].map(s=>simulate(v.rows,v.funding,cfg,c.mode,s,cachedSignals,{collect:false}));
   return summary(runs);

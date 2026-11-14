@@ -61,7 +61,7 @@ test('BTC example fills shared data and automatic ranges without submitting or m
 test('automatic search displays inclusive combination count rather than the old fixed budget',async()=>{
  localStorage.setItem('fs-backtest-search-v1',JSON.stringify({autoLimit:true,maxCandidates:64,minTrades:20,maxDrawdown:20,ranges:{orders:{enabled:true,min:2,max:5,step:1},factor:{enabled:true,min:1,max:3,step:1}}}));
  await render();await act(async()=>button('3. Búsqueda automática').click());
- expect(host.textContent).toContain('84 · Se examinarán hasta 84');
+ expect(host.textContent).toContain('84 · Se examinarán hasta 64');
 });
 
 
@@ -188,4 +188,48 @@ test('large editable limit requires workload confirmation and preserves blank ma
  expect(host.textContent).toContain('Muestreada');expect(host.textContent).toContain('Valores fijos efectivos:');
  await act(async()=>button('Iniciar búsqueda robusta').click());expect(window.futuraBacktest.optimize).not.toHaveBeenCalled();expect(document.querySelector('[role="dialog"]').textContent).toContain('768 MB');
  await act(async()=>[...document.querySelectorAll('button')].find(b=>b.textContent==='Iniciar búsqueda grande').click());const payload=window.futuraBacktest.optimize.mock.calls[0][0];expect(payload.search.maxCandidates).toBe('512');expect(payload.config.minVolume).toBe(100000000);expect(payload.search.ranges.minVolume).toBeUndefined();
+});
+
+
+
+test('saved continuation reaches manual and robust jobs, remains persisted and autofill is absent',async()=>{
+ localStorage.setItem('fs-backtest-draft-v1',JSON.stringify({entryStrategy:'VOLATILITY_CONTINUATION',strategyVersion:1}));
+ window.futuraBacktest.optimize=jest.fn().mockResolvedValue({status:'RUNNING'});
+ await render();expect(host.textContent).toContain('Continuación');expect(host.textContent).toContain('Subida → LONG');await manual();await act(async()=>button('Hacer backtesting').click());expect(window.futuraBacktest.start.mock.calls[0][0].entryStrategy).toBe('VOLATILITY_CONTINUATION');await act(async()=>button('Cancelar prueba').click());
+ await act(async()=>button('3. Búsqueda automática').click());expect(button('✨ Autocompletar parámetros')).toBeUndefined();expect(host.textContent).toContain('Subida → LONG');
+ expect(JSON.parse(localStorage.getItem('fs-backtest-draft-v1')).entryStrategy).toBe('VOLATILITY_CONTINUATION');
+ await act(async()=>button('Iniciar búsqueda robusta').click());if(document.querySelector('[role="dialog"]'))await act(async()=>[...document.querySelectorAll('button')].find(b=>b.textContent==='Iniciar búsqueda grande').click());
+ expect(window.futuraBacktest.optimize.mock.calls[0][0].config.entryStrategy).toBe('VOLATILITY_CONTINUATION');expect(mockCreateCandidate).not.toHaveBeenCalled();
+});
+
+test('successful continuation remains research-only and cannot promote a reversal alert',async()=>{
+ mockCreateCandidate.mockClear();const c={symbol:'BTCUSDT',signalMode:'DIRECTIONAL_WINDOW',mode:'BOTH',entryStrategy:'VOLATILITY_CONTINUATION',strategyVersion:1,budget:50,leverage:2};
+ window.futuraBacktest.state.mockResolvedValue({status:'DONE',resultId:'r'});window.futuraBacktest.result=jest.fn().mockResolvedValue({id:'r',runs:[],search:{passed:true,selectedId:'winner',ranking:[{id:'winner',config:c}]}});
+ await render();await act(async()=>button('3. Búsqueda automática').click());expect(button('Crear alerta para este par').disabled).toBe(true);expect(host.textContent).toContain('alerta especial de Continuación');await act(async()=>button('Crear alerta para este par').click());expect(mockCreateCandidate).not.toHaveBeenCalled();
+});
+
+test('technical filters persist across tabs and are passed to both research jobs',async()=>{
+ window.futuraBacktest.optimize=jest.fn().mockResolvedValue({status:'IDLE'});
+ await render();const toggle=()=>[...host.querySelectorAll('label')].find(l=>l.textContent==='EMA').querySelector('input');
+ await act(async()=>toggle().click());
+ expect(JSON.parse(localStorage.getItem('fs-backtest-draft-v1')).technicalFilters.ema.enabled).toBe(true);
+ await manual();await act(async()=>button('Hacer backtesting').click());expect(window.futuraBacktest.start.mock.calls[0][0].technicalFilters.ema.fast).toBe(20);
+ await act(async()=>button('Cancelar prueba').click());await act(async()=>button('1. Datos comunes').click());expect(toggle().checked).toBe(true);
+ await act(async()=>button('Buscar configuraciones robustas').click());await act(async()=>button('Iniciar búsqueda robusta').click());
+ expect(window.futuraBacktest.optimize.mock.calls[0][0].config.technicalFilters.ema.enabled).toBe(true);
+});
+
+
+test('stage 3 filters survive navigation, decimal editing and both research payloads',async()=>{
+ window.futuraBacktest.optimize=jest.fn().mockResolvedValue({status:'IDLE'});
+ await render();
+ for(const label of ['Estocástico','ATR','Bollinger'])await act(async()=>[...host.querySelectorAll('label')].find(l=>l.textContent===label).querySelector('input').click());
+ const input=host.querySelector('input[value="0.1"]');
+ await act(async()=>{Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'0,25');input.dispatchEvent(new Event('input',{bubbles:true}));input.dispatchEvent(new FocusEvent('focusout',{bubbles:true}));});
+ const f=JSON.parse(localStorage.getItem('fs-backtest-draft-v1')).technicalFilters;
+ expect(f.atr.minPercent).toBe(.25);expect(f.stochastic.enabled).toBe(true);expect(f.bollinger.enabled).toBe(true);
+ await manual();await act(async()=>button('Hacer backtesting').click());expect(window.futuraBacktest.start.mock.calls[0][0].technicalFilters).toEqual(f);
+ await act(async()=>button('Cancelar prueba').click());await act(async()=>button('1. Datos comunes').click());expect(host.textContent).toContain('ATR mínimo %');
+ await act(async()=>button('3. Búsqueda automática').click());await act(async()=>button('Iniciar búsqueda robusta').click());if(document.querySelector('[role="dialog"]'))await act(async()=>[...document.querySelectorAll('button')].find(b=>b.textContent==='Iniciar búsqueda grande').click());
+ expect(window.futuraBacktest.optimize.mock.calls[0][0].config.technicalFilters).toEqual(f);
 });

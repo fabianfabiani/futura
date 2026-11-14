@@ -2,7 +2,7 @@ export const definitions={
  windowMinutes:'Minutos hacia atrás para comparar cierres. 30 compara el cierre actual con el de hace 30 minutos. No es la duración de la operación.',
  minVolume:'Importe negociado en las últimas 24 horas, en millones de USDT. 1000 = 1.000 millones.',
  minPrice:'Precio mínimo del contrato. Con 0 no se aplica este filtro.',
- moveMin:'Cambio porcentual mínimo entre el cierre actual y el de hace los minutos configurados. Subida propone SHORT; bajada, LONG. Se filtra por la dirección elegida. Mínimo/Máximo de búsqueda son diferentes porcentajes a probar, no una banda.',
+ moveMin:'Cambio porcentual mínimo entre el cierre actual y el de hace los minutos configurados. Reversión: subida propone SHORT y bajada LONG. Continuación: subida LONG y bajada SHORT. Se filtra por la dirección elegida. Mínimo/Máximo de búsqueda son diferentes porcentajes a probar, no una banda.',
  moveMax:'Límite superior del mismo filtro de 30 minutos. Con 0,3–1,5% solo se admiten variaciones cuya magnitud esté dentro de ese intervalo.',
  surge:'Subida mínima del precio en la ventana de régimen: por ejemplo, 1% respecto del cierre de hace 2 horas para Rápido. Es un filtro distinto del de 30 minutos.',
  fastHours:'Ventana usada para clasificar Rápido. En Lento también se usa para excluir señales rápidas. No es la duración de la operación.',

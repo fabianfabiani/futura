@@ -39,3 +39,20 @@ test('cancel interrupts a busy real worker and retains memory cap for expanded s
  s.optimize({config:{...base,start:'2024-01-01',end:'2024-12-31'},search:{maxCandidates:2048,ranges:{factor:{min:1,max:2,step:.01},tp:{min:1,max:11,step:.1}}}});
  assert.equal(options.resourceLimits.maxOldGenerationSizeMb,768);const start=Date.now();await s.cancel();assert.ok(Date.now()-start<5000);assert.equal(s.state().status,'CANCELED');
 });
+
+test('continuation is retained by profiles and worker results without rewriting historical records',()=>{
+ const {service:s,workers:w,values}=setup(),old={id:'old',config:{...base},createdAt:1};values.set('results',[old]);const before=JSON.stringify(old);
+ const config={...base,signalMode:'DIRECTIONAL_WINDOW',mode:'BOTH',windowMinutes:30,entryStrategy:'VOLATILITY_CONTINUATION',strategyVersion:1};
+ const profile=s.saveProfile({name:'Continuación',config});assert.equal(profile.config.entryStrategy,config.entryStrategy);s.start(profile.config);assert.equal(w[0].options.workerData.config.entryStrategy,config.entryStrategy);
+ w[0].emit('message',{type:'result',result:{config:profile.config,createdAt:2}});assert.equal(s.results()[0].entryStrategy,config.entryStrategy);assert.equal(JSON.stringify(s.result('old')),before);assert.equal(s.results()[1].strategyVersion,undefined);
+ assert.equal(s.recommend,undefined);
+});
+
+
+test('stage 3 filters persist in profiles and reach manual and robust workers unchanged',async()=>{
+ const {service:s,workers:w}=setup(),technicalFilters={version:1,timeframe:15,ema:{enabled:false},rsi:{enabled:false},stochastic:{enabled:true,period:14,smooth:3,d:3,lower:20,upper:80,rule:'REVERSION'},atr:{enabled:true,period:14,minPercent:.25,maxPercent:3},bollinger:{enabled:true,period:20,deviations:2,rule:'REENTRY'}};
+ const config={...base,start:'2024-01-01',end:'2024-12-31',signalMode:'DIRECTIONAL_WINDOW',mode:'BOTH',windowMinutes:30,technicalFilters};
+ const profile=s.saveProfile({name:'Stage3',config});assert.deepEqual(profile.config.technicalFilters,technicalFilters);
+ s.start(profile.config);assert.deepEqual(w.at(-1).options.workerData.config.technicalFilters,technicalFilters);await s.cancel();
+ s.optimize({config:profile.config,search:{maxCandidates:2,ranges:{orders:{min:2,max:3,step:1}}}});assert.deepEqual(w.at(-1).options.workerData.config.technicalFilters,technicalFilters);await s.cancel();
+});

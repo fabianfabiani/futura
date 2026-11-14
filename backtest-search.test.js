@@ -51,7 +51,7 @@ test('automatic limit follows inclusive ranges and remains bounded for large gri
  const c=validateConfig(base),s=validateSearch(c,{...search,autoLimit:true,maxCandidates:undefined,ranges:{orders:{min:2,max:5,step:1},factor:{min:1,max:3,step:1}}});
  assert.equal(s.combinations,12);assert.equal(s.maxCandidates,12);assert.equal(candidates(c,s).sampled,12);
  const large=validateSearch(c,{...search,autoLimit:true,ranges:{orders:{min:2,max:4,step:1},factor:{min:1,max:2,step:.01}}});
- assert.equal(large.combinations,303);assert.equal(large.maxCandidates,256);
+ assert.equal(large.combinations,303);assert.equal(large.maxCandidates,search.maxCandidates);
 });
 
 test('profitable candidates with few closes or large drawdown remain visible with warnings',async()=>{
@@ -94,4 +94,17 @@ test('empty maximum fixes minimum without requiring step but non-fixed range req
  const s=validateSearch(c,{maxCandidates:10,ranges:r});assert.deepEqual(s.ranges.tp.values,[2]);assert.equal(s.combinations,2);
  for(const step of [undefined,'',0,-1])assert.throws(()=>validateSearch(c,{maxCandidates:10,ranges:{tp:{min:1,max:2,step}}}),/Rango/);
  assert.throws(()=>validateSearch(c,{maxCandidates:10,ranges:{tp:{min:'',max:''}}}),/Rango/);
+});
+
+
+test('missing search limit defaults to 1024 and explicit 2048 is never capped at 256',()=>{
+ const ranges={factor:{min:1,max:2,step:.01},tp:{min:1,max:11,step:.1}};
+ assert.equal(validateSearch(base,{ranges}).maxCandidates,1024);
+ for(const autoLimit of [true,false])assert.equal(validateSearch(base,{ranges,autoLimit,maxCandidates:2048}).maxCandidates,2048);
+});
+
+test('continuation robust search preserves strategy through training, neighbors, stress and holdout',async()=>{
+ const c={...base,signalMode:'DIRECTIONAL_WINDOW',mode:'BOTH',windowMinutes:30,entryStrategy:'VOLATILITY_CONTINUATION',strategyVersion:1},seen=[];
+ const result=await searchRobust(bars(validateConfig(c)),[],c,search,()=>{},{evaluate:(cfg,segment)=>{seen.push({strategy:cfg.entryStrategy,segment});return {net:10,returnPercent:1,drawdown:1,trades:30,exhaustions:0,paths:[]};},detail:cfg=>({config:cfg,runs:[],limitations:[]})});
+ assert.ok(seen.length>3);assert.ok(seen.every(x=>x.strategy===c.entryStrategy));assert.equal(seen.filter(x=>x.segment==='test').length,1);assert.equal(seen.at(-1).segment,'test');assert.equal(result.config.entryStrategy,c.entryStrategy);assert.ok(result.search.ranking.every(x=>x.config.entryStrategy===c.entryStrategy));
 });

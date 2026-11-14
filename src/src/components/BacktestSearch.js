@@ -1,3 +1,4 @@
+import {strategyName,strategyRule} from '../services/backtestStrategies';
 import React,{useState} from 'react';
 import {Box,Button,Paper,Stack,Dialog,DialogTitle,DialogContent,DialogActions,TextField,Typography} from '@mui/material';
 import {definitions} from './backtestGuidance';
@@ -9,7 +10,7 @@ export const searchFields=[
 export function defaultSearch(config){
  const ranges={};for(const [key,,,scale=1] of searchFields){const value=Number(config[key])/scale;ranges[key]={enabled:false,min:value,max:value,step:1};}
  for(const [key,step,min,max] of [['orders',1,1,12],['step',.1,.1,20],['factor',.2,1,3],['trailing',.2,0,30]]){const value=Number(config[key]);ranges[key]={enabled:key!=='trailing'||value>0,min:Number(Math.max(min,value-step).toFixed(8)),max:Number(Math.min(max,value+step).toFixed(8)),step};}
- return {autoLimit:false,maxCandidates:256,minTrades:20,maxDrawdown:20,ranges};
+ return {autoLimit:false,maxCandidates:1024,minTrades:20,maxDrawdown:20,ranges};
 }
 // Convert old checkbox-based drafts once, preserving their effective values.
 export function unifiedSearch(config,search){
@@ -38,7 +39,7 @@ export function searchPayload(config,search){
   base[key]=['sl','trailing','slowHours'].includes(key)?max:min;
   if(min!==max)ranges[key]={min,max,step:fixedSearchStep(key)*scale};
  }
- return {config:base,search:{autoLimit:false,maxCandidates:s.autoLimit===true?256:s.maxCandidates,ranges}};
+ return {config:base,search:{autoLimit:false,maxCandidates:s.maxCandidates??1024,ranges}};
 }
 const bounds={minVolume:[0,1e6],moveMin:[.01,100],windowMinutes:[1,1440],orders:[1,12],step:[.1,20],factor:[1,3],tp:[0,100],sl:[.1,90],trailing:[0,30],callback:[.01,10]};
 function invalidRange(key,config,s){
@@ -62,7 +63,7 @@ export function combinationCount(config,search){
  return count;
 }
 export default function BacktestSearch({config,search,onChange,onStart,onCancel,running,busy,available,message}){
- const s=unifiedSearch(config,search),count=combinationCount(config,s),limit=s.autoLimit===true?256:s.maxCandidates;
+ const s=unifiedSearch(config,search),count=combinationCount(config,s),limit=s.maxCandidates??1024;
  const validLimit=Number.isInteger(Number(limit))&&Number(limit)>=2&&Number(limit)<=2048,planned=count===null||!validLimit?0:Math.min(count,Number(limit));
  const [confirmLarge,setConfirmLarge]=useState(false);
  const days=Math.max(0,(Date.parse(config.end)-Date.parse(config.start))/86400000+1),visits=Math.ceil(days*1440*planned);
@@ -72,7 +73,7 @@ export default function BacktestSearch({config,search,onChange,onStart,onCancel,
  return <Paper sx={{minHeight:0,overflowY:'auto',display:'grid',gap:1}}>
   <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap">
    <Typography variant="body2">Combinaciones posibles: <strong>{count===null?'Completá los campos requeridos':count.toLocaleString('es-AR')}</strong> · Se examinarán hasta {count===null?'—':planned.toLocaleString('es-AR')}. {count!==null&&validLimit?(planned===count?'Exhaustiva':'Muestreada')+' · '+(100*planned/count).toLocaleString('es-AR',{maximumSignificantDigits:4})+'% del total teórico':''}</Typography>
-   <Button disabled={running||busy} onClick={()=>onChange(unifiedSearch(config,defaultSearch(config)))}>Restablecer rangos</Button>
+   <Button disabled={running||busy} onClick={()=>onChange({...unifiedSearch(config,defaultSearch(config)),maxCandidates:limit,autoLimit:false})}>Restablecer rangos</Button>
   </Stack>
   <TextField size="small" type="number" label="Límite de combinaciones" value={limit??''} error={!validLimit} sx={{width:210}} inputProps={{min:2,max:2048,step:1}} disabled={running||busy} onChange={e=>onChange({...s,autoLimit:false,maxCandidates:e.target.value})}/>
   {fixed&&<Typography variant="caption">Valores fijos efectivos: {fixed}</Typography>}
@@ -92,7 +93,7 @@ export default function BacktestSearch({config,search,onChange,onStart,onCancel,
     </Box>
    </Box>)}
   </Box>
-  <Typography variant="caption">La ventana se expresa en minutos. Subida → SHORT; bajada → LONG, según la dirección de Datos comunes. Mínimo y Máximo de variación son porcentajes a probar, no una banda de entrada.</Typography>
+  <Typography variant="caption">{strategyName(config)}. La ventana se expresa en minutos. {strategyRule(config)} Según la dirección de Datos comunes. Mínimo y Máximo de variación son porcentajes a probar, no una banda de entrada.</Typography>
   <details><summary>Límite de trabajo y evaluación</summary><Typography variant="body2">Se exige ganancia realizada y variación positiva del patrimonio después de costos, con margen suficiente. Las posiciones abiertas al final no cuentan como cierres ni aciertos. La cantidad de cierres y la caída del capital se muestran como advertencias; no descartan por sí solas un candidato. No crean operaciones ni detienen el período. Primero se buscan candidatos en la primera mitad de las fechas, se validan en el siguiente cuarto y se hace una prueba final en el último cuarto. Se simula cada vela tocando primero el máximo o primero el mínimo: deben funcionar ambos casos. Por encima del límite se usa una muestra reproducible, no todas las combinaciones.</Typography></details>
   {count!==null&&count<2&&<Typography color="warning.main">Completá un rango con al menos dos valores diferentes.</Typography>}
   <Typography variant="caption">Puede no encontrar candidatos que pasen los controles. La tasa de aciertos no determina el ganador. Reajustar mirando la prueba final deja de ser validación independiente.</Typography>
