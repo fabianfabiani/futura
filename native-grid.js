@@ -129,7 +129,7 @@ function createNativeGrid({client,save,list,protection,trailing,n,text,S,identit
  }
  async function control(r,input){
   if(r.credentialRevision!==credentialRevision())throw Error('Cambió la cuenta del grid.');
-  if(['CANCEL','PAUSE'].includes(input.action))return cancel(r);
+  if(['CANCEL','PAUSE'].includes(input.action)){r.cancelReason=['TRAILING_EXIT','POSITION_CLOSE'].includes(input.reason)?input.reason:'USER_REQUEST';r.cancelRequestedAt=now();save(r);return cancel(r);}
   if(input.action==='RESUME')throw Error('Las reentradas ya están alojadas en Binance.');
   const l=r.levels.find(l=>l.clientOrderId===input.clientOrderId);
   if(!l)throw Error('Reentrada no disponible.');

@@ -59,6 +59,6 @@ async function evaluate({client,inputs,account,config,side,leverage,validateQuan
   let rw=0n,rp=S;for(let i=0;i<config.grid.count;i++){rw+=rp;rp=rp*n(config.grid.factor)/S;}
   await checkPlan(text(n(rest.quantity)*n(mark.markPrice)/rw));
  }
- return {leverage,limit:text(limit),exposure:text(exposure),budget:total.budgetCap,entryQuantity:sized.quantity,markPrice:mark.markPrice};
+ return {leverage,limit:text(limit),exposure:text(exposure),budget:total.budgetCap,entryQuantity:sized.quantity,markPrice:mark.markPrice,entryAssessment:assessment};
 }
 module.exports={readInputs,evaluate,limitAt,bracketsFor};

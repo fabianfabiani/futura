@@ -462,3 +462,66 @@ for(const side of ['BUY','SELL'])test(`progressive distance and amount plan fits
  const log=f.orders.leverageDiagnostics()[0];assert.ok(Number(log.estimatedExposure)<=Number(log.exposureLimit));
  assert.equal(log.selectedLeverage,f.state.leverage);assert.ok(f.state.leverage<20);
 });
+
+test('moving market is resized before a single dispatch and complete grid stays within budget',async()=>{
+ for(const side of ['BUY','SELL']){
+ const f=fixture(true),signed=f.client.signed;let reads=0;f.signal.side=side;
+ f.client.signed=async(path,p,m)=>{if(path.endsWith('/leverageBracket')&&++reads===3){f.state.markPrice='101';f.state.entryPrice='101';}return signed(path,p,m);};
+ const result=await f.orders.executeAutomatic(f.config,f.signal,()=>{});
+ assert.equal(f.posts.filter(p=>p.type==='MARKET').length,1);assert.equal(result.grid.levels.length,2);assert.ok(Number(f.posts[0].quantity)<3.306);assert.equal(f.pending(),null);
+ assert.equal(f.orders.leverageDiagnostics()[0].result,'PRE_SEND_VALIDATED');
+ }
+});
+
+test('chart SL cancellation with native grid updates future rebase settings and keeps other orders',async()=>{
+ const f=fixture(true);await f.orders.executeAutomatic(f.config,f.signal,()=>{});const g=f.protection.active('BTCUSDT'),sl=g.legs.find(l=>l.kind==='SL'),tp=g.legs.find(l=>l.kind==='TP'),position=(await f.client.snapshot()).positions[0];
+ await f.orders.cancelChartOrder({symbol:'BTCUSDT',kind:'SL',clientAlgoId:sl.params.clientAlgoId,expectedPosition:position});
+ assert.equal(f.algos.get(sl.params.clientAlgoId).algoStatus,'CANCELED');assert.equal(f.algos.get(tp.params.clientAlgoId).algoStatus,'NEW');assert.equal(f.grids()[0].protectionSettings.slEnabled,false);assert.ok(f.state.normal.every(o=>o.status==='NEW'));
+ f.fillNative(0);await f.orders.runGrid();assert.equal(f.protection.active('BTCUSDT').settings.slEnabled,false);
+});
+
+test('chart SL cancellation ambiguity pauses grid without reporting success or retrying',async()=>{
+ const f=fixture(true);await f.orders.executeAutomatic(f.config,f.signal,()=>{});
+ const sl=f.protection.active('BTCUSDT').legs.find(l=>l.kind==='SL');
+ const input={symbol:'BTCUSDT',kind:'SL',clientAlgoId:sl.params.clientAlgoId,expectedPosition:(await f.client.snapshot()).positions[0]};
+ const signed=f.client.signed;let deletes=0;
+ f.client.signed=async(path,p,m)=>{if(path.endsWith('/algoOrder')&&m==='DELETE'){deletes++;throw Error('timeout');}return signed(path,p,m);};
+ await assert.rejects(f.orders.cancelChartOrder(input),/timeout/);
+ assert.equal(f.grids()[0].status,'PAUSED');
+ assert.notEqual(f.grids()[0].protectionSettings.slEnabled,false);
+ assert.equal(f.protection.active('BTCUSDT').legs.find(l=>l.kind==='SL').status,'CANCELING');
+ assert.equal(deletes,1);
+});
+test('market repricing preserves unknown-send reconciliation and never retries entry',async()=>{
+ const f=fixture(true),signed=f.client.signed;let reads=0;f.state.timeout=true;
+ f.client.signed=async(path,p,m)=>{if(path.endsWith('/leverageBracket')&&++reads===3){f.state.markPrice='101';f.state.entryPrice='101';}return signed(path,p,m);};
+ await assert.rejects(f.orders.executeAutomatic(f.config,f.signal,()=>{}));
+ assert.equal(f.posts.filter(p=>p.type==='MARKET').length,1);assert.ok(f.pending());assert.equal(f.grids().length,0);
+});
+
+test('trailing closes verified own grid fills that arrive during cancellation',async()=>{
+ for(const side of ['BUY','SELL']){
+ const {createTrailing}=require('./futures-trailing');let rows=[];
+ const trailing=createTrailing({store:{get:()=>structuredClone(rows),set:x=>rows=structuredClone(x)}});
+ const f=fixture(true,'BTCUSDT',()=>{},{trailing});f.signal.side=side;f.config.protection={...f.config.protection,trailing:true,activationPercent:'0.65',callbackPercent:'0.02'};
+ await f.orders.executeAutomatic(f.config,f.signal,()=>{});
+ const row=trailing.list()[0];trailing.update(row.id,{status:'TRIGGERED',triggeredAt:Date.now(),bestPrice:'101',stopPrice:'100.98'});
+ const signed=f.client.signed;let once=false;
+ f.client.signed=async(path,p,m)=>{if(path.endsWith('/order')&&m==='DELETE'&&!once){once=true;f.fillNative(0);}return signed(path,p,m);};
+ await f.orders.runTrailing();
+ assert.equal(f.posts.filter(p=>p.reduceOnly==='true').length,1,JSON.stringify(trailing.list()));
+ assert.equal(trailing.list()[0].status,'FINISHED');
+ }
+});
+
+test('trailing refuses unexplained external quantity changes during grid cancellation',async()=>{
+ const {createTrailing}=require('./futures-trailing');let rows=[];
+ const trailing=createTrailing({store:{get:()=>structuredClone(rows),set:x=>rows=structuredClone(x)}});
+ const f=fixture(true,'BTCUSDT',()=>{},{trailing});f.config.protection={...f.config.protection,trailing:true,activationPercent:'0.65',callbackPercent:'0.02'};
+ await f.orders.executeAutomatic(f.config,f.signal,()=>{});
+ const row=trailing.list()[0];trailing.update(row.id,{status:'TRIGGERED',triggeredAt:Date.now()});
+ const signed=f.client.signed,snapshot=f.client.snapshot;let changed=false;
+ f.client.signed=async(path,p,m)=>{if(path.endsWith('/order')&&m==='DELETE')changed=true;return signed(path,p,m);};
+ f.client.snapshot=async()=>{const a=await snapshot();return changed?{...a,positions:a.positions.map(p=>({...p,quantity:String(Number(p.quantity)+1)}))}:a;};
+ await f.orders.runTrailing();assert.equal(f.posts.filter(p=>p.reduceOnly==='true').length,0);assert.equal(trailing.list()[0].status,'REVIEW');
+});
