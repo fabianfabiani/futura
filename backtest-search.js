@@ -8,6 +8,7 @@ function validateSearch(base,input){
  if(!Number.isInteger(count)||count<2||count>2048)throw Error('Búsqueda: elegí 2–2048 combinaciones.');
  if((config.endTime-config.startTime)/DAY<120)throw Error('La búsqueda necesita al menos 120 días para separar ajuste, validación y prueba final.');
  for(const [key,r] of Object.entries(s.ranges||{})){
+  if(config.entryStrategy==='INDICATORS_EMA_CROSS'&&['moveMin','windowMinutes','moveMax','surge','fastHours','slowHours'].includes(key))continue;
   if(key==='maxHours')continue; // Ignore duration ranges in older saved drafts.
   if(!RANGES[key])throw Error('Parámetro de búsqueda no permitido: '+key);
   if(key==='slowHours'&&config.mode==='FAST')continue;
@@ -62,6 +63,7 @@ function neighbors(c,settings){
  return out;
 }
 async function searchRobust(rows,funding,input,searchInput,report=()=>{},hooks={}){
+ const passes=hooks.qualifies||qualifies;
  const base=validateConfig(input),settings=validateSearch(base,searchInput),periods=splitPeriods(base);
  validateCandles(rows,base.startTime-warmupMs(base),base.endTime);
  const generated=candidates(base,settings);if(!generated.configs.length)throw Error('Ninguna combinación cumple las reglas del grid, SL y trailing. Revisá los límites.');
@@ -84,32 +86,33 @@ async function searchRobust(rows,funding,input,searchInput,report=()=>{},hooks={
   const mode=c.mode,train=await evaluate(c,'train');ranked.push({id:++done,config:c,train});
   report(`Ajuste ${done}/${total} · ${mode==='FAST'?'Rápido':mode==='SLOW'?'Lento':mode==='BOTH'?'LONG / SHORT':mode} · quedan validación y prueba final`);
  }
- ranked.sort((a,b)=>Number(qualifies(b.train,settings))-Number(qualifies(a.train,settings))||score(b.train)-score(a.train)||a.id-b.id);
+ ranked.sort((a,b)=>Number(passes(b.train,settings))-Number(passes(a.train,settings))||score(b.train)-score(a.train)||a.id-b.id);
  // Training chooses a bounded shortlist; no test/holdout observation is used
  // for ranking. The final candidate is frozen before the test is opened.
  const finalists=ranked.slice(0,5);
- for(let i=0;i<finalists.length;i++){const f=finalists[i];report(`Validación ${i+1}/${finalists.length}`);f.validation=await evaluate(f.config,'validation');f.validationPassed=qualifies(f.train,settings)&&qualifies(f.validation,settings);}
+ for(let i=0;i<finalists.length;i++){const f=finalists[i];report(`Validación ${i+1}/${finalists.length}`);f.validation=await evaluate(f.config,'validation');f.validationPassed=passes(f.train,settings)&&passes(f.validation,settings);}
  const selected=[...finalists].sort((a,b)=>Number(b.validationPassed)-Number(a.validationPassed)||score(b.validation)-score(a.validation)||a.id-b.id)[0];
  const near=neighbors(selected.config,settings),neighborResults=[];
  for(let i=0;i<near.length;i++){report(`Sensibilidad: vecino ${i+1}/${near.length}`);neighborResults.push({config:near[i],validation:await evaluate(near[i],'validation')});}
- const neighborPassed=neighborResults.filter(n=>qualifies(n.validation,settings)).length;
+ const neighborPassed=neighborResults.filter(n=>passes(n.validation,settings)).length;
  report('Validando con el doble de comisión y deslizamiento…');
  const stress=await evaluate({...selected.config,fee:selected.config.fee*2,slippage:selected.config.slippage*2},'validation');
+ if(hooks.prepareOnly)return {base,settings,periods,generated:{...generated,configs:undefined},tested:total,ranking:ranked,selected,neighbors:neighborResults,neighborPassed,stress,eligible:selected.validationPassed&&near.length>0&&neighborPassed/near.length>=.6&&passes(stress,settings),evaluate,detail:()=>hooks.detail?hooks.detail(validateConfig({...selected.config,...periods.test})):runBacktest(views.test.rows,views.test.funding,validateConfig({...selected.config,...periods.test}))};
  report('Prueba final reservada: configuración congelada…');
  const test=await evaluate(selected.config,'test');
- const passed=selected.validationPassed&&near.length>0&&neighborPassed/near.length>=.6&&qualifies(stress,settings)&&qualifies(test,settings);
+ const passed=selected.validationPassed&&near.length>0&&neighborPassed/near.length>=.6&&passes(stress,settings)&&passes(test,settings);
  const warnings=[];
  for(const [label,m] of [['Ajuste',selected.train],['Validación',selected.validation],['Costos duplicados',stress],['Prueba final',test]])if(m.openPositions)warnings.push(`${label}: hay una posición abierta al final; no cuenta como cierre ni acierto. El patrimonio incluye su valoración flotante.`);
  for(const [label,m] of [['Ajuste',selected.train],['Validación',selected.validation],['Costos duplicados',stress],['Prueba final',test]]){if(m.trades<settings.minTrades)warnings.push(`${label}: ${m.trades} cierres; poca evidencia (referencia: ${settings.minTrades}).`);if(m.drawdown>settings.maxDrawdown)warnings.push(`${label}: caída de ${m.drawdown.toFixed(2)}%; retroceso elevado (referencia: ${settings.maxDrawdown}%).`);}
  const reasons=[];
  if(!selected.validationPassed)reasons.push('No superó ajuste y validación con ganancia neta y margen suficiente.');
  if(!near.length||neighborPassed/near.length<.6)reasons.push('Menos del 60% de vecinos válidos superó la validación, o no hubo vecinos válidos.');
- if(!qualifies(stress,settings))reasons.push('No superó la validación con costos duplicados.');
- if(!qualifies(test,settings))reasons.push('No superó la prueba final reservada.');
+ if(!passes(stress,settings))reasons.push('No superó la validación con costos duplicados.');
+ if(!passes(test,settings))reasons.push('No superó la prueba final reservada.');
  const finalConfig=validateConfig({...selected.config,...periods.test});
  const result=hooks.detail?await hooks.detail(finalConfig):runBacktest(views.test.rows,views.test.funding,finalConfig);
  result.kind='ROBUST_SEARCH';result.search={version:3,baseConfig:base,settings,periods,generated:{...generated,configs:undefined},tested:total,ranking:ranked,selectedId:selected.id,neighbors:neighborResults,neighborPassed,stress,test,passed,reasons,warnings,objective:'Menor retorno de OHLC/OLHC menos la mitad de la mayor caída porcentual. Selección sin consultar la prueba final.',holdoutUsedForSelection:false};
  result.limitations=['Búsqueda exploratoria: pasar estos controles no garantiza rentabilidad ni estima probabilidad futura.','División cronológica 50/25/25; posiciones reiniciadas en cada tramo. No es walk-forward continuo.','Repetir búsquedas mirando la prueba final convierte ese período en datos de ajuste. Validar después con datos nuevos.',...(result.limitations||[]).filter(t=>!t.startsWith('No es optimización'))];
  return result;
 }
-module.exports={validateSearch,splitPeriods,candidates,summary,qualifies,neighbors,searchRobust};
+module.exports={validateSearch,splitPeriods,candidates,summary,qualifies,neighbors,score,searchRobust};

@@ -56,3 +56,35 @@ test('stage 3 filters persist in profiles and reach manual and robust workers un
  s.start(profile.config);assert.deepEqual(w.at(-1).options.workerData.config.technicalFilters,technicalFilters);await s.cancel();
  s.optimize({config:profile.config,search:{maxCandidates:2,ranges:{orders:{min:2,max:3,step:1}}}});assert.deepEqual(w.at(-1).options.workerData.config.technicalFilters,technicalFilters);await s.cancel();
 });
+
+const presetInput={name:'Rápido',filters:{version:1,timeframe:5,ema:{enabled:true,fast:3,slow:9,rule:'CROSS'},rsi:{enabled:false,period:7,lower:40,upper:60,rule:'MOMENTUM'}}};
+test('indicator presets retain dormant parameters and snapshot only technical settings',()=>{
+ const {service:s,values}=setup();values.set('results',[{id:'old',config:base}]);values.set('profiles',[{id:'profile',config:base}]);
+ const input=structuredClone({...presetInput,capital:999,symbol:'ETHUSDT'}),p=s.saveIndicatorPreset(input);
+ assert.deepEqual(Object.keys(p).sort(),['createdAt','filters','id','name','version']);assert.deepEqual(p.filters,presetInput.filters);
+ input.filters.ema.fast=8;p.filters.rsi.period=88;
+ assert.equal(s.indicatorPreset(p.id).filters.ema.fast,3);assert.equal(s.indicatorPreset(p.id).filters.rsi.period,7);
+ const listed=s.indicatorPresets();listed[0].name='Changed';assert.equal(s.indicatorPresets()[0].name,'Rápido');
+ s.deleteIndicatorPreset(p.id);assert.equal(s.indicatorPresets().length,0);assert.equal(values.get('results')[0].id,'old');assert.equal(values.get('profiles')[0].id,'profile');
+ assert.throws(()=>s.indicatorPreset(p.id),/disponible/);
+});
+test('duplicate names, invalid parameters and full storage cannot overwrite presets',()=>{
+ const {service:s,values}=setup();s.saveIndicatorPreset(presetInput);const before=JSON.stringify(values.get('indicatorPresets'));
+ for(const input of [{...presetInput,name:' rápido '},{...presetInput,name:' '},{...presetInput,name:'Broken',filters:{...presetInput.filters,capital:100}},{...presetInput,name:'Broken',filters:{...presetInput.filters,ema:{enabled:false,fast:9,slow:3,rule:'CROSS'}}}])assert.throws(()=>s.saveIndicatorPreset(input));
+ assert.equal(JSON.stringify(values.get('indicatorPresets')),before);
+ values.set('indicatorPresets',Array.from({length:100},(_,i)=>({id:String(i),name:String(i)})));assert.throws(()=>s.saveIndicatorPreset(presetInput),/100/);
+});
+test('preset persistence failures propagate without changing profiles or existing results',()=>{
+ const s=createBacktestService({directory:'.verify-backtest',store:{get:(k,d)=>d,set:()=>{throw Error('Disk full');}}});
+ assert.throws(()=>s.saveIndicatorPreset(presetInput),/Disk full/);assert.deepEqual(s.indicatorPresets(),[]);
+});
+
+test('comparator keeps per-variant limits, snapshots presets and saves incomplete cancellations',async()=>{
+ const {service:s,workers:w,values}=setup();const config={...base,end:'2025-05-01',mode:'BOTH',signalMode:'DIRECTIONAL_WINDOW',windowMinutes:30};
+ const input={config,maxDrawdown:15,search:{maxCandidates:1024,ranges:{orders:{min:2,max:4,step:1}}},variants:['VOLATILITY_REVERSAL','VOLATILITY_CONTINUATION'].map(entryStrategy=>({entryStrategy,maxCandidates:2048}))};
+ s.compare(input);assert.equal(w[0].options.workerData.comparison.variants[0].maxCandidates,2048);input.variants[0].maxCandidates=2;assert.equal(w[0].options.workerData.comparison.variants[0].maxCandidates,2048);assert.throws(()=>s.start(base),/curso/);assert.throws(()=>s.compare(input),/curso/);
+ w[0].emit('message',{type:'checkpoint',result:{kind:'STRATEGY_COMPARISON',config,runs:[],comparison:{ranking:[{id:'1'}],completed:1,total:2,tested:3}}});
+ await s.cancel();const id=s.state().resultId;assert.ok(id);assert.equal(s.result(id).comparison.status,'INCOMPLETE');assert.equal(s.result(id).comparison.selectedVariantId,null);assert.equal(s.result(id).comparison.ranking.length,1);
+ w[0].emit('message',{type:'result',result:{config,comparison:{passed:true}}});assert.equal(s.result(id).comparison.passed,false);assert.deepEqual([...values.keys()],['results']);
+ s.compare(input);w[1].emit('message',{type:'error',message:'Datos insuficientes'});assert.equal(s.state().status,'ERROR');assert.equal(s.result(s.state().resultId).comparison.status,'INCOMPLETE');
+});

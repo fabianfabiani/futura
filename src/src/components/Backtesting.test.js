@@ -233,3 +233,22 @@ test('stage 3 filters survive navigation, decimal editing and both research payl
  await act(async()=>button('3. Búsqueda automática').click());await act(async()=>button('Iniciar búsqueda robusta').click());if(document.querySelector('[role="dialog"]'))await act(async()=>[...document.querySelectorAll('button')].find(b=>b.textContent==='Iniciar búsqueda grande').click());
  expect(window.futuraBacktest.optimize.mock.calls[0][0].config.technicalFilters).toEqual(f);
 });
+
+test('loading an indicator combination preserves common data, manual parameters and automatic ranges',async()=>{
+ const filters={version:1,timeframe:5,ema:{enabled:true,fast:3,slow:9,rule:'CROSS'},rsi:{enabled:false,period:7,lower:40,upper:60,rule:'MOMENTUM'}};
+ window.futuraBacktest.indicatorPresets=jest.fn().mockResolvedValue([]);
+ window.futuraBacktest.saveIndicatorPreset=jest.fn().mockResolvedValue({id:'p',name:'Nuevo',filters});
+ window.futuraBacktest.indicatorPreset=jest.fn().mockResolvedValue({id:'p',name:'Nuevo',filters});
+ await render();const before=JSON.parse(localStorage.getItem('fs-backtest-draft-v1'));
+ const input=[...host.querySelectorAll('label')].find(l=>l.textContent==='Nombre de combinación').parentElement.querySelector('input');
+ await act(async()=>{Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'Nuevo');input.dispatchEvent(new Event('input',{bubbles:true}));});
+ await act(async()=>button('Guardar combinación').click());await act(async()=>button('Cargar combinación').click());
+ const after=JSON.parse(localStorage.getItem('fs-backtest-draft-v1'));
+ expect(after.technicalFilters).toEqual(filters);delete after.technicalFilters;delete before.technicalFilters;expect(after).toEqual(before);
+});
+
+test('EMA independent disables volatility fields, preserves drafts and uses research IPC only',async()=>{
+ localStorage.setItem('fs-backtest-draft-v1',JSON.stringify({entryStrategy:'INDICATORS_EMA_CROSS',signalMode:'DIRECTIONAL_WINDOW',moveMin:4,windowMinutes:60,technicalFilters:{version:1,timeframe:5,ema:{enabled:true,fast:3,slow:9,rule:'CROSS'}}}));
+ await render();await manual();expect(host.querySelector('input[name="moveMin"]').disabled).toBe(true);expect(host.querySelector('input[name="windowMinutes"]').disabled).toBe(true);expect(host.querySelector('input[name="minVolume"]').disabled).toBe(false);
+ await act(async()=>button('Hacer backtesting').click());expect(window.futuraBacktest.start.mock.calls[0][0]).toMatchObject({entryStrategy:'INDICATORS_EMA_CROSS',technicalFilters:{timeframe:5,ema:{rule:'CROSS'}}});expect(mockCreateCandidate).not.toHaveBeenCalled();
+});

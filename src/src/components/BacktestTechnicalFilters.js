@@ -1,22 +1,25 @@
 import React from 'react';
 import {Box,Typography,FormControlLabel,Checkbox,FormControl,InputLabel,Select,MenuItem,Stack} from '@mui/material';
 import EditableField from './EditableField';
+import IndicatorPresets from './IndicatorPresets';
 export const filterDefaults={version:1,timeframe:15,ema:{enabled:false,fast:20,slow:50,rule:'ALIGNMENT'},rsi:{enabled:false,period:14,lower:45,upper:55,rule:'MOMENTUM'},stochastic:{enabled:false,period:14,smooth:3,d:3,lower:20,upper:80,rule:'REVERSION'},atr:{enabled:false,period:14,minPercent:.1,maxPercent:3},bollinger:{enabled:false,period:20,deviations:2,rule:'REENTRY'}};
 const filterLabels={ema:'EMA',rsi:'RSI',stochastic:'Estocástico',atr:'ATR',bollinger:'Bollinger'};
-export default function BacktestTechnicalFilters({value,onChange,disabled}){
+export default function BacktestTechnicalFilters({value,onChange,disabled,independent=false}){
  const f={...filterDefaults,...value,...Object.fromEntries(Object.keys(filterLabels).map(key=>[key,{...filterDefaults[key],...value?.[key]}]))};
  const change=(key,patch)=>onChange({...f,[key]:{...f[key],...patch}});
  const select=(label,value,items,onChange)=> <FormControl size="small" sx={{minWidth:155}}><InputLabel>{label}</InputLabel><Select label={label} value={value} disabled={disabled} onChange={e=>onChange(e.target.value)}>{items.map(([id,text])=><MenuItem key={id} value={id}>{text}</MenuItem>)}</Select></FormControl>;
  const number=(key,name,label,min,max,step=1)=> <EditableField type="number" integer={step===1} size="small" label={label} value={f[key][name]} disabled={disabled} inputProps={{min,max,step}} sx={{width:120}} onChange={e=>change(key,{[name]:Number(e.target.value)})}/>;
- return <Box sx={{display:'grid',gap:.75}}>
-  <Typography variant="subtitle2">Filtros técnicos · solo investigación</Typography>
+ return <Box data-technical-filters sx={{display:'grid',gap:.75}}>
+  <Typography variant="subtitle2">{independent?"Disparador: cruce EMA · otros indicadores como filtros":"Filtros técnicos · solo investigación"}</Typography>
+  {independent&&<Typography variant="caption">LONG cuando la rápida cruza por encima de la lenta; SHORT al cruzar debajo. Períodos y temporalidad fijos durante la búsqueda. Variación y ventana de volatilidad no se utilizan. Un preset cargado debe tener EMA activada en Cruce.</Typography>}
+  <IndicatorPresets filters={f} onLoad={filters=>{if(independent&&(!filters.ema?.enabled||filters.ema.rule!=='CROSS'))throw Error('Elegí un preset con EMA activada en Cruce para este disparador.');onChange(filters);}} disabled={disabled}/>
   <Stack direction="row" alignItems="center" spacing={1} useFlexGap flexWrap="wrap">
-   {Object.keys(filterLabels).map(key=><FormControlLabel key={key} control={<Checkbox size="small" disabled={disabled} checked={f[key].enabled} onChange={e=>change(key,{enabled:e.target.checked})}/>} label={filterLabels[key]}/>)}
+   {Object.keys(filterLabels).map(key=><FormControlLabel key={key} control={<Checkbox size="small" disabled={disabled||(independent&&key==='ema')} checked={f[key].enabled} onChange={e=>change(key,{enabled:e.target.checked})}/>} label={filterLabels[key]}/>)}
    {(Object.keys(filterLabels).some(key=>f[key].enabled))&&select('Velas del indicador',f.timeframe,[1,5,15,30,60].map(n=>[n,n===60?'1 hora':`${n} minutos`]),timeframe=>onChange({...f,timeframe}))}
   </Stack>
   {f.ema.enabled&&<Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">
    {number('ema','fast','EMA rápida',2,199)}{number('ema','slow','EMA lenta',3,200)}
-   {select('Regla EMA',f.ema.rule,[['ALIGNMENT','Precio y alineación'],['PRICE_SLOPE','Precio y pendiente rápida'],['CROSS','Cruce rápida/lenta']],rule=>change('ema',{rule}))}
+   {!independent&&select('Regla EMA',f.ema.rule,[['ALIGNMENT','Precio y alineación'],['PRICE_SLOPE','Precio y pendiente rápida'],['CROSS','Cruce rápida/lenta']],rule=>change('ema',{rule}))}
   </Stack>}
   {f.ema.enabled&&<Typography variant="caption">LONG: cierre &gt; EMA rápida &gt; lenta; SHORT: lo inverso. Pendiente usa la rápida frente a su valor anterior. Cruce solo confirma en la vela que cruza.</Typography>}
   {f.rsi.enabled&&<Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">

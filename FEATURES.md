@@ -380,3 +380,24 @@ Esta etapa mantiene fijos los filtros durante la búsqueda; no optimiza todavía
 - Perfiles, borradores, resultados y los dos trabajos de investigación conservan los filtros. Resumen junto a parámetros y guía actualizados. La promoción a alertas reales permanece bloqueada con cualquier filtro técnico; Continuación sigue solo investigación.
 - Los parámetros técnicos permanecen fijos durante la búsqueda actual; su optimización y comparación de estrategias corresponde a etapa 4. No cambian ranking, particiones temporales, límite 2048 ni operaciones reales.
 - Pruebas: referencias numéricas, agregación high/low, causalidad y velas completas, compatibilidad desactivada, perfiles/worker, edición decimal española y restricción de alertas reales. Release ejecuta suite backend/UI, compilación y empaquetado; verificación visual aislada sin envíos reales.
+
+## 1.3.36 — Presets de indicadores (primera entrega del comparador)
+- Backtesting > Datos comunes > Filtros técnicos: nombre + Guardar combinación; selector local + Cargar/Eliminar. Eliminar requiere confirmación. Nombres únicos (sin distinguir mayúsculas), hasta100 combinaciones. Sin sobrescritura automática: variantes se guardan con otro nombre.
+- Guarda exclusivamente technicalFilters: activaciones, períodos, reglas, niveles y temporalidad, también parámetros válidos inactivos. No guarda estrategia, par, fechas, presupuesto, capital, apalancamiento, grid o salidas.
+- Clave indicatorPresets en el electron-store de investigación existente. Cuatro métodos IPC con comprobación trustedFrame existente; validación backend reutiliza validateFilters sin modificar el motor ni las reglas de búsqueda. Copias independientes al leer/escribir preservan resultados y perfiles.
+- Carga explícita cambia solo filtros, no ejecuta pruebas. Errores de disco, nombres duplicados y parámetros inválidos se informan sin cambiar formulario/presets existentes. Controles bloqueados durante tareas; las respuestas tardías tras desmontar no alteran el formulario.
+- Comparador, límite de caída exclusivo del comparador y disparador EMA independiente siguen pendientes de las siguientes entregas. No se modifican operaciones reales.
+
+## 1.3.37 — Comparador de Reversión y Continuación
+- Búsqueda automática ofrece modo individual (sin cambios de reglas) y Comparador, con borradores de rangos independientes.
+- Variantes explícitas de Reversión/Continuación, sin indicadores o con presets guardados. Parámetros técnicos fijos y snapshot por resultado; equivalentes repetidos se rechazan.
+- Cada variante admite 2–2048 combinaciones, inicialmente 1024. Se informa total previsto/evaluado y descartes; no se reparte un presupuesto global de combinaciones.
+- Caída máxima obligatoria únicamente para el comparador, también en sensibilidad y estrés. Ranking por validación, principal congelado antes de abrir su única prueba final. No se prueba otro si falla.
+- Caché compartida, worker secuencial, límite de dos horas para toda la comparación y 768 MB de heap. Cancelación/error/tiempo conservan resumen parcial sin ganador definitivo.
+- Resultados con tabla comparativa, detalles y carga solo para investigación; gráficos de la prueba final realmente realizada. Sin cambios de alertas, ejecución o configuración real.
+
+## 1.3.38 — Indicadores independientes: Cruce EMA
+- Nueva estrategia de investigación: cruce alcista rápida/lenta → LONG; bajista → SHORT. Solo vela técnica cerrada, ejecución simulada en la apertura del minuto siguiente. Temporalidad 1/5/15/30/60 minutos.
+- No requiere variación de volatilidad. Sus campos y rangos quedan inactivos; volumen 24h, dirección y filtros adicionales siguen aplicándose. EMA Cruce obligatoria, períodos técnicos fijos durante búsqueda.
+- Prueba manual, búsqueda individual y comparador admiten la estrategia. En comparador aparece para cada preset compatible; conserva 2048 combinaciones por variante y caída obligatoria solo en comparador. No cambia Reversión/Continuación.
+- Sin alertas reales ni modificaciones a operaciones reales. Perfiles y resultados conservan estrategia, versión y filtros. Ayuda actualizada.

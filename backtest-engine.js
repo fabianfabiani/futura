@@ -1,8 +1,9 @@
 const {validateFilters,warmupMs,technicalMask}=require('./backtest-indicators');
-const {validateStrategy,volatilitySide}=require('./backtest-strategies');
+const {validateStrategy,volatilitySide,EMA_CROSS}=require('./backtest-strategies');
 const MINUTE=60000,DAY=86400000;
 function validateConfig(input,now=Date.now()){
  const c={...input};delete c.maxHours;Object.assign(c,validateStrategy(c));const filters=validateFilters(c);if(filters!==undefined)c.technicalFilters=filters;
+ if(c.entryStrategy===EMA_CROSS){c.windowMinutes=30;c.moveMin=.01;c.moveMax=200;}
  if(c.thresholdOnly!==undefined&&typeof c.thresholdOnly!=='boolean')throw Error('Modo de variación inválido.');
  if(!c||typeof c.symbol!=='string'||!/^[\p{L}\p{N}][\p{L}\p{N}]{0,35}USDT$/u.test(c.symbol))throw Error('Par USDT inválido.');
  for(const k of ['start','end']){if(typeof c[k]!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(c[k])||new Date(c[k]+'T00:00:00Z').toISOString().slice(0,10)!==c[k])throw Error('Fechas inválidas.');}
@@ -37,6 +38,11 @@ function signals(rows,c){
   volume+=rows[i].v;if(i>=1440)volume-=rows[i-1440].v;
   if(i<1440||rows[i].t<c.startTime||rows[i].t>=c.endTime)continue;
   const price=rows[i].c;
+  if(c.entryStrategy===EMA_CROSS){
+   const side=mask?.[i]&1?'LONG':mask?.[i]&2?'SHORT':null;
+   if(side&&price>=c.minPrice&&volume>=c.minVolume&&(c.mode==='BOTH'||c.mode===side))out[i]={regime:c.mode,side,move:0,volume,trigger:'EMA_CROSS',timeframe:c.technicalFilters.timeframe};
+   continue;
+  }
   if(c.signalMode==='DIRECTIONAL_WINDOW'){
    const move=(price/rows[i-c.windowMinutes].c-1)*100;
    const side=volatilitySide(move,c.entryStrategy);

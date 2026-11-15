@@ -24,7 +24,7 @@ const number=v=>Number(String(v).replace(',','.'));
 const upper=(s,key)=>number(empty(s.ranges[key]?.max)?s.ranges[key]?.min:s.ranges[key]?.max);
 export function rangeInactive(key,config,search){
  const s=unifiedSearch(config,search);
- return (key==='slowHours'&&config.mode==='FAST')||(['step','factor'].includes(key)&&upper(s,'orders')===1)||(key==='callback'&&(!upper(s,'trailing')||empty(s.ranges.trailing?.min)));
+ return (config.entryStrategy==='INDICATORS_EMA_CROSS'&&['moveMin','windowMinutes'].includes(key))||(key==='slowHours'&&config.mode==='FAST')||(['step','factor'].includes(key)&&upper(s,'orders')===1)||(key==='callback'&&(!upper(s,'trailing')||empty(s.ranges.trailing?.min)));
 }
 export const fixedSearchStep=key=>['orders','windowMinutes','minVolume'].includes(key)?1:key==='callback'?.01:.1;
 export function requiredRange(key,config,search){return !rangeInactive(key,config,search)&&!['minVolume','tp','trailing'].includes(key);}
@@ -32,7 +32,7 @@ export function searchPayload(config,search){
  const s=unifiedSearch(config,search),ranges={},base={...config,minPrice:0,cooldown:0,moveMax:200,thresholdOnly:true,signalMode:'DIRECTIONAL_WINDOW'};delete base.maxHours;
  for(const [key,,,scale=1] of searchFields){
   const r=s.ranges[key]||{},inactive=rangeInactive(key,config,s);
-  if(inactive){base[key]=key==='slowHours'?5:key==='callback'?.02:key==='factor'?1:.5;continue;}
+  if(inactive){base[key]=key==='windowMinutes'?30:key==='moveMin'?.01:key==='slowHours'?5:key==='callback'?.02:key==='factor'?1:.5;continue;}
   if(empty(r.min)&&empty(r.max)){base[key]=requiredRange(key,config,s)?'':0;continue;}
   const min=empty(r.min)?'':number(r.min)*scale,max=empty(r.max)?min:number(r.max)*scale;
   // Representative valid combination; candidates still explore every bound.
@@ -62,20 +62,20 @@ export function combinationCount(config,search){
  }
  return count;
 }
-export default function BacktestSearch({config,search,onChange,onStart,onCancel,running,busy,available,message}){
+export default function BacktestSearch({config,search,onChange,onStart,onCancel,running,busy,available,message,comparisonTotal=null}){
  const s=unifiedSearch(config,search),count=combinationCount(config,s),limit=s.maxCandidates??1024;
  const validLimit=Number.isInteger(Number(limit))&&Number(limit)>=2&&Number(limit)<=2048,planned=count===null||!validLimit?0:Math.min(count,Number(limit));
  const [confirmLarge,setConfirmLarge]=useState(false);
- const days=Math.max(0,(Date.parse(config.end)-Date.parse(config.start))/86400000+1),visits=Math.ceil(days*1440*planned);
+ const days=Math.max(0,(Date.parse(config.end)-Date.parse(config.start))/86400000+1),visits=Math.ceil(days*1440*(comparisonTotal??planned));
  const effective=searchPayload(config,s).config;
  const fixed=searchFields.filter(([key])=>!rangeInactive(key,config,s)&&!empty(s.ranges[key]?.min)&&(empty(s.ranges[key]?.max)||number(s.ranges[key].min)===number(s.ranges[key].max))).map(([key,label,,scale=1])=>label+': '+effective[key]/scale).join(' · ');
  const range=(key,values)=>onChange({...s,ranges:{...s.ranges,[key]:{...s.ranges[key],...values}}});
  return <Paper sx={{minHeight:0,overflowY:'auto',display:'grid',gap:1}}>
   <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap">
-   <Typography variant="body2">Combinaciones posibles: <strong>{count===null?'Completá los campos requeridos':count.toLocaleString('es-AR')}</strong> · Se examinarán hasta {count===null?'—':planned.toLocaleString('es-AR')}. {count!==null&&validLimit?(planned===count?'Exhaustiva':'Muestreada')+' · '+(100*planned/count).toLocaleString('es-AR',{maximumSignificantDigits:4})+'% del total teórico':''}</Typography>
+   <Typography variant="body2">Combinaciones posibles: <strong>{count===null?'Completá los campos requeridos':count.toLocaleString('es-AR')}</strong>{comparisonTotal===null?<> · Se examinarán hasta {count===null?'—':planned.toLocaleString('es-AR')}. {count!==null&&validLimit?(planned===count?'Exhaustiva':'Muestreada')+' · '+(100*planned/count).toLocaleString('es-AR',{maximumSignificantDigits:4})+'% del total teórico':''}</>:<> por variante · Hasta {comparisonTotal.toLocaleString('es-AR')} en total, según los límites superiores.</>}</Typography>
    <Button disabled={running||busy} onClick={()=>onChange({...unifiedSearch(config,defaultSearch(config)),maxCandidates:limit,autoLimit:false})}>Restablecer rangos</Button>
   </Stack>
-  <TextField size="small" type="number" label="Límite de combinaciones" value={limit??''} error={!validLimit} sx={{width:210}} inputProps={{min:2,max:2048,step:1}} disabled={running||busy} onChange={e=>onChange({...s,autoLimit:false,maxCandidates:e.target.value})}/>
+  {comparisonTotal===null&&<TextField size="small" type="number" label="Límite de combinaciones" value={limit??''} error={!validLimit} sx={{width:210}} inputProps={{min:2,max:2048,step:1}} disabled={running||busy} onChange={e=>onChange({...s,autoLimit:false,maxCandidates:e.target.value})}/>}
   {fixed&&<Typography variant="caption">Valores fijos efectivos: {fixed}</Typography>}
   <Typography variant="caption">Mínimo = Máximo prueba un valor fijo. Máximo vacío usa Mínimo. Los opcionales vacíos se omiten. <Box component="span" sx={{color:'error.light'}}>* Requerido</Box> · Usa par, fechas y capital de Datos comunes.</Typography>
   <Box sx={{display:'grid',gridTemplateColumns:{xs:'1fr',md:'1fr 1fr'},gridTemplateAreas:{xs:'"entry" "grid" "exits"',md:'"entry exits" "grid exits"'},gap:2,alignItems:'start'}}>
@@ -93,11 +93,11 @@ export default function BacktestSearch({config,search,onChange,onStart,onCancel,
     </Box>
    </Box>)}
   </Box>
-  <Typography variant="caption">{strategyName(config)}. La ventana se expresa en minutos. {strategyRule(config)} Según la dirección de Datos comunes. Mínimo y Máximo de variación son porcentajes a probar, no una banda de entrada.</Typography>
-  <details><summary>Límite de trabajo y evaluación</summary><Typography variant="body2">Se exige ganancia realizada y variación positiva del patrimonio después de costos, con margen suficiente. Las posiciones abiertas al final no cuentan como cierres ni aciertos. La cantidad de cierres y la caída del capital se muestran como advertencias; no descartan por sí solas un candidato. No crean operaciones ni detienen el período. Primero se buscan candidatos en la primera mitad de las fechas, se validan en el siguiente cuarto y se hace una prueba final en el último cuarto. Se simula cada vela tocando primero el máximo o primero el mínimo: deben funcionar ambos casos. Por encima del límite se usa una muestra reproducible, no todas las combinaciones.</Typography></details>
+  <Typography variant="caption">{comparisonTotal===null?`${strategyName(config)}. ${strategyRule(config)}`:'Reversión: subida → SHORT, bajada → LONG. Continuación: subida → LONG, bajada → SHORT.'} La ventana se expresa en minutos. Según la dirección de Datos comunes. Mínimo y Máximo de variación son porcentajes a probar, no una banda de entrada.</Typography>
+  {comparisonTotal===null&&<details><summary>Límite de trabajo y evaluación</summary><Typography variant="body2">Se exige ganancia realizada y variación positiva del patrimonio después de costos, con margen suficiente. Las posiciones abiertas al final no cuentan como cierres ni aciertos. La cantidad de cierres y la caída del capital se muestran como advertencias; no descartan por sí solas un candidato. No crean operaciones ni detienen el período. Primero se buscan candidatos en la primera mitad de las fechas, se validan en el siguiente cuarto y se hace una prueba final en el último cuarto. Se simula cada vela tocando primero el máximo o primero el mínimo: deben funcionar ambos casos. Por encima del límite se usa una muestra reproducible, no todas las combinaciones.</Typography></details>}
   {count!==null&&count<2&&<Typography color="warning.main">Completá un rango con al menos dos valores diferentes.</Typography>}
   <Typography variant="caption">Puede no encontrar candidatos que pasen los controles. La tasa de aciertos no determina el ganador. Reajustar mirando la prueba final deja de ser validación independiente.</Typography>
-  <Stack direction="row" spacing={1} alignItems="center"><Button variant="contained" disabled={!available||running||busy||count===null||count<2||!validLimit} onClick={()=>planned>256?setConfirmLarge(true):onStart()}>Iniciar búsqueda robusta</Button><Button disabled={!running||busy} color="error" onClick={onCancel}>Cancelar búsqueda</Button><Typography variant="caption">{message}</Typography></Stack>
- <Dialog open={confirmLarge} onClose={()=>setConfirmLarge(false)}><DialogTitle>Búsqueda grande: revisar carga</DialogTitle><DialogContent><Typography>{planned.toLocaleString('es-AR')} combinaciones durante {days} días: aproximadamente {visits.toLocaleString('es-AR')} visitas a velas en ajuste (dos recorridos), más validación y prueba final. Puede tardar minutos u horas según el equipo y la estrategia. Un solo worker, memoria de heap limitada a 768 MB y límite técnico de 2 horas. Podés cancelar; no se pierde la caché. Se descartan combinaciones incompatibles.</Typography></DialogContent><DialogActions><Button onClick={()=>setConfirmLarge(false)}>Volver</Button><Button onClick={()=>{setConfirmLarge(false);onStart();}}>Iniciar búsqueda grande</Button></DialogActions></Dialog>
+  <Stack direction="row" spacing={1} alignItems="center"><Button variant="contained" disabled={!available||running||busy||count===null||count<2||!validLimit} onClick={()=>(comparisonTotal??planned)>256?setConfirmLarge(true):onStart()}>{comparisonTotal===null?'Iniciar búsqueda robusta':'Iniciar comparación'}</Button><Button disabled={!running||busy} color="error" onClick={onCancel}>Cancelar búsqueda</Button><Typography variant="caption">{message}</Typography></Stack>
+ <Dialog open={confirmLarge} onClose={()=>setConfirmLarge(false)}><DialogTitle>Búsqueda grande: revisar carga</DialogTitle><DialogContent><Typography>{(comparisonTotal??planned).toLocaleString('es-AR')} combinaciones durante {days} días: aproximadamente {visits.toLocaleString('es-AR')} visitas a velas en ajuste (dos recorridos), más validación y prueba final. Puede tardar minutos u horas según el equipo y la estrategia. Un solo worker, memoria de heap limitada a 768 MB y límite técnico de 2 horas. Podés cancelar; no se pierde la caché. Se descartan combinaciones incompatibles.</Typography></DialogContent><DialogActions><Button onClick={()=>setConfirmLarge(false)}>Volver</Button><Button onClick={()=>{setConfirmLarge(false);onStart();}}>Iniciar búsqueda grande</Button></DialogActions></Dialog>
  </Paper>;
 }

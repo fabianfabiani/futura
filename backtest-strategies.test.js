@@ -27,3 +27,24 @@ test('unknown strategy/version and continuation with legacy regimes are rejected
  assert.equal(validateConfig(base).entryStrategy,REVERSAL);
  assert.equal(runBacktest(rows,[],{...base,entryStrategy:CONTINUATION}).config.strategyVersion,1);
 });
+
+test('independent EMA uses closed technical candles, both cross directions and next-minute execution',()=>{
+ const {EMA_CROSS}=require('./backtest-strategies');
+ const config=validateConfig({...base,entryStrategy:EMA_CROSS,moveMin:99,windowMinutes:1440,technicalFilters:{version:1,timeframe:5,ema:{enabled:true,fast:3,slow:9,rule:'CROSS'}}});
+ const sig=signals(rows,config),active=sig.map((s,i)=>s?i:-1).filter(i=>i>=0);
+ assert.ok(active.length>2);assert.ok(active.some(i=>sig[i].side==='LONG'));assert.ok(active.some(i=>sig[i].side==='SHORT'));
+ assert.ok(active.every(i=>(rows[i].t/MINUTE+1)%5===0));
+ assert.deepEqual(signals(rows,validateConfig({...config,moveMin:.01,windowMinutes:1})),sig);
+ assert.deepEqual(signals(rows.slice(0,2000),config),sig.slice(0,2000));
+ for(const mode of ['LONG','SHORT'])assert.ok(signals(rows,{...config,mode}).filter(Boolean).every(s=>s.side===mode));
+ assert.equal(simulate(rows,[],config,'BOTH','OHLC').trades[0].openedAt,rows[active[0]+1].t);
+ assert.equal(signals(rows,{...config,minVolume:1e12}).filter(Boolean).length,0);
+ const blocked=validateConfig({...config,technicalFilters:{...config.technicalFilters,atr:{enabled:true,period:14,minPercent:90,maxPercent:100}}});assert.equal(signals(rows,blocked).filter(Boolean).length,0);
+ for(const ema of [{enabled:false},{enabled:true,fast:3,slow:9,rule:'ALIGNMENT'},{enabled:true,fast:9,slow:3,rule:'CROSS'}])assert.throws(()=>validateConfig({...config,technicalFilters:{...config.technicalFilters,ema}}));
+});
+test('independent EMA search ignores variation ranges without changing existing strategies',()=>{
+ const {EMA_CROSS}=require('./backtest-strategies'),{validateSearch,candidates}=require('./backtest-search');
+ const c=validateConfig({...base,end:'2025-05-01',entryStrategy:EMA_CROSS,technicalFilters:{version:1,timeframe:5,ema:{enabled:true,fast:3,slow:9,rule:'CROSS'}}});
+ const s=validateSearch(c,{maxCandidates:2048,ranges:{moveMin:{min:1,max:4,step:.1},windowMinutes:{min:15,max:30,step:1},orders:{min:2,max:3,step:1}}});
+ assert.equal(s.combinations,2);assert.deepEqual(Object.keys(s.ranges),['orders']);assert.equal(candidates(c,s).configs.length,2);
+});
