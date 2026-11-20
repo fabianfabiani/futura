@@ -682,7 +682,6 @@ function createDemoOrders({ client, journal, protection, trailing, dca, gridStor
       if(previewOnly)return {...estimate,environment:client.environment,side:signal.side,budgetCap:total.budgetCap,entryBudget:entryCap,gridLevels,levels:protectionPlan.legs.map(l=>({kind:l.kind,price:l.params.triggerPrice}))};
       if(!previewOnly&&config.grid)onOrderPlan({symbol:signal.symbol,side:signal.side,levels:[{label:'G1',price:estimate.markPrice,quantity:sized.quantity},...gridLevels.map((l,i)=>({label:'G'+(i+2),price:l.price,quantity:l.quantity})),...protectionPlan.legs.map(l=>({label:l.kind,price:l.params.triggerPrice}))]});
       const beforeEntry=async({quantity})=>{
-        await check.revalidate?.();
         check();
         const [latest,remote]=await Promise.all([client.snapshot(),client.openOrders()]);
         const slots=new Set([...latest.positions.map(p=>p.symbol),...remote.orders.map(o=>o.symbol),...(grid?.list()||[]).filter(g=>!['FINISHED','CANCELED'].includes(g.status)).map(g=>g.symbol)]);

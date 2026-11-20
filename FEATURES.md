@@ -470,3 +470,10 @@ Esta etapa mantiene fijos los filtros durante la búsqueda; no optimiza todavía
 - Alertas simultáneas se entregan de inmediato a la cola serial del backend. Señales ordinarias que esperan se revalidan por dirección, variación de su ventana, precio y volumen; caducan a los dos minutos. Alertas exclusivas de vela no se prolongan. No se reintenta un envío de resultado desconocido.
 - Consultas GET idénticas simultáneas se comparten, sin caché temporal; cualquier mutación invalida esa agrupación. Actualizaciones completas de cuenta se agrupan durante ráfagas, manteniendo la proyección del flujo privado y los refrescos manuales.
 - Pruebas aisladas, sin órdenes reales: 599 pruebas backend, 460 interfaz; compilación de producción y reproducción del video en Electron. La latencia y las restricciones 429 de Binance no pueden eliminarse desde la interfaz.
+
+## 1.3.48 — conservar el disparador de una señal aceptada
+- Corrige el descarte de EVAAUSDT luego de 5,2 segundos de preparación: una señal ordinaria que cumple su perfil al aceptarse no se vuelve a filtrar mediante otra ventana de precios antes del envío.
+- Conserva dirección y evidencia del disparador en acceptedSignal. La aceptación inicial sigue exigiendo frescura; la cola ordinaria mantiene su vencimiento de dos minutos, y las señales exclusivas de vela mantienen 15 segundos.
+- Mantiene conciliación, límites del contrato, presupuesto, margen disponible, posición abierta, apalancamiento, cambio de configuración y parada del usuario. No se reenvían señales antiguas ni órdenes desconocidas.
+- Deduplicación durante diez minutos para cubrir toda la espera y evitar sobrescribir el diagnóstico con un reenvío tardío.
+- Sustituye la revalidación del disparador introducida en 1.3.47. Los cálculos de riesgo siguen usando datos actuales de Binance.

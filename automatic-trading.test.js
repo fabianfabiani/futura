@@ -35,7 +35,7 @@ test('queued signal expires or is stopped without dispatch and without duplicate
  const f=fixture();let release;f.orders.executeAutomatic=async(c,s,check)=>{check();f.calls.push(s);await new Promise(r=>release=r);return {entry:{id:'x'}};};
  const session=await f.engine.arm(config()),a={...f.alert('b'),symbol:'ETHUSDT'};
  const first=f.engine.signal({token:session.token,alert:f.alert()});const second=f.engine.signal({token:session.token,alert:a});
- if(stop)f.engine.stop();else{f.advance(8000);f.engine.pulse({token:session.token});f.advance(8000);f.engine.pulse({token:session.token});}
+ if(stop)f.engine.stop();else{f.advance(120001);f.engine.pulse({token:session.token});}
  release();await first;assert.equal((await second).status,'SKIPPED');assert.equal(f.calls.length,1);
  if(!stop){assert.equal(f.engine.state().enabled,true);assert.equal((await f.engine.signal({token:session.token,alert:a})).status,'DUPLICATE');}
  }
@@ -138,12 +138,24 @@ test('failure for one symbol does not prevent processing the next symbol',async(
  assert.equal((await f.engine.signal({token:session.token,alert:{...f.alert('eth'),symbol:'ETHUSDT'}})).status,'DONE');assert.equal(f.engine.state().enabled,true);
 });
 
-test('queued signals revalidate current direction and volume before dispatch after a slow grid',async()=>{
+test('accepted queued signals keep their original trigger without rechecking changed market variation',async()=>{
  for(const valid of [true,false]){
  const f=fixture();f.advance(3600000);let release;f.orders.executeAutomatic=async(c,s,check)=>{check();f.calls.push(s);if(f.calls.length===1)await new Promise(r=>release=r);return {entry:{id:s.id}};};
  const session=await f.engine.arm(config());const first=f.engine.signal({token:session.token,alert:f.alert()});const second=f.engine.signal({token:session.token,alert:{...f.alert('b'),symbol:'ETHUSDT'}});
  f.advance(20000);f.engine.pulse({token:session.token});const time=f.alert().timestamp;
  f.client.signed=async(path)=>path.includes('ticker')?{symbol:'ETHUSDT',lastPrice:valid?'104':'98',quoteVolume:'1000',closeTime:time}:[[time-1800000-60000,'0','0','0','100','0',time-1800000]];
- release();await first;const result=await second;assert.equal(result.status,valid?'DONE':'SKIPPED');assert.equal(f.calls.length,valid?2:1);assert.equal((await f.engine.signal({token:session.token,alert:{...f.alert('b'),symbol:'ETHUSDT'}})).status,'DUPLICATE');
+ release();await first;const result=await second;assert.equal(result.status,'DONE');assert.equal(f.calls.length,2);assert.equal(f.calls[1].side,'SELL');assert.equal((await f.engine.signal({token:session.token,alert:{...f.alert('b'),symbol:'ETHUSDT'}})).status,'DUPLICATE');
  }
+});
+
+test('EVAA preparation exceeding five seconds retains accepted signal and sends only once',async()=>{
+ const f=fixture(),session=await f.engine.arm(config());let reads=0;f.client.signed=async()=>{reads++;throw Error('Trigger must not be queried again');};
+ f.orders.executeAutomatic=async(c,s,check)=>{check();f.advance(5219);await check.revalidate?.();check();f.calls.push(s);return {entry:{id:'evaa-entry'}};};
+ const alert={...f.alert(),symbol:'EVAAUSDT'};const result=await f.engine.signal({token:session.token,alert});
+ assert.equal(result.status,'DONE');assert.equal(reads,0);assert.equal(result.acceptedSignal.side,'SHORT');assert.equal(f.calls.length,1);
+ assert.equal((await f.engine.signal({token:session.token,alert})).status,'DUPLICATE');assert.equal(f.calls.length,1);
+});
+test('accepted ordinary signal cannot be sent after its bounded queue lifetime',async()=>{
+ const f=fixture(),session=await f.engine.arm(config());f.orders.executeAutomatic=async(c,s,check)=>{f.advance(120001);f.engine.pulse({token:session.token});check();f.calls.push(s);return {entry:{id:'never'}};};
+ const result=await f.engine.signal({token:session.token,alert:f.alert()});assert.equal(result.status,'SKIPPED');assert.match(result.message,/dos minutos/);assert.equal(f.calls.length,0);
 });
