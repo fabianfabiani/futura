@@ -19,7 +19,7 @@ export function statistics(rows, date, period, symbol = '') {
   let total=0, peak=0, drawdown=0, gains=0, losses=0, fees=0, wins=0;
   for (const r of valid) {
     const n=Number(r.net); total+=n; peak=Math.max(peak,total); drawdown=Math.max(drawdown,peak-total);
-    if(n>0){gains+=n;wins++;}else losses+=n;
+    if(n>0){gains+=n;if(!r.realized||r.hasResult)wins++;}else losses+=n;
     fees+=Number(r.fees?.USDT||0);
   }
   const bins=[];
@@ -27,10 +27,10 @@ export function statistics(rows, date, period, symbol = '') {
     const next=new Date(t);
     if(period==='day')next.setHours(next.getHours()+1);else next.setDate(next.getDate()+1);
     const closed=valid.filter(r=>r.closedAt>=t&&r.closedAt<+next);
-    bins.push({at:t,end:+next,count:closed.length,net:closed.reduce((a,r)=>a+Number(r.net),0)});t=+next;
+    bins.push({at:t,end:+next,count:closed.filter(r=>!r.realized||r.hasResult).length,net:closed.reduce((a,r)=>a+Number(r.net),0)});t=+next;
   }
   let cumulative=0;for(const bin of bins){cumulative+=bin.net;bin.cumulative=cumulative;}
-  return {start,end,bins,total,gains,losses,fees,wins,count:valid.length,winRate:valid.length?100*wins/valid.length:null,drawdown,excluded:selected.length-valid.length};
+  return {start,end,bins,total,gains,losses,fees,wins,count:valid.filter(r=>!r.realized||r.hasResult).length,winRate:valid.filter(r=>!r.realized||r.hasResult).length?100*wins/valid.filter(r=>!r.realized||r.hasResult).length:null,drawdown,excluded:selected.length-valid.length};
 }
 export function localDate(value=new Date()) {
  const d=new Date(value);return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;

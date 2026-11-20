@@ -60,12 +60,10 @@ export function AutomaticTradingProvider({children}){
   if(processing.current)return;processing.current=true;
   try{while(queue.current.length&&token.current&&token.current.signature===current.current.signature&&current.current.connected&&current.current.scanning){
    const active=token.current,a=queue.current.shift();if(a.timestamp<active.at)continue;
-   try{
-    const r=await call('automaticSignal',{token:active.value,alert:a});
-    if(!mounted.current||active!==token.current)break;
+   void call('automaticSignal',{token:active.value,alert:a}).then(r=>{
+    if(!mounted.current||active!==token.current)return;
     setRecords(old=>[r,...old.filter(x=>x.id!==r.id)].slice(0,500));setMessage(`${a.symbol}: ${r.message}`);current.current.account.refresh();
-    // REVIEW remains visible for this symbol; continue processing other pairs.
-   }catch(e){if(mounted.current&&active===token.current)setMessage(`${a.symbol}: ${e.message}`);break;}
+   }).catch(e=>{if(mounted.current&&active===token.current)setMessage(`${a.symbol}: ${e.message}`);});
   }}finally{processing.current=false;}
  }
  useEffect(()=>{

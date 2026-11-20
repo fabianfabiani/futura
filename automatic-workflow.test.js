@@ -76,6 +76,22 @@ test('manual integrated grid review is read-only and confirmation uses single-us
 test('manual strategy revalidates exchange leverage and consumes a failed review',async()=>{
  const f=fixture();const r=await f.orders.previewStrategy(manualInput(f));f.state.leverage=20;await assert.rejects(f.orders.submitStrategy({token:r.token}),/apalancamiento/);assert.equal(f.posts.length,0);await assert.rejects(f.orders.submitStrategy({token:r.token}),/nuevamente/);
 });
+test('manual preflight rejection retains exact diagnostic without posting or clearing an order',async()=>{
+ const f=fixture(true,'AKEUSDT');const error=Object.assign(Error('Contrato rechazado en prueba'),{code:-1234,httpStatus:400});f.client.snapshot=async()=>{throw error;};
+ await assert.rejects(f.orders.executeManual({...manualInput(f),symbol:'AKEUSDT'}),e=>e===error);
+ const diagnostic=f.orders.leverageDiagnostics()[0];assert.equal(diagnostic.result,'MANUAL_REJECTED');assert.equal(diagnostic.symbol,'AKEUSDT');assert.equal(diagnostic.reason,error.message);assert.equal(diagnostic.code,-1234);assert.equal(f.posts.length,0);assert.equal(f.pending(),null);
+});
+for(const manual of [true,false])test(`EVAA unknown close-only edit permits unrelated AKE ${manual?'manual':'automatic'} entry`,async()=>{
+ const pending=[{id:'external',symbol:'EVAAUSDT',phase:'UNKNOWN',params:{closePosition:'true'}}];
+ const f=fixture(true,'AKEUSDT',()=>{},{externalEditStore:{get:()=>structuredClone(pending),set:()=>assert.fail('must not erase another symbol uncertainty')}});
+ if(manual)await f.orders.executeManual({...manualInput(f),symbol:'AKEUSDT',grid:null});else await f.orders.executeAutomatic(f.config,f.signal,()=>{});
+ assert.equal(f.posts.filter(p=>p.type==='MARKET').length,1);assert.equal(pending[0].phase,'UNKNOWN');
+});
+test('same-symbol unknown protection continues to block new entry without any order POST',async()=>{
+ const pending=[{id:'external',symbol:'AKEUSDT',phase:'UNKNOWN',params:{closePosition:'true'}}];
+ const f=fixture(true,'AKEUSDT',()=>{},{externalEditStore:{get:()=>structuredClone(pending),set:()=>assert.fail('do not clear uncertainty')}});
+ await assert.rejects(f.orders.executeManual({...manualInput(f),symbol:'AKEUSDT',grid:null}),/externa pendiente/);assert.equal(f.posts.length,0);
+});
 test('expired manual strategy cannot send and partial initial fill cannot activate grid',async()=>{
  const f=fixture();const r=await f.orders.previewStrategy(manualInput(f));const realNow=Date.now;Date.now=()=>r.at+31000;
  try{await assert.rejects(f.orders.submitStrategy({token:r.token}),/venció/);}finally{Date.now=realNow;}assert.equal(f.posts.length,0);

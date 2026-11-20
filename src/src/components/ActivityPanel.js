@@ -1,3 +1,5 @@
+import PositionSummaryBar from './PositionSummaryBar';
+import LatestExecutions from './LatestExecutions';
 import { displayPrice, displayMoney } from '../services/displayNumbers';
 import RealActivity from './RealActivity';
 import React, { useMemo, useState } from 'react';
@@ -33,11 +35,11 @@ export default function ActivityPanel({ engine: suppliedEngine }) {
   const head = tab === 0 ? positionHeaders : tab === 1 ? pendingHeaders : tab === 2 ? ['Fecha', 'Par', 'Tipo', 'Precio', 'Cantidad', 'Importe USDT'] : ['Fecha', 'Par', 'Lado', 'Salida', 'Motivo', 'Cierre %', 'PnL neto'];
   if (engine.mode === 'REAL') return <RealActivity engine={engine} />;
   return <Paper sx={{ overflow: 'hidden' }}>
-    <Tabs value={tab} onChange={(_,v) => setTab(v)} variant="scrollable" sx={activityTabsSx}>
-      <Tab label={`Posiciones (${positions.length})`} /><Tab label={`Pendientes (${pending.length})`} /><Tab label="Ejecuciones" /><Tab label="Historial" />
-    </Tabs>
+    <PositionSummaryBar positions={positions} active={tab===0}><Tabs value={tab} onChange={(_,v) => setTab(v)} variant="scrollable" sx={activityTabsSx}>
+      <Tab label={`Posiciones (${positions.length})`} /><Tab label={`Pendientes (${pending.length})`} /><Tab label="Ejecuciones" /><Tab label="Historial" /><Tab label="Últimas ejecuciones" />
+    </Tabs></PositionSummaryBar>
     <Box sx={activityBodySx}>
-      <Table stickyHeader size="small" sx={tab===0?openPositionsSx:undefined}><TableHead><TableRow>{head.map((h,i) => <TableCell key={i}>{h}</TableCell>)}</TableRow></TableHead><TableBody>
+      {tab===4?<LatestExecutions engine={engine}/>:<Table stickyHeader size="small" sx={tab===0?openPositionsSx:undefined}><TableHead><TableRow>{head.map((h,i) => <TableCell key={i}>{h}</TableCell>)}</TableRow></TableHead><TableBody>
         {tab === 0 && positions.map(p => <React.Fragment key={p.id}><TableRow hover tabIndex={0} onKeyDown={e => { if(e.key === 'Enter' && e.target === e.currentTarget) setSelectedSymbol(p.symbol); }} sx={{ cursor: 'pointer' }} onClick={() => setSelectedSymbol(p.symbol)}>
           <PositionCells position={p} expandControl={arrow(p)} symbolControl={<PairLabel symbol={p.symbol}/>}
             configure={<Button size="small" variant="outlined" sx={{borderColor:'divider',color:'text.primary',borderRadius:1}} aria-label={`Configurar ${p.symbol}`} onClick={e=>{e.stopPropagation();setConfiguration(p);}}>Configurar</Button>}
@@ -53,7 +55,7 @@ export default function ActivityPanel({ engine: suppliedEngine }) {
           <TableCell title="Precio efectivo de salida respecto del promedio de entrada, ajustado al lado; sin comisiones ni apalancamiento" sx={{ color: change > 0 ? 'success.main' : change < 0 ? 'error.main' : 'text.secondary' }}>{change === null ? '—' : `${change > 0 ? '+' : ''}${change.toFixed(2)}%`}</TableCell>
           <TableCell sx={{ color: p.pnl > 0 ? 'success.main' : p.pnl < 0 ? 'error.main' : 'text.secondary', fontWeight: 700 }}>{p.pnl > 0 ? '+' : ''}{Number(p.pnl).toFixed(2)}</TableCell>
         </TableRow>{details(p)}</React.Fragment>; })}
-      </TableBody></Table>
+      </TableBody></Table>}
       {((tab === 0 && !positions.length) || (tab === 1 && !pending.length) || (tab === 2 && !executions.length) || (tab === 3 && !closedPositions.length)) && <Typography variant="caption" sx={{ p: 2, display: 'block' }}>Sin registros.</Typography>}
     </Box>
     {configuration&&<PositionConfiguration engine={engine} position={configuration} onClose={()=>setConfiguration(null)}/>}

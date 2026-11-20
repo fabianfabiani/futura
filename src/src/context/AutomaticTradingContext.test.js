@@ -108,3 +108,11 @@ test('stale UI warning allows fresh backend verification and preserves activatio
  await act(async()=>current.arm());expect(window.binanceDemo.automaticArm).toHaveBeenCalledTimes(1);expect(current.enabled).toBe(false);expect(current.activationError).toBe('SL pendiente JCTUSDT');
  await act(async()=>current.arm());expect(current.enabled).toBe(true);expect(current.activationError).toBe('');
 });
+
+test('fresh simultaneous alerts reach the serialized backend without waiting for a previous grid',async()=>{
+ await render();await act(async()=>current.arm());const finish=[];window.binanceDemo.automaticSignal.mockImplementation(()=>new Promise(resolve=>finish.push(resolve)));
+ mockMarket.alerts=['BTCUSDT','ETHUSDT','SOLUSDT'].map((symbol,i)=>({id:'burst'+i,symbol,profileId:'p',timestamp:100001,type:'SHORT',change:4,price:100,volume24h:1000}));jest.setSystemTime(100001);
+ await render();expect(window.binanceDemo.automaticSignal).toHaveBeenCalledTimes(3);
+ await render();expect(window.binanceDemo.automaticSignal).toHaveBeenCalledTimes(3);
+ await act(async()=>finish.forEach((resolve,i)=>resolve({ok:true,data:{id:'burst'+i,status:'DONE',message:'Confirmada'}})));expect(current.records).toHaveLength(3);
+});

@@ -1,6 +1,7 @@
 import TextField from './EditableField';
+import {VolatilityWatchSettings} from './VolatilityWatch';
 import React, { useEffect, useRef, useState } from 'react';
-import { Alert, Box, Button, FormControlLabel, Slider, Switch, Typography, Paper } from '@mui/material';
+import { Alert, Box, Button, FormControlLabel, Switch, Typography, Paper } from '@mui/material';
 import { useMarket } from '../context/MarketContext';
 import { SOUND_OPTIONS } from '../services/alertSound';
 import { alpha } from '@mui/material/styles';
@@ -22,7 +23,7 @@ export default function Settings() {
   const update = (key, value) => setDraft(old => ({ ...old, [key]: value }));
   const set = key => event => update(key, event.target.value);
   const test = type => testSound(type, draft);
-  return <Paper sx={{ p: 2, maxWidth: 1040, mx: 'auto' }}>
+  return <><Paper sx={{ p: 2, maxWidth: 1040, mx: 'auto' }}>
     <Box sx={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 2, mb: 1 }}>
       
       <Typography role="status" aria-live="polite" variant="caption" color="text.secondary"
@@ -54,15 +55,7 @@ export default function Settings() {
       <FormControlLabel label="Activar sonidos de alertas" control={<Switch
         checked={draft.soundEnabled !== false}
         onChange={(_, checked) => update('soundEnabled', checked)} />} />
-      <Box sx={{ px: 1 }}>
-        <Typography id="sound-volume-label" variant="body2" color="text.secondary">
-          Volumen · {draft.soundVolume ?? 70}%
-        </Typography>
-        <Slider aria-labelledby="sound-volume-label" getAriaValueText={value => value + '%'}
-          value={Number(draft.soundVolume ?? 70)} min={0} max={100} step={1}
-          valueLabelDisplay="auto" valueLabelFormat={value => value + '%'}
-          onChange={(_, value) => update('soundVolume', value)} />
-      </Box>
+      <Typography variant="caption">Volumen general en Configuración → Sonidos. Se aplica a todas las alertas al guardar.</Typography>
       {['LONG', 'SHORT'].map(type => <Box key={type} sx={theme => ({
         display: 'flex', gap: 1, alignItems: 'center', p: 1.5, borderRadius: 1,
         borderLeft: '3px solid', borderLeftColor: type === 'LONG' ? 'success.main' : 'error.main',
@@ -93,7 +86,7 @@ export default function Settings() {
         <Button color="error" size="small" onClick={() => { deleteProfile(profile.id); if (editing === profile.id) setEditing(null); }}>Eliminar</Button>
       </Box>)}
     </Box>
-  </Paper>;
+  </Paper><VolatilityWatchSettings/></>;
 }
 
 

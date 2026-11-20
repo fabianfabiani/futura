@@ -48,7 +48,7 @@ test('automatic tab survives navigation and shows every group without inner tabs
  expect(host.querySelectorAll('input[type="checkbox"]')).toHaveLength(0);
  for(const label of ['Volumen 24 h · millones USDT','Ventana · minutos','Órdenes incluyendo G1','Stop loss %'])expect(host.querySelector(`[aria-label="${label}: min"]`)).not.toBeNull();
  await manual();await act(async()=>button('3. Búsqueda automática').click());act(()=>root.unmount());root=createRoot(host);await render();
- expect(button('3. Búsqueda automática').getAttribute('aria-selected')).toBe('true');expect(host.querySelector('[aria-label="TP % (0 apaga): step"]')).toBeNull();
+ expect(button('3. Búsqueda automática').getAttribute('aria-pressed')).toBe('true');expect(host.querySelector('[aria-label="TP % (0 apaga): step"]')).toBeNull();
 });
 test('BTC example fills shared data and automatic ranges without submitting or modifying trading',async()=>{
  window.futuraBacktest.optimize=jest.fn();await render();await act(async()=>button('Cargar ejemplo BTC para investigar').click());
@@ -172,7 +172,7 @@ test('selected historical result and scenario survive remount instead of being r
  await render();await act(async()=>button('Resultados · disponible').click());await act(async()=>host.querySelector('[role="combobox"]').dispatchEvent(new MouseEvent('mousedown',{bubbles:true})));
  await act(async()=>[...document.querySelectorAll('[role="option"]')].find(n=>n.textContent.includes('ETHUSDT')).click());await act(async()=>button('LONG y SHORT · OLHC').click());
  act(()=>root.unmount());root=createRoot(host);await render();
- expect(button('Resultados · disponible').getAttribute('aria-selected')).toBe('true');expect(host.querySelector('[role="combobox"]').textContent).toContain('ETHUSDT');expect(host.querySelector('tr.Mui-selected').textContent).toContain('OLHC');
+ expect(button('Resultados · disponible').getAttribute('aria-pressed')).toBe('true');expect(host.querySelector('[role="combobox"]').textContent).toContain('ETHUSDT');expect(host.querySelector('tr.Mui-selected').textContent).toContain('OLHC');
  await act(async()=>new Promise(r=>setTimeout(r,1100)));expect(host.querySelector('[role="combobox"]').textContent).toContain('ETHUSDT');expect(window.futuraBacktest.start).not.toHaveBeenCalled();
 });
 test('deleted remembered result falls back to an existing result without loading the missing id',async()=>{
@@ -247,8 +247,47 @@ test('loading an indicator combination preserves common data, manual parameters 
  expect(after.technicalFilters).toEqual(filters);delete after.technicalFilters;delete before.technicalFilters;expect(after).toEqual(before);
 });
 
-test('EMA independent disables volatility fields, preserves drafts and uses research IPC only',async()=>{
+test('EMA independent hides volatility fields, preserves drafts and uses research IPC only',async()=>{
  localStorage.setItem('fs-backtest-draft-v1',JSON.stringify({entryStrategy:'INDICATORS_EMA_CROSS',signalMode:'DIRECTIONAL_WINDOW',moveMin:4,windowMinutes:60,technicalFilters:{version:1,timeframe:5,ema:{enabled:true,fast:3,slow:9,rule:'CROSS'}}}));
- await render();await manual();expect(host.querySelector('input[name="moveMin"]').disabled).toBe(true);expect(host.querySelector('input[name="windowMinutes"]').disabled).toBe(true);expect(host.querySelector('input[name="minVolume"]').disabled).toBe(false);
+ await render();await manual();expect(host.querySelector('input[name="moveMin"]')).toBeNull();expect(host.querySelector('input[name="windowMinutes"]')).toBeNull();expect(JSON.parse(localStorage.getItem('fs-backtest-draft-v1'))).toMatchObject({moveMin:4,windowMinutes:60});expect(host.querySelector('input[name="minVolume"]').disabled).toBe(false);
  await act(async()=>button('Hacer backtesting').click());expect(window.futuraBacktest.start.mock.calls[0][0]).toMatchObject({entryStrategy:'INDICATORS_EMA_CROSS',technicalFilters:{timeframe:5,ema:{rule:'CROSS'}}});expect(mockCreateCandidate).not.toHaveBeenCalled();
+});
+
+test('side navigation and guide preference preserve drafts without starting research',async()=>{
+ await render();expect(host.querySelector('nav[aria-label="Secciones de backtesting"]').querySelectorAll('button')).toHaveLength(5);
+ expect(host.querySelector('[aria-label="Guía ilustrativa de la estrategia"]')).not.toBeNull();
+ const before=JSON.parse(localStorage.getItem('fs-backtest-draft-v1'));
+ await act(async()=>button('Ocultar guía').click());expect(host.querySelector('[aria-label="Guía ilustrativa de la estrategia"]')).toBeNull();
+ await manual();await act(async()=>button('1. Datos comunes').click());expect(button('Mostrar guía')).toBeDefined();
+ expect(JSON.parse(localStorage.getItem('fs-backtest-draft-v1'))).toEqual(before);
+ await act(async()=>button('Mostrar guía').click());expect(host.querySelector('[aria-label="Guía ilustrativa de la estrategia"]')).not.toBeNull();
+ expect(window.futuraBacktest.start).not.toHaveBeenCalled();expect(window.futuraBacktest.cancel).not.toHaveBeenCalled();
+});
+test('results pane remains mounted across internal navigation',async()=>{
+ window.futuraBacktest.results.mockResolvedValue([{id:'saved',symbol:'BTCUSDT'}]);window.futuraBacktest.result=jest.fn().mockResolvedValue({...savedFixture(),id:'saved'});
+ await render();await act(async()=>button('Resultados · disponible').click());const pane=host.querySelector('[data-testid="backtest-results-scroll"]');
+ await manual();expect(host.querySelector('[data-testid="backtest-results-scroll"]')).toBe(pane);
+ await act(async()=>button('Resultados · disponible').click());expect(host.querySelector('[data-testid="backtest-results-scroll"]')).toBe(pane);
+});
+
+test('indicator preset name survives changing sections before saving',async()=>{
+ window.futuraBacktest.indicatorPresets=jest.fn().mockResolvedValue([]);await render();
+ const input=[...host.querySelectorAll('input')].find(n=>n.parentElement.parentElement.textContent.includes('Nombre de combinación'));
+ await act(async()=>{Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'EMA pendiente');input.dispatchEvent(new Event('input',{bubbles:true}));});
+ await manual();await act(async()=>button('1. Datos comunes').click());
+ expect([...host.querySelectorAll('input')].some(n=>n.value==='EMA pendiente')).toBe(true);
+});
+
+test('automatic search restores its scroll position after visiting another section',async()=>{
+ await render();await act(async()=>button('3. Búsqueda automática').click());
+ const panel=button('Iniciar búsqueda robusta').closest('.MuiPaper-root');panel.scrollTop=137;act(()=>panel.dispatchEvent(new Event('scroll',{bubbles:true})));
+ await manual();await act(async()=>button('3. Búsqueda automática').click());
+ expect(button('Iniciar búsqueda robusta').closest('.MuiPaper-root').scrollTop).toBe(137);expect(window.futuraBacktest.start).not.toHaveBeenCalled();
+});
+
+test.each([true,false])('candidate result is beside the mode selector, with no old top completion strip: %s',async passed=>{
+ window.futuraBacktest.state.mockResolvedValue({status:'DONE',candidatePassed:passed,message:'Old completion strip'});
+ await render();await act(async()=>button('3. Búsqueda automática').click());
+ const label=passed?'Se encontró un candidato':'No se ha encontrado ningún candidato';
+ const row=button('Búsqueda individual').parentElement;expect(row.textContent).toContain(label);expect(row.textContent).toContain('Comparador');expect(host.textContent).not.toContain('Old completion strip');
 });

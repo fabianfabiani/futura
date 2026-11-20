@@ -3,15 +3,17 @@ const {createExternalEdits}=require('./external-order-edits');
 function fixture(extra={}){
  let data=[],positions=[{symbol:'BTCUSDT',quantity:'-2',entryPrice:'100',updateTime:1}],revision=1;
  const old={symbol:'BTCUSDT',clientAlgoId:'external',orderType:'STOP_MARKET',side:'BUY',positionSide:'BOTH',quantity:'0.7',triggerPrice:'110',reduceOnly:true,workingType:'MARK_PRICE',algoStatus:'NEW',...extra};
- const algos=new Map([['external',old]]),calls=[],state={};
+ const algos=new Map([['external',old]]),calls=[],state={clock:100000};
  const client={snapshot:async()=>({positions}),exchangeInfo:async()=>({symbols:[{symbol:'BTCUSDT',status:'TRADING',filters:[{filterType:'PRICE_FILTER',tickSize:'0.1',minPrice:'0.1',maxPrice:'100000'}]}]}),signed:async(path,p,method='GET')=>{
   calls.push({method,p:structuredClone(p)});
   if(method==='DELETE'){if(state.deleteRejected)throw Object.assign(Error('rate limit'),{definitiveRejection:true});if(state.deleteTimeout)throw Error('timeout');old.algoStatus='CANCELED';if(state.afterCancel)state.afterCancel();return {};}
   if(method==='POST'){const row={...p,orderType:p.type,algoStatus:'NEW'};algos.set(p.clientAlgoId,row);if(state.badQuantity)row.quantity='99';if(state.closeImpliesReduce)row.reduceOnly=true;if(state.postTimeout)throw Error('timeout');return row;}
-  const row=algos.get(p.clientAlgoId);if(!row)throw Error('unknown order');return structuredClone(row);
+  if(path.endsWith('/openOrders'))return [];
+  if(path.endsWith('/openAlgoOrders'))return [...algos.values()].filter(o=>o.algoStatus==='NEW');
+  const row=algos.get(p.clientAlgoId);if(!row)throw Object.assign(Error('unknown order'),{code:-2013});return structuredClone(row);
  }};
  const store={get:()=>structuredClone(data),set:r=>data=structuredClone(r)};
- const create=()=>createExternalEdits({client,store,credentialRevision:()=>revision});let engine=create();
+ const create=()=>createExternalEdits({client,store,credentialRevision:()=>revision,now:()=>state.clock});let engine=create();
  return {get engine(){return engine;},calls,state,old,store,algos,flat:()=>positions=[],change:()=>positions[0].quantity='-3',key:()=>revision++,restart:()=>engine=create(),input:{symbol:'BTCUSDT',clientAlgoId:'external',expectedTriggerPrice:'110',price:'112'}};
 }
 for(const type of ['STOP_MARKET','TAKE_PROFIT_MARKET','STOP','TAKE_PROFIT'])test('external '+type+' moves trigger preserving size and execution parameters',async()=>{
@@ -31,6 +33,33 @@ test('wrong replacement quantity remains unresolved and never retries POST',asyn
 test('different credentials cannot resume an ambiguous edit',async()=>{const f=fixture();f.state.postTimeout=true;await assert.rejects(f.engine.edit(f.input));f.key();const before=f.calls.length;await f.engine.monitor();assert.equal(f.calls.length,before);assert.equal(f.engine.pending(),true);});
 
 test('close-all replacement accepts Binance implicit reduce-only without sending incompatible fields',async()=>{const f=fixture({closePosition:true,quantity:'0'});f.state.closeImpliesReduce=true;await f.engine.edit(f.input);assert.equal(f.engine.pending(),false);assert.equal(f.calls.find(c=>c.method==='POST').p.reduceOnly,undefined);});
+
+test('unknown protective edit blocks only its symbol; unknown opening edit still blocks account exposure',async()=>{
+ for(const closePosition of [true,false]){const f=fixture({closePosition,reduceOnly:false});f.state.postTimeout=true;await assert.rejects(f.engine.edit(f.input));assert.equal(f.engine.blocks('BTCUSDT'),true);assert.equal(f.engine.blocks('AKEUSDT'),!closePosition);assert.equal(f.engine.blocks(),!closePosition);}
+});
+for(const status of ['CANCELED','EXPIRED','REJECTED'])test('reconcile a known replacement already '+status+' without resending',async()=>{
+ const f=fixture();f.state.postTimeout=true;await assert.rejects(f.engine.edit(f.input));const r=f.store.get()[0];f.algos.get(r.params.clientAlgoId).algoStatus=status;await f.engine.monitor();assert.equal(f.engine.pending(),false);assert.equal(f.store.get()[0].confirmedStatus,status);assert.equal(f.calls.filter(c=>c.method==='POST').length,1);
+});
+test('missing protective replacement needs repeated absence, stable changed position and equivalent protection',async()=>{
+ const f=fixture({closePosition:true,quantity:'0'});f.state.postTimeout=true;await assert.rejects(f.engine.edit(f.input));const r=f.store.get()[0];f.algos.delete(r.params.clientAlgoId);
+ await f.engine.monitor();f.state.clock+=11000;await f.engine.monitor();assert.equal(f.engine.pending(),true,'unchanged original position');
+ f.change();await f.engine.monitor();assert.equal(f.engine.pending(),true,'changed but unprotected');
+ f.algos.set('binance-manual',{...f.old,clientAlgoId:'binance-manual',algoStatus:'NEW'});await f.engine.monitor();assert.equal(f.engine.pending(),false);assert.equal(f.store.get()[0].phase,'ABSENT_RECONCILED');assert.equal(f.store.get()[0].resolution.replacementStatus,'NOT_FOUND');assert.equal(f.calls.filter(c=>c.method==='POST').length,1);
+});
+test('flat reconciliation never clears a missing opening order or crosses credential revisions',async()=>{
+ for(const opening of [true,false]){const f=fixture({closePosition:!opening,reduceOnly:false});f.state.postTimeout=true;await assert.rejects(f.engine.edit(f.input));f.algos.delete(f.store.get()[0].params.clientAlgoId);f.flat();await f.engine.monitor();f.state.clock+=11000;if(!opening)f.key();await f.engine.monitor();assert.equal(f.engine.pending(),true);}
+});
+for(const workingType of ['MARK_PRICE','CONTRACT_PRICE'])test('changed live position accepts independently confirmed '+workingType+' protection without replacing it',async()=>{
+ const f=fixture({closePosition:true,quantity:'0'});f.state.postTimeout=true;await assert.rejects(f.engine.edit(f.input));f.algos.delete(f.store.get()[0].params.clientAlgoId);await f.engine.reconcile('BTCUSDT');f.state.clock+=11000;f.change();
+ const substitute={...f.old,clientAlgoId:'user-tp',algoStatus:'NEW',workingType};f.algos.set('user-tp',substitute);const writes=f.calls.filter(c=>c.method!=='GET').length;
+ assert.deepEqual(await f.engine.reconcile('BTCUSDT'),[]);assert.equal(f.engine.blocks('BTCUSDT'),false);assert.deepEqual(f.algos.get('user-tp'),substitute);assert.equal(f.calls.filter(c=>c.method!=='GET').length,writes);
+});
+test('foreground reconciliation never sends a READY replacement',async()=>{
+ const f=fixture();f.store.set([{id:'ready',symbol:'BTCUSDT',phase:'READY',revision:1,params:{closePosition:true}}]);await f.engine.reconcile('BTCUSDT');assert.equal(f.calls.length,0);assert.equal(f.engine.blocks('BTCUSDT'),true);
+});
+for(const patch of [{side:'SELL'},{workingType:'INVALID'},{triggerPrice:'0'},{closePosition:false,reduceOnly:true,quantity:'1'}])test('inadequate substitute remains blocked: '+JSON.stringify(patch),async()=>{
+ const f=fixture({closePosition:true,quantity:'0'});f.state.postTimeout=true;await assert.rejects(f.engine.edit(f.input));f.algos.delete(f.store.get()[0].params.clientAlgoId);await f.engine.reconcile('BTCUSDT');f.state.clock+=11000;f.change();f.algos.set('user-tp',{...f.old,clientAlgoId:'user-tp',algoStatus:'NEW',...patch});await f.engine.reconcile('BTCUSDT');assert.equal(f.engine.blocks('BTCUSDT'),true);assert.equal(f.calls.filter(c=>c.method==='POST').length,1);
+});
 
 test('explicit rejected cancellation releases the edit lock without replacing the live order',async()=>{
  const f=fixture();f.state.deleteRejected=true;

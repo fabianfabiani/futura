@@ -1,0 +1,10 @@
+import React from 'react';
+import {createRoot} from 'react-dom/client';
+import {act} from 'react-dom/test-utils';
+import TelegramBridge from './TelegramBridge';
+jest.mock('../context/TradingContext',()=>({useTrading:()=>({settings:{mode:'REAL'},positions:[],closedPositions:[]})}));
+let root,element;
+beforeEach(()=>{element=document.createElement('div');document.body.appendChild(element);root=createRoot(element);window.futuraTelegram={publish:jest.fn().mockResolvedValue(true)};act(()=>root.render(<TelegramBridge/>));});
+afterEach(()=>{act(()=>root.unmount());element.remove();delete window.futuraTelegram;});
+test('informative volatility events retain their independent notification kind and level',()=>{const event={kind:'INFORMATION_ONLY',key:'BTCUSDT:2',level:2,change:70,symbol:'BTCUSDT',type:'SHORT',timestamp:1000};window.dispatchEvent(new CustomEvent('futura-information-signal',{detail:event}));expect(window.futuraTelegram.publish).toHaveBeenCalledWith(expect.objectContaining({kind:'VOLATILITY',level:2,environment:'REAL',side:'SHORT',time:1000}));});
+test('ordinary signal remains a signal, not an executed order',()=>{window.dispatchEvent(new CustomEvent('futura-information-signal',{detail:{id:'s1',profileId:'p1',profileName:'Alerta 1',volume24h:100e6,change:3,price:2,symbol:'ETHUSDT',type:'LONG',timestamp:1000}}));expect(window.futuraTelegram.publish).toHaveBeenCalledWith(expect.objectContaining({kind:'SIGNAL',profileId:'p1',volume:100e6,environment:'REAL'}));});

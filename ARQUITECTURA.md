@@ -1,5 +1,19 @@
 # FuturaSignals: tecnología y guía de mantenimiento
 
+### Corrección de TP externo y aportes (1.3.41)
+
+`external-order-edits.reconcile(symbol)` revisa solo SENDING/UNKNOWN por GET. `submit` la utiliza antes de rechazar por un bloqueo externo. Al conciliar una sustituta ausente, el cierre alternativo puede usar MARK_PRICE o CONTRACT_PRICE; no se exige el disparador de la orden obsoleta. Se verifican dirección, tipo, posición BOTH, precio positivo y cobertura, y se confirma el identificador con una consulta individual. No se altera ese TP ni se relajan las verificaciones de cuenta, posición, ausencia repetida u órdenes pendientes.
+
+### Rendimiento y conciliación externa (1.3.40)
+
+`operational-store` ofrece selección previa a clonación, metadatos de historial, escritura por clave y páginas de 15 ciclos con índice invalidado después de persistir. `real-history` usa estas capacidades opcionales manteniendo compatibilidad con stores anteriores. `grid-execution` usa `store.active` en rutas frecuentes sin recortar archivos. Pruebas locales sobre datos existentes: lectura completa ~332 ms frente a página ~2,8 ms; selección activa ~0,14 ms frente a copia de grids ~56 ms. No son mediciones de latencia de Binance.
+
+`external-order-edits.blocks(symbol)` separa incertidumbre protectora por par de órdenes que podrían abrir exposición (bloqueo general). `ABSENT_RECONCILED` conserva incertidumbre histórica sin atribuir ejecución: dos rondas de ausencia separadas por 10 s, última consulta independiente, original cancelada, órdenes abiertas consultadas, posición cambiada/cerrada y estable, credenciales iguales. Si hay exposición exige protección equivalente activa. La rama no hace POST/DELETE; READY conserva su flujo existente. No se modifica el registro de una instancia en ejecución desde otra.
+
+### Diagnóstico de cierres (1.3.39)
+
+`simulate` agrega `metrics.diagnostics` v1 al cerrar cada ciclo, independientemente de `collect` y del límite de 1.500 filas. Agrupa por lado, motivo y máximo nivel alcanzado; cada bucket conserva cierres, ganadores, perdedores, neutros, ganancias, pérdidas positivas y neto. Los resúmenes de búsqueda transportan estos agregados mediante `paths`; no cambian puntuación, selección ni separación temporal. `BacktestDiagnostics` presenta los agregados por recorrido, con compatibilidad explícita para resultados anteriores sin diagnóstico. No se modifican operaciones reales.
+
 Actualizado: 20 de octubre de 2026.
 
 ## Componentes
@@ -303,3 +317,35 @@ React/MUI `BacktestComparator.js` presenta selección explícita de presets, lí
 ### Disparador independiente EMA (1.3.38)
 ID `INDICATORS_EMA_CROSS`, versión1. `validateStrategy` exige EMA activada con regla CROSS; `validateFilters` conserva validación de períodos/temporalidad. `signals` reutiliza `technicalMask` causal de velas cerradas y sus filtros AND; interpreta bits LONG/SHORT directamente, sin requisito de variación. El motor de ejecución, grid, costos, funding y salidas simuladas no cambia. Rangos moveMin/windowMinutes/legacy omitidos por validateSearch para este ID; campos irrelevantes se normalizan sin modificar borradores UI. Search cache incluye ID/filtros como antes. Comparador agrega variante solo a presets CROSS activos; hasta302 variantes posibles (100presets×3+2sinindicadores), siempre worker único y2h global.
 React/MUI añade selector, bloquea desactivar EMA/cambiar regla en modo independiente, permite editar períodos/timeframe y filtros extra. Preset incompatible falla sin cambiar formulario. No dependencias nuevas; backend Node/worker y almacén local de investigación existentes. `canCreateLiveAlert` mantiene prohibición para IDs distintos de Reversión, incluso si se quitaran filtros. Datos de trading y servicios autenticados no se modifican.
+
+### Interfaz de investigación 1.3.42
+SectionNavigation comparte la presentación de Configuración sin asumir rutas ni datos. BacktestStrategyGuide es una proyección SVG del borrador técnico: sin históricos, IPC, precios, cálculos de indicadores o estado de configuración propio. fs-backtest-guide-visible-v1 conserva únicamente la preferencia visual. Los resultados se montan al visitarlos y permanecen ocultos entre secciones para conservar gráficos; ResizeObserver omite tamaños cero. El borrador de nombre/selección de presets permanece en un ref de interfaz mientras se navega. Reglas y persistencia del motor se mantienen.
+
+### Almacenamiento y observabilidad 1.3.44
+backtest-storage mantiene archivesDirectory en el almacén de investigación, con ruta original como fallback. Las mutaciones comparten exclusión con el worker y su terminación. Rechaza enlaces en toda la ruta, prueba lectura/escritura y espacio antes de copiar, verifica hashes y nunca elimina el origen. Limpieza usa selección estricta ZIP/comprobante, token temporal de confirmación y revalidación previa; no recorre subcarpetas. IPC conserva control de origen y expone selector nativo/apertura de carpeta; Configuración conserva borradores hasta GUARDAR.
+
+El worker publica metadatos de progreso independientes del texto y de nombres de presets. progressSnapshot valida contadores; la interfaz no estima porcentajes temporales. Los cambios en búsqueda/comparador agregan solo instrumentación.
+
+recentExecutions mantiene una proyección limitada a veinte fills por entorno e ID/símbolo. REAL consume onAccountChanged sin nuevas consultas y resuelve niveles mediante IDs de órdenes del Grid; SIMULACIÓN proyecta fills confirmados y cierres existentes. La lista es independiente del historial persistido y nunca ejecuta comandos. NewsContext cancela su espera entre artículos con el mismo ciclo de cancelación de lectura; los fragmentos de un artículo siguen contiguos.
+
+
+## Entrega 1.3.45 — vigilancia informativa y contabilidad realizada
+
+- Avisos independientes de alta volatilidad con tres niveles, subidas/bajadas separadas, ventanas compartidas, supresión diaria argentina, luces persistentes acotadas y siete recursos Dalia. Sin rutas de ejecución real.
+- Un único volumen de alertas tras GUARDAR; temas Azul nocturno y Verde esmeralda con previsualización.
+- Historial por ejecución además de ciclos: PnL parcial/externo y comisiones conocidas sin duplicaciones; paginación incremental de descubrimiento de pares. Caché aislada por cuenta.
+- Mercados: calendarios oficiales acotados, análisis histórico en worker reutilizando ZIP y anuncios oficiales WebSocket opcionales. Sin recuperación retroactiva garantizada de anuncios ni fechas efectivas inventadas.
+- Módulos nuevos: realized-ledger.js, history-discovery.js, market-activity.js, market-activity-worker.js, binance-announcements.js, information-ipc.js; contextos VolatilityWatch/Announcements; componentes Markets, MarketSessions, MarketActivity, ActivityChart, BinanceAnnouncements y VolatilityWatch; servicios marketSessions, volatilityWatch, appearance y chartAppearance.
+- Integración: main/preload, real-history/operational-store, backtest-service (solo worker de actividad), MarketContext, App/Navigation/Trading, OperationsSettings/Settings/News, Statistics/RealHistory y gráficos existentes.
+- Límites: API reciente de ejecuciones de siete días más caché retenida; comisiones no USDT o recuperaciones parciales marcadas pendientes; calendarios 2026–2027 (LSE desde 31/08/2026); anuncios en vivo sin garantía de identidad ante cambios de título/fecha.
+- Pruebas añadidas: market-information.test.js, MarketInformation.test.js, volatilityWatch.test.js y casos de servicio, interfaz y guardado manual. No se envían órdenes reales.
+
+
+## Entrega 1.3.46 — indicadores, resultado abierto y Telegram
+
+- RSI y Estocástico: límites numéricos y líneas arrastrables; ancho configurable. Solo visual, sin cambiar señales.
+- Total flotante de posiciones alineado con Resultado / ROE, sin sumar porcentajes; sesiones cada cuatro horas.
+- Anuncios oficiales: categorías independientes para mostrar/escuchar en Configuración; diagnóstico de recepción y filtros. Fuente en vivo, no descarga el historial de la web.
+- Telegram: token cifrado en Windows, canal privado existente, guardado manual, opciones independientes de señales, volatilidad y ejecuciones REAL/SIM confirmadas. Cola acotada, deduplicación local y sin reenvío de resultados ambiguos. No modifica órdenes. Requiere vincular el bot desde Configuración → Telegram; no se publica nada durante las pruebas.
+- Icono del canal disponible en branding/futurasignals-channel.png. No se cambia automáticamente la cuenta de Telegram.
+- Módulos nuevos: telegram-service/ipc/executions, TelegramSettings/Bridge, AnnouncementSettings, OscillatorSettings, PositionSummaryBar y oscillatorLevels; integración main/preload, contextos y componentes existentes.

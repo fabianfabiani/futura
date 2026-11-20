@@ -12,7 +12,7 @@ test('compact circle controls summaries, retains all-news dialog and pauses tick
 test('speaker reads the visible ticker item and full-article preference is separate from summaries',()=>{
  const host=document.createElement('div');document.body.append(host);const root=createRoot(host);
  mockNews={settings:{enabled:true,showSummary:false,readFullArticle:true},items:[{id:'a',title:'A'},{id:'b',title:'B'}],speak:jest.fn(),setSettings:jest.fn(),stop:jest.fn()};
- try{act(()=>root.render(<NewsTicker/>));host.querySelector('.news-track').style.transform='matrix(1,0,0,1,0,-44)';act(()=>host.querySelector('[aria-label="Escuchar noticias en español"]').click());expect(mockNews.speak).toHaveBeenCalledWith(mockNews.items[1],'article');
+ try{act(()=>root.render(<NewsTicker/>));host.querySelector('.news-track').style.transform='matrix(1,0,0,1,0,-44)';act(()=>host.querySelector('[aria-label="Escuchar noticias en español"]').click());expect(mockNews.speak).toHaveBeenCalledWith(mockNews.items[1],'article',mockNews.items);
  act(()=>host.querySelector('input[aria-label="Leer artículo completo"]').click());expect(mockNews.setSettings.mock.calls[0][0](mockNews.settings)).toEqual({...mockNews.settings,readFullArticle:false});
  mockNews.speaking=true;act(()=>root.render(<NewsTicker/>));act(()=>host.querySelector('[aria-label="Detener lectura de noticias"]').click());expect(mockNews.stop).toHaveBeenCalledTimes(1);
  }finally{act(()=>root.unmount());host.remove();}

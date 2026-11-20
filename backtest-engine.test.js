@@ -5,6 +5,27 @@ const config=extra=>validateConfig({...base,...extra});
 const candle=(t,o=100,h=o,l=o,c=o,v=1000)=>({t,o,h,l,c,v});
 const flat=()=>Array.from({length:2880},(_,i)=>candle(Date.UTC(2025,0,1)+i*MINUTE));
 const signal={regime:'FAST',side:'LONG',move:5,volume:100000000,surge:80};
+test('closure diagnostics reconcile net costs, sides, reasons and deepest grid level',()=>{
+ for(const side of ['LONG','SHORT'])for(const scenario of ['OHLC','OLHC']){
+  const r=shortRun([[100],[100,103,97,100],[100,110,90,100]],{orders:3,step:.5,tp:1,sl:2,fee:.05},side,scenario),d=r.metrics.diagnostics;
+  assert.equal(d.total.trades,r.trades.length);assert.ok(d.total.trades>0);
+  assert.ok(Math.abs(d.total.gains-d.total.lossAmount-r.metrics.net)<1e-9);
+  assert.deepEqual(d.bySide[side],d.total);
+  for(const t of r.trades){assert.equal(d.byReason[t.reason].net,t.net);assert.equal(d.byLevel[t.levels].trades,1);}
+ }
+});
+test('diagnostics include all closures beyond table cap and are identical without collection',()=>{
+ const c=config({end:'2025-01-04',capital:100000,orders:1,tp:.5,sl:1,fee:.05}),rows=Array.from({length:4000},(_,i)=>candle(c.startTime+i*MINUTE,100,102,98,100)),sig=rows.map((_,i)=>({...signal,side:i%2?'SHORT':'LONG'}));
+ const a=simulate(rows,[],c,'FAST','OHLC',sig),b=simulate(rows,[],c,'FAST','OHLC',sig,{collect:false});
+ assert.ok(a.metrics.trades>1500);assert.equal(a.trades.length,1500);assert.ok(a.dropped>0);assert.equal(b.trades.length,0);
+ assert.deepEqual(a.metrics.diagnostics,b.metrics.diagnostics);assert.equal(a.metrics.diagnostics.total.trades,a.metrics.trades);
+ assert.ok(Math.abs(a.metrics.diagnostics.total.gains-a.metrics.diagnostics.total.lossAmount-a.metrics.net)<1e-7);
+});
+test('open positions do not count as closed losses; empty diagnostics remain zero',()=>{
+ const r=shortRun([[100],[100,100,99,99]],{orders:1,tp:0,sl:20,fee:.05});
+ assert.ok(r.openPosition);assert.ok(r.metrics.unrealizedPnl<0);assert.equal(r.metrics.diagnostics.total.trades,0);assert.equal(r.metrics.diagnostics.total.lossAmount,0);
+ const empty=shortRun([[100]],{orders:1});assert.equal(empty.metrics.diagnostics.total.net,0);
+});
 function shortRun(bars,extra={},side='LONG',scenario='OHLC'){
  const c=config({...extra,start:'2025-01-02',end:'2025-01-02'}),rows=bars.map((b,i)=>candle(c.startTime+i*MINUTE,...b)),s=rows.map(()=>null);s[0]={...signal,side};return simulate(rows,[],c,'FAST',scenario,s);
 }

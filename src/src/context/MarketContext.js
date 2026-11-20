@@ -17,7 +17,9 @@ export function MarketProvider({ children }) {
     try { return { ...DEFAULT, ...JSON.parse(localStorage.getItem('fs-settings') || '{}') }; }
     catch { return DEFAULT; }
   });
-  const settingsRef = useRef(settings);
+  const settingsRef = useRef(settings);const generalVolume=useRef(null);
+  const setGlobalAlertVolume=value=>{generalVolume.current=value==null?null:Math.max(0,Math.min(100,Number(value)));};
+  const profileSound=value=>soundSettings({...value,...(generalVolume.current==null?{}:{soundVolume:generalVolume.current})});
   const [profiles, setProfilesState] = useState(() => {
     try { const saved = JSON.parse(localStorage.getItem(PROFILE_KEY)); return Array.isArray(saved) ? saved.map(p => ({ ...p, ...signalSettings(p), ...soundSettings({ ...settings, ...p }) })) : null; } catch { return null; }
   });
@@ -87,7 +89,7 @@ export function MarketProvider({ children }) {
     catch (error) { setAudioStatus('error'); setAudioError(error.message); }
   };
   const testSound = async (type, draft) => {
-    const s = soundSettings(draft || settingsRef.current);
+    const s = profileSound(draft || settingsRef.current);
     setAudioStatus('testing');
     setAudioError('');
     try {
@@ -112,7 +114,8 @@ export function MarketProvider({ children }) {
     const emitSignal=(rule,tick,change,now)=>{
       if(!live)return;
       const type=change>0?'SHORT':'LONG';
-      const alert={id:rule.id+':'+tick.symbol+'-'+(tick.closedAt||now),profileId:rule.id,profileName:rule.name,type,direction:change>0?'UP':'DOWN',symbol:tick.symbol,change,volume24h:tick.volume24h,price:tick.price,timestamp:now,...(tick.closedAt?{closedAt:tick.closedAt,signalMode:'CLOSED_WINDOW'}:{}),sound:soundSettings(rule)};
+      const alert={id:rule.id+':'+tick.symbol+'-'+(tick.closedAt||now),profileId:rule.id,profileName:rule.name,type,direction:change>0?'UP':'DOWN',symbol:tick.symbol,change,volume24h:tick.volume24h,price:tick.price,timestamp:now,...(tick.closedAt?{closedAt:tick.closedAt,signalMode:'CLOSED_WINDOW'}:{}),sound:profileSound(rule)};
+      window.dispatchEvent(new CustomEvent('futura-information-signal',{detail:alert}));
       setAlerts(old=>[alert,...old].slice(0,1000));
       const s=alert.sound;
       if(s.soundEnabled&&s.soundVolume>0)(s.voiceEnabled?alertSound.announce(type,tick.symbol,s.soundVolume,s.voiceStyle):alertSound.play(type==='LONG'?s.longSound:s.shortSound,s.soundVolume)).then(soundReady).catch(soundFailed);
@@ -220,7 +223,7 @@ export function MarketProvider({ children }) {
   useEffect(() => { localStorage.removeItem('fs-alerts'); }, []);
 
   const start = () => {
-    if (currentProfiles().some(p => p.enabled && p.soundEnabled && p.soundVolume > 0)) enableAudio();
+    if (currentProfiles().some(p => p.enabled && profileSound(p).soundEnabled && profileSound(p).soundVolume > 0)) enableAudio();
     if (status !== 'connected' || !lastTick.current || Date.now() - lastTick.current > 15000) return;
     scannerRef.current?.start();exclusiveScannerRef.current?.start();
     scanRef.current = true;
@@ -232,7 +235,7 @@ export function MarketProvider({ children }) {
     scannerRef.current?.stop();exclusiveScannerRef.current?.stop();
   };
 
-  return <C.Provider value={{ profiles: profiles ?? currentProfiles(), exclusiveError, createCandidateAlert, saveProfile, toggleProfile, deleteProfile, isAlertEnabled, settings, setSettings, market, status, scanning, start, stop,
+  return <C.Provider value={{ setGlobalAlertVolume, profiles: profiles ?? currentProfiles(), exclusiveError, createCandidateAlert, saveProfile, toggleProfile, deleteProfile, isAlertEnabled, settings, setSettings, market, status, scanning, start, stop,
     alerts, setAlerts, history, historyStatus, historyRetryAt, historyProgress,
     retryHistory: () => retryHistoryRef.current(), audioStatus, audioError, enableAudio, testSound, lastUpdate, scannerDiagnostics }}>{children}</C.Provider>;
 }

@@ -28,8 +28,8 @@ async function compareStrategies(rows,funding,input,report=()=>{},hooks={}){
  const envelope=()=>({kind:'STRATEGY_COMPARISON',config:base,createdAt:Date.now(),runs:[],comparison:JSON.parse(JSON.stringify(comparison))});
  let winner=null;
  for(const v of variants){
-  report(`Variante ${comparison.completed+1}/${variants.length} · ${v.name}`);
-  const prepared=await searchRobust(rows,funding,v.config,v.search,message=>report(`Variante ${comparison.completed+1}/${variants.length} · ${v.name} · ${message}`),{...hooks,qualifies:passes,prepareOnly:true});
+  report(`Variante ${comparison.completed+1}/${variants.length} · ${v.name}`,{phase:'Evaluación de combinaciones',determinate:false,variant:comparison.completed+1,variants:variants.length,name:v.name,completedVariants:comparison.completed});
+  const prepared=await searchRobust(rows,funding,v.config,v.search,(message,progress)=>report(`Variante ${comparison.completed+1}/${variants.length} · ${v.name} · ${message}`,{...progress,variant:comparison.completed+1,variants:variants.length,name:v.name,completedVariants:comparison.completed}),{...hooks,qualifies:passes,prepareOnly:true});
   const p=prepared;
   const reasons=[];
   if(!p.selected.validationPassed)reasons.push('No pasó ajuste/validación, rentabilidad, margen o límite de caída.');
@@ -44,7 +44,7 @@ async function compareStrategies(rows,funding,input,report=()=>{},hooks={}){
  comparison.status='COMPLETE';
  if(!winner){comparison.reason='Ninguna variante superó validación, sensibilidad, costos y límite de caída. No se abrió la prueba final.';return envelope();}
  comparison.selectedVariantId=winner.variant.id;
- report('Candidato principal congelado. Evaluando su única prueba final reservada…');
+ report('Candidato principal congelado. Evaluando su única prueba final reservada…',{phase:'Prueba final',determinate:false,variants:variants.length,completedVariants:comparison.completed,name:winner.variant.name});
  comparison.test=await winner.prepared.evaluate(winner.prepared.selected.config,'test');
  comparison.passed=passes(comparison.test);
  comparison.reason=comparison.passed?'Candidato superó los controles exploratorios; no garantiza rentabilidad.':'El candidato congelado no superó la prueba final. No se prueban alternativas para buscar otro ganador.';

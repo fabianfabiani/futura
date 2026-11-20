@@ -1,7 +1,8 @@
 import React,{act} from 'react';
 import {createRoot} from 'react-dom/client';
 import MissedAlerts,{AutomaticNotice} from './MissedAlerts';
-let mockAuto,mockMarket;
+let mockAuto,mockMarket,mockReal={};
+jest.mock('../context/RealAccountContext',()=>({useRealAccount:()=>mockReal}));
 jest.mock('../context/AutomaticTradingContext',()=>({useAutomaticTrading:()=>mockAuto}));
 jest.mock('../context/MarketContext',()=>({useMarket:()=>mockMarket}));
 test('notice replaces last failure on a new alert and reports confirmed success',()=>{
@@ -35,4 +36,12 @@ test('startup and clear cutoff hide old notices but allow later alerts',()=>{
 test('activation rejection takes priority over the generic disabled alert',()=>{
  const host=document.createElement('div'),root=createRoot(host);mockAuto={activationError:'SL pendiente JCTUSDT',enabled:false,records:[]};mockMarket={alerts:[{id:'new',timestamp:200,symbol:'BTCUSDT'}]};
  try{act(()=>root.render(<AutomaticNotice/>));expect(host.textContent).toContain('SL pendiente JCTUSDT');expect(host.textContent).not.toContain('no se envió');}finally{act(()=>root.unmount());}
+});
+
+test('entry warning disappears only after a newer account confirms the symbol is closed, retaining history',()=>{
+ const host=document.createElement('div'),root=createRoot(host);mockMarket={alerts:[]};mockAuto={records:[{id:'cyber',at:100,status:'REVIEW',symbol:'CYBERUSDT',message:'Entrada ejecutada; grid no activado'}]};
+ try{mockReal={account:{receivedAt:99,positions:[]}};act(()=>root.render(<AutomaticNotice/>));expect(host.textContent).toContain('grid no activado');
+ mockReal={account:{receivedAt:101,positions:[{symbol:'CYBERUSDT',quantity:'1'}]}};act(()=>root.render(<AutomaticNotice/>));expect(host.textContent).toContain('grid no activado');
+ mockReal={account:{receivedAt:102,positions:[]}};act(()=>root.render(<AutomaticNotice/>));expect(host.textContent).toBe('');expect(mockAuto.records).toHaveLength(1);
+ }finally{mockReal={};act(()=>root.unmount());}
 });

@@ -8,7 +8,9 @@ const digest=x=>createHash('sha256').update(JSON.stringify(x)).digest('hex');
 test('reversal reproduces frozen pre-strategy signals and both execution paths exactly',()=>{
  const c=validateConfig(base),sig=signals(rows,c);
  assert.equal(digest(sig),'fbb816db552cd6bf7c1da47ea0f319845258f6ea07a070f690d5db58f04b6bc6');
- assert.equal(digest(runBacktest(rows,funding,base).runs),'8e90989c283bdbc48228d8cf54ef62c601d8c7a6411189021e88ef7c4c677481');
+ // Additive diagnostics must not change any pre-existing execution output.
+ const originalRuns=runBacktest(rows,funding,base).runs.map(r=>{const {diagnostics,...metrics}=r.metrics;return {...r,metrics};});
+ assert.equal(digest(originalRuns),'8e90989c283bdbc48228d8cf54ef62c601d8c7a6411189021e88ef7c4c677481');
  assert.deepEqual(signals(rows,validateConfig({...base,entryStrategy:REVERSAL,strategyVersion:1})),sig);
  assert.ok(runBacktest(rows,funding,base).runs.every(r=>r.metrics.trades>0));
 });

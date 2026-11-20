@@ -1,4 +1,8 @@
+import {oscillatorDefaults,normalizeOscillators,installOscillatorLines} from '../services/oscillatorLevels';
+import OscillatorSettings from './OscillatorSettings';
 import ChartFrame from './ChartFrame';
+import {useTheme} from '@mui/material/styles';
+import {chartAppearance} from '../services/chartAppearance';
 import { persistChartPanes } from '../services/chartPanes';
 import { saveViewport, readViewport } from '../services/chartViewport';
 import { displayPrice } from '../services/displayNumbers';
@@ -15,22 +19,22 @@ import { rsi, stochastic } from '../services/chartIndicators';
 
 const candleViews = new Map();
 const KEY = 'fs-chart-preferences-v1';
-const defaults = { interval: '5m', executions: true, volume: true, rsi: true, stochastic: true, rsiPeriod: 14, stochPeriod: 14, smooth: 3, signal: 3 };
+const defaults = { ...oscillatorDefaults, interval: '5m', executions: true, volume: true, rsi: true, stochastic: true, rsiPeriod: 14, stochPeriod: 14, smooth: 3, signal: 3 };
 function readPreferences() {
   try {
     const saved = JSON.parse(localStorage.getItem(KEY)) || {};
     const prefs = { ...defaults, ...saved };
     if (!INTERVALS.includes(prefs.interval)) prefs.interval = defaults.interval;
     ['rsiPeriod', 'stochPeriod', 'smooth', 'signal'].forEach(key => {
-      if (!Number.isInteger(prefs[key]) || prefs[key] < 2 || prefs[key] > 100) prefs[key] = defaults[key];
+      if (!Number.isInteger(prefs[key]) || prefs[key] < (['smooth','signal'].includes(key)?1:2) || prefs[key] > 100) prefs[key] = defaults[key];
     });
-    return prefs;
+    return normalizeOscillators(prefs);
   } catch { return defaults; }
 }
 const price = displayPrice;
 
-function ChartCanvas({ expanded, height, symbol, prefs, position, markPrice, markPriceMaxAge = 5000, onEditOrder, onClosePosition, ruler, onRulerDone, readOnly, real, simulatedFills }) {
-  const container = useRef(null), api = useRef(null), lines = useRef([]);
+function ChartCanvas({ expanded, height, symbol, prefs, position, markPrice, markPriceMaxAge = 5000, onEditOrder, onClosePosition, ruler, onRulerDone, readOnly, real, simulatedFills, onPreferences }) {
+  const theme=useTheme();const container = useRef(null), api = useRef(null), lines = useRef([]);
   const viewKey = `${symbol}:${prefs.interval}`;
   const [candles, setCandles] = useState(() => candleViews.get(viewKey) || []), [status, setStatus] = useState('Conectando…');
   const [hover, setHover] = useState(null), [olderBusy, setOlderBusy] = useState(false), [end, setEnd] = useState(false);
@@ -71,7 +75,7 @@ function ChartCanvas({ expanded, height, symbol, prefs, position, markPrice, mar
     const rs = prefs.rsi ? chart.addSeries(LineSeries, { ...oscillatorOptions, color: '#bb86fc', title: 'RSI' }, pane++) : null;
     const k = prefs.stochastic ? chart.addSeries(LineSeries, { ...oscillatorOptions, color: '#42a5f5', title: '%K' }, pane) : null;
     const d = prefs.stochastic ? chart.addSeries(LineSeries, { ...oscillatorOptions, color: '#ffb74d', title: '%D' }, pane) : null;
-    [rs, k].filter(Boolean).forEach(series => [series === rs ? 30 : 20, series === rs ? 70 : 80].forEach(value => series.createPriceLine({ price: value, color: '#475367', lineWidth: 1, lineStyle: 2, axisLabelVisible: false })));
+
     const stopPanes=persistChartPanes(chart,['price',...(prefs.volume?['volume']:[]),...(prefs.rsi?['rsi']:[]),...(prefs.stochastic?['stochastic']:[])],container.current);
     chart.subscribeCrosshairMove(event => setHover(event.seriesData.get(candle) || null));
     api.current = { chart, candle, volume, rs, k, d };
@@ -83,9 +87,12 @@ function ChartCanvas({ expanded, height, symbol, prefs, position, markPrice, mar
         candleViews.delete(viewKey); candleViews.set(viewKey, candleRef.current);
         if (candleViews.size > 20) candleViews.delete(candleViews.keys().next().value);
       }
-      stopPanes();api.current = null; chart.remove();
+      stopPanes();if(api.current)api.current.disposed=true;api.current = null; chart.remove();
     };
   }, [prefs.volume, prefs.rsi, prefs.stochastic, viewKey]);
+
+  useEffect(()=>{const view=api.current;if(!view)return;return installOscillatorLines(view,prefs,onPreferences,container.current);},[prefs,viewKey,onPreferences]);
+  useEffect(()=>{api.current?.chart.applyOptions(chartAppearance(theme));},[theme,prefs.volume,prefs.rsi,prefs.stochastic,viewKey]);
 
   useEffect(() => {
     const view = api.current;
@@ -109,7 +116,7 @@ function ChartCanvas({ expanded, height, symbol, prefs, position, markPrice, mar
     const view = api.current;
     if (!view) return;
     lines.current.forEach(line => view.candle.removePriceLine(line));
-    const levels = chartLevels(position).map(l=>{const edit=(Array.isArray(visualOrder)?visualOrder:visualOrder?[visualOrder]:[]).find(p=>p.id===l.id||(['TP','SL'].includes(p.kind)&&p.kind===l.kind));return edit?{...l,price:edit.price}:l;});
+    const levels = chartLevels(position).map(l=>{const edit=(Array.isArray(visualOrder)?visualOrder:visualOrder?[visualOrder]:[]).find(p=>p.id===l.id||(p.replacementClientId&&p.replacementClientId===l.clientAlgoId)||(['TP','SL'].includes(p.kind)&&p.kind===l.kind));return edit?{...l,price:edit.price}:l;});
     if (markPrice && Date.now() - markPrice.at <= markPriceMaxAge) levels.push({ price: markPrice.price, label: 'MARCA', color: '#c8ced8' });
     lines.current = levels.map(level => view.candle.createPriceLine({ price: Number(level.price), title: '', color: level.color, lineWidth: 1, lineStyle: 2, axisLabelVisible: false }));
     view.candle.applyOptions({ autoscaleInfoProvider: fitOrders ? original => {
@@ -158,7 +165,7 @@ export default function CandleChart(props) {
   const [prefs, setPrefs] = useState(readPreferences), [configure, setConfigure] = useState(false), [ruler, setRuler] = useState(false);
   const [chartSettings, setChartSettings] = useState(false);
   useEffect(() => { try { localStorage.setItem(KEY, JSON.stringify(prefs)); } catch { /* Chart remains usable without persistence. */ } }, [prefs]);
-  const change = (key, value) => setPrefs(old => ({ ...old, [key]: value }));
+  const change = React.useCallback((key, value) => setPrefs(old => normalizeOscillators({ ...old, [key]: value })),[]);
   return <ChartFrame title={'Operar · '+props.symbol}>{({expanded,control})=><Box sx={{ minWidth: 0,...(expanded?{height:'100%',display:'flex',flexDirection:'column'}:{}) }}>
     <Box sx={{ flexShrink:0, display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap', minHeight: 38, '& > *': { flexShrink: 0 } }}>
       {control}
@@ -177,14 +184,14 @@ export default function CandleChart(props) {
       </Box>}
     </Box>
     {configure && <Box sx={{ display: 'flex', gap: 1, py: 1, flexWrap: 'wrap' }}>
-      {[['rsiPeriod', 'Período RSI'], ['stochPeriod', 'Período estocástico'], ['smooth', 'Suavizado K'], ['signal', 'Período D']].map(([key, label]) => <TextField key={`${key}-${prefs[key]}`} label={label} type="number" size="small" defaultValue={prefs[key]} inputProps={{ min: 2, max: 100 }} sx={{ width: 145 }} onBlur={e => { const n = Number(e.target.value); if (Number.isInteger(n) && n >= 2 && n <= 100) change(key, n); else e.target.value = prefs[key]; }} />)}
+      <OscillatorSettings prefs={prefs} onChange={change}/>
     </Box>}
     <MovableDialog open={chartSettings} onClose={() => setChartSettings(false)}>
       <DialogTitle>Configuración del gráfico</DialogTitle>
       <DialogContent><FormControlLabel control={<Switch checked={prefs.executions !== false} onChange={e => change('executions', e.target.checked)}/>} label="Mostrar flechas de ejecuciones"/><Typography variant="body2">Ocultarlas conserva el registro de las ejecuciones.</Typography></DialogContent>
       <DialogActions><Button onClick={() => setChartSettings(false)}>Cerrar</Button></DialogActions>
     </MovableDialog>
-    <ChartCanvas key={`${props.symbol}-${prefs.interval}`} {...props} expanded={expanded} prefs={prefs} ruler={ruler} onRulerDone={() => setRuler(false)} />
+    <ChartCanvas key={`${props.symbol}-${prefs.interval}`} {...props} expanded={expanded} prefs={prefs} onPreferences={change} ruler={ruler} onRulerDone={() => setRuler(false)} />
     <Typography variant="caption" color="text.secondary">Velas de operaciones · Binance Futures · Gráficos con TradingView Lightweight Charts™</Typography>
   </Box>}</ChartFrame>;
 }

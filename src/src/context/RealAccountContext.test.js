@@ -160,7 +160,9 @@ test('a confirmed new position sounds once and risk refresh does not wait for op
  expect(mockEntry).toHaveBeenCalledTimes(1);expect(current.account.positions[0].riskPending).toBe(true);
  window.binanceDemo.snapshot.mockResolvedValue({ok:true,data:data([{...p,liquidationPrice:'25',positionInitialMargin:'10'}])});
  window.binanceDemo.openOrders.mockImplementationOnce(()=>new Promise(resolve=>{finishOrders=resolve;}));
- await act(async()=>jest.advanceTimersByTime(500));
+ await act(async()=>jest.advanceTimersByTime(4999));
+ expect(window.binanceDemo.openOrders).toHaveBeenCalledTimes(1);
+ await act(async()=>jest.advanceTimersByTime(1));
  expect(current.busy).toBe(true);expect(current.account.positions[0].liquidationPrice).toBe('25');expect(current.account.positions[0].riskPending).toBeUndefined();
  expect(mockEntry).toHaveBeenCalledTimes(1);
  await act(async()=>finishOrders({ok:true,data:{orders:[]}}));expect(mockEntry).toHaveBeenCalledTimes(1);

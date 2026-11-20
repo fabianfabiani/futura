@@ -20,6 +20,7 @@ const identity = p => ({symbol:p.symbol,quantity:String(p.quantity),entryPrice:S
 const same = (a,b) => !!a && !!b && a.symbol===b.symbol && ['quantity','entryPrice','updateTime'].every(k=>String(a[k])===String(b[k]));
 function createGridExecution({client,store,protection,trailing,validateQuantity,credentialRevision=()=>0,now=Date.now,executionMode="EXCHANGE",shouldYield=()=>false}) {
  const list=()=>structuredClone(store.get());
+ const active=()=>store.active?store.active():list().filter(r=>!['CANCELED','FINISHED'].includes(r.status));
  const save=r=>{const all=list(),previous=all.find(x=>x.id===r.id);if(JSON.stringify(previous)!==JSON.stringify(r))store.set([structuredClone(r),...all.filter(x=>x.id!==r.id)]);return structuredClone(r);};
  const terminal=r=>['CANCELED','FINISHED'].includes(r.status);
  const reserve=r=>terminal(r)||r.executionMode==='EXCHANGE'?0n:n(r.remainingBudget);
@@ -29,7 +30,7 @@ function createGridExecution({client,store,protection,trailing,validateQuantity,
  // Recovery never starts fresh entries. Pending sends are still reconciled by id.
  for(const r of list().filter(r=>r.status==='ACTIVE'&&r.executionMode!=='EXCHANGE'))save({...r,status:'PAUSED',message:'Reinicio: verificá y reanudá el grid.'});
  function reserveAccount(account,except) {
-  const reserved=list().filter(r=>r.id!==except).reduce((a,r)=>a+reserve(r),0n);
+  const reserved=active().filter(r=>r.id!==except).reduce((a,r)=>a+reserve(r),0n);
   return {...account,assets:account.assets.map(a=>a.asset!=='USDT'?a:{...a,availableBalance:text(n(a.availableBalance)>reserved?n(a.availableBalance)-reserved:0n)})};
  }
  async function checkPosition(symbol,expected) {
@@ -52,7 +53,7 @@ function createGridExecution({client,store,protection,trailing,validateQuantity,
  async function preview(input={}, fixedFirstNotional=null) {
   const {symbol}=input;
   if(typeof symbol!=='string'||!/^[\p{L}\p{N}]{1,40}USDT$/u.test(symbol))throw Error('Par inválido.');
-  if(list().some(r=>r.symbol===symbol&&!terminal(r)))throw Error('Este par ya tiene un grid registrado.');
+  if(active().some(r=>r.symbol===symbol))throw Error('Este par ya tiene un grid registrado.');
   const [dual,{account,position},normal,group,contracts,tradeId]=await Promise.all([client.signed('/fapi/v1/positionSide/dual'),checkPosition(symbol),client.signed('/fapi/v1/openOrders',{symbol}),protections(symbol),client.exchangeInfo(),executionMode==='EXCHANGE'?null:lastTradeId(symbol)]);
   if(dual.dualSidePosition!==false)throw Error('El grid requiere One-way.');
   if(!Array.isArray(normal)||normal.length)throw Error('Resolvé las órdenes pendientes antes de activar el grid.');
@@ -189,12 +190,12 @@ function createGridExecution({client,store,protection,trailing,validateQuantity,
  // Native ladders confirm/cancel their own remaining orders before retiring.
  // Local ladders are retired read-only; unknown sends are never discarded.
  async function reconcileClosed(account) {
-  const nativeRows=list().filter(r=>!terminal(r)&&r.executionMode==='EXCHANGE');
+  const nativeRows=active().filter(r=>r.executionMode==='EXCHANGE');
   if(nativeRows.length){account=account||await client.snapshot();for(const r of nativeRows.filter(r=>!account.positions.some(p=>p.symbol===r.symbol)))await native.cancel(r);}
-  if(!list().some(r=>!terminal(r)&&r.executionMode!=='EXCHANGE'))return;
+  if(!active().some(r=>r.executionMode!=='EXCHANGE'))return;
   account=account||await client.snapshot();
   if(!Array.isArray(account?.positions))throw Error('No se pudo verificar el cierre del grid.');
-  for(const r of list().filter(r=>!terminal(r)&&r.executionMode!=='EXCHANGE'&&!account.positions.some(p=>p.symbol===r.symbol))) {
+  for(const r of active().filter(r=>r.executionMode!=='EXCHANGE'&&!account.positions.some(p=>p.symbol===r.symbol))) {
    const [normal,algo]=await Promise.all([client.signed('/fapi/v1/openOrders',{symbol:r.symbol}),client.signed('/fapi/v1/openAlgoOrders',{symbol:r.symbol})]);
    if(!Array.isArray(normal)||!Array.isArray(algo))throw Error('No se pudieron verificar las órdenes del grid anterior.');
    if(normal.length||algo.length)continue;
@@ -212,7 +213,7 @@ function createGridExecution({client,store,protection,trailing,validateQuantity,
    r.levels=r.levels.map(l=>l.status==='WAITING'?{...l,status:'SKIPPED'}:l);save(r);
   }
  }
- async function tick(){await reconcileClosed();for(const r of list().filter(r=>!terminal(r))){if(shouldYield())break;try{if(r.executionMode==='EXCHANGE')await native.sync(r);else await step(r);}catch(e){const latest=list().find(x=>x.id===r.id);if(latest&&!terminal(latest))save({...latest,status:r.executionMode==='EXCHANGE'?latest.status:'PAUSED',message:e.message});}}}
+ async function tick(){await reconcileClosed();for(const r of active()){if(shouldYield())break;try{if(r.executionMode==='EXCHANGE')await native.sync(r);else await step(r);}catch(e){const latest=list().find(x=>x.id===r.id);if(latest&&!terminal(latest))save({...latest,status:r.executionMode==='EXCHANGE'?latest.status:'PAUSED',message:e.message});}}}
  async function control(input={}) {
   const r=list().find(x=>x.id===input.id);if(!r||terminal(r))throw Error('Grid no disponible.');
   if(r.executionMode==='EXCHANGE')return native.control(r,input);
@@ -258,14 +259,14 @@ function createGridExecution({client,store,protection,trailing,validateQuantity,
  function accept(tick) {
    if(!(Number(tick.price)>0)||!Number.isSafeInteger(tick.eventTime)||Math.abs((client.serverNow?.()??now())-tick.eventTime)>5000)return false;
    let hit=false;
-   for(const r of list().filter(r=>r.status==='ACTIVE'&&r.symbol===tick.symbol)) {
+   for(const r of active().filter(r=>r.status==='ACTIVE'&&r.symbol===tick.symbol)) {
      const l=nextLevel(r);if(!l)continue;
      if(r.direction==='LONG'?n(tick.price)<=n(l.price):n(tick.price)>=n(l.price)){touches.set(l.clientOrderId,{at:now()});hit=true;}
    }
    return hit;
  }
  async function protectionMove(input,apply) {
-   const rows=list().filter(r=>r.symbol===input.symbol&&!terminal(r));
+   const rows=active().filter(r=>r.symbol===input.symbol);
    if(rows.some(r=>r.levels.some(l=>(r.executionMode==='EXCHANGE'?['SENDING','UNKNOWN','SETTLING']:['SENDING','UNKNOWN','PENDING','SETTLING']).includes(l.status))))throw Error('Hay una reentrada enviada pendiente de conciliar.');
    if(input.kind==='SL'&&input.enabled!==false&&rows.some(r=>r.levels.some(l=>['WAITING','PENDING'].includes(l.status)&&(r.direction==='LONG'?n(l.price)<=n(input.price):n(l.price)>=n(input.price)))))throw Error('El SL debe quedar después de las reentradas pendientes.');
    const settings=new Map();
@@ -288,6 +289,6 @@ function createGridExecution({client,store,protection,trailing,validateQuantity,
    }
    return result;
  }
- return {updateTrailingSettings:(symbol,settings)=>{for(const r of list().filter(r=>r.symbol===symbol&&!terminal(r)))save({...r,protectionSettings:{...r.protectionSettings,...settings}});},syncNative:async()=>{for(const r of list().filter(r=>r.executionMode==='EXCHANGE'&&!terminal(r))){if(shouldYield())break;try{await native.sync(r);}catch(e){const latest=list().find(x=>x.id===r.id);if(latest&&!terminal(latest))save({...latest,message:e.message});}}},reconcileClosed,accept,protectionMove,list,preview,activate,control,tick,reserveAccount,hasActive:symbol=>list().some(r=>r.symbol===symbol&&!terminal(r))};
+ return {updateTrailingSettings:(symbol,settings)=>{for(const r of active().filter(r=>r.symbol===symbol))save({...r,protectionSettings:{...r.protectionSettings,...settings}});},syncNative:async()=>{for(const r of active().filter(r=>r.executionMode==='EXCHANGE')){if(shouldYield())break;try{await native.sync(r);}catch(e){const latest=list().find(x=>x.id===r.id);if(latest&&!terminal(latest))save({...latest,message:e.message});}}},reconcileClosed,accept,protectionMove,list,preview,activate,control,tick,reserveAccount,hasActive:symbol=>active().some(r=>r.symbol===symbol)};
 }
 module.exports={createGridExecution};

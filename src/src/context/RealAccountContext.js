@@ -1,3 +1,4 @@
+import {mergeExecutions,realFill} from '../services/recentExecutions';
 import React, { createContext, useContext, useState, useCallback, useRef, useEffect } from 'react';
 import tradeSound from '../services/tradeSound';
 import {createGridFillTracker} from '../services/gridFillSound';
@@ -10,6 +11,9 @@ export function RealAccountProvider({ children }) {
   const { settings, playCloseSound, playEntrySound } = useTrading();
   const [account, setAccount] = useState(null), [error, setError] = useState('');
   const [stream,setStream]=useState(null);
+  const [recentExecutions,setRecentExecutions]=useState([]),recentAccount=useRef(null);recentAccount.current=account;
+  useEffect(()=>{setRecentExecutions([]);if(settings.mode!=='REAL')return;return window.binanceDemo?.onAccountChanged?.(event=>{const row=realFill(event,recentAccount.current?.grids||[]);if(row)setRecentExecutions(old=>mergeExecutions(old,[row]));});},[settings.mode]);
+  useEffect(()=>{if(!account?.grids)return;setRecentExecutions(old=>{const updated=old.map(row=>{const known=realFill({environment:'REAL',delta:{fill:row,order:{clientOrderId:row.clientOrderId,type:row.type,status:row.status}}},account.grids);return known?.level?{...row,level:known.level}:row;});return updated.some((row,i)=>row.level!==old[i].level)?updated:old;});},[account?.grids]);
   const [blocked,setBlocked]=useState(false), [connection,setConnection]=useState('CONNECTING');
   const [ready, setReady] = useState(false), [refresh, setRefresh] = useState(0), [busy, setBusy] = useState(false);
   const gridRevision=useRef(0);
@@ -30,12 +34,12 @@ export function RealAccountProvider({ children }) {
   useEffect(()=>{if(settings.mode!=='REAL')return;return window.binanceDemo?.onGridChanged?.(grids=>{if(Array.isArray(grids)){gridRevision.current++;setAccount(old=>{if(!old)return old;const next=projection.current.apply({...old,grids});gridSounds.current.observe(next.grids);return next;});}});},[settings.mode]);
   const previous = useRef(null), sound = useRef(playCloseSound);
   sound.current = playCloseSound;
-  const reset = () => { entrySounds.current.reset();gridSounds.current.reset();previous.current = null; setAccount(null); setBlocked(true);setConnection('CONNECTING');setError('Actualizando la cuenta con las claves verificadas.'); setRefresh(n => n + 1); };
+  const reset = () => { setRecentExecutions([]); entrySounds.current.reset();gridSounds.current.reset();previous.current = null; setAccount(null); setBlocked(true);setConnection('CONNECTING');setError('Actualizando la cuenta con las claves verificadas.'); setRefresh(n => n + 1); };
   useEffect(() => {
     projection.current=createAccountProjection();
     entrySounds.current.reset();
     if (settings.mode !== 'REAL') { gridSounds.current.reset();previous.current = null; setAccount(null); setError(''); setReady(false); setBusy(false); return; }
-    let stopped = false, timer, loading=false, dirty=false, lastSuccess=0, revision=0, resync=false, streamEpoch=0, scheduledAt=Infinity;
+    let stopped = false, timer, loading=false, dirty=false, urgent=false, lastSuccess=0, revision=0, resync=false, streamEpoch=0, scheduledAt=Infinity;
     const failure = response => Object.assign(Error(response.error || 'No se pudo actualizar la cuenta.'), { code: response.code, httpStatus: response.httpStatus });
     const transient = e => e.code === 'NETWORK' || e.code === 'RATE_LIMIT' || e.code === -1021 || e.httpStatus >= 500 || e.httpStatus === 429 || e.httpStatus === 418;
     const load = async () => {
@@ -84,7 +88,7 @@ export function RealAccountProvider({ children }) {
         // Commands still run their own fresh backend checks before dispatch.
         setConnection(transient(e)&&lastSuccess&&Date.now()-lastSuccess<120000?'CONNECTED':transient(e)?'RECOVERING':'BLOCKED');
       } }
-      finally { loading=false;if (!stopped) { setBusy(false);const delay=dirty?1000:10000;scheduledAt=Date.now()+delay;timer = setTimeout(load,delay); } }
+      finally { loading=false;if (!stopped) { setBusy(false);const delay=urgent?1000:dirty?5000:10000;urgent=false;scheduledAt=Date.now()+delay;timer = setTimeout(load,delay); } }
     };
     const receive=state=>{
       if(stopped||state?.environment!=='REAL'||state.historyUpdated)return;setStream(state);
@@ -96,7 +100,7 @@ export function RealAccountProvider({ children }) {
         entrySounds.current.observe(next.positions);gridSounds.current.observe(next.grids);return next;
       });
       // Fill/account changes get a prompt risk read; bursts share one request.
-      const delay=state.delta?.positions?.length?500:state.delta?3000:1000;
+      const delay=state.delta?Math.max(1000,5000-(Date.now()-lastSuccess)):1000;
       if(!loading&&Date.now()+delay<scheduledAt){clearTimeout(timer);scheduledAt=Date.now()+delay;timer=setTimeout(load,delay);}dirty=true;
     };
     const unsubscribe=window.binanceDemo?.onAccountChanged?.(receive);
@@ -124,10 +128,11 @@ export function RealAccountProvider({ children }) {
       setAccount(old=>old ? {...old,positions:old.positions.filter(p=>!(p.symbol===result.symbol && ['quantity','entryPrice','updateTime'].every(k=>String(p[k])===String(identity[k]))))} : old);
     };
     confirmedClose.current=receipt;
-    requestLoad.current = load;
+    const manualLoad=()=>{urgent=true;return load();};
+    requestLoad.current = manualLoad;
     load();
-    return () => { if(requestLoad.current===load)requestLoad.current=null;if(confirmedClose.current===receipt)confirmedClose.current=null; stopped = true; clearTimeout(timer);unsubscribe?.();unprice?.(); };
+    return () => { if(requestLoad.current===manualLoad)requestLoad.current=null;if(confirmedClose.current===receipt)confirmedClose.current=null; stopped = true; clearTimeout(timer);unsubscribe?.();unprice?.(); };
 
   }, [refresh, settings.mode]);
-  return <RealAccountContext.Provider value={{ account, error, ready, busy, stream, blocked, connection, refresh: refreshAccount, reset }}>{children}</RealAccountContext.Provider>;
+  return <RealAccountContext.Provider value={{ recentExecutions, account, error, ready, busy, stream, blocked, connection, refresh: refreshAccount, reset }}>{children}</RealAccountContext.Provider>;
 }

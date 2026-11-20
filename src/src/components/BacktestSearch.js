@@ -62,7 +62,7 @@ export function combinationCount(config,search){
  }
  return count;
 }
-export default function BacktestSearch({config,search,onChange,onStart,onCancel,running,busy,available,message,comparisonTotal=null}){
+export default function BacktestSearch({config,search,onChange,onStart,onCancel,running,busy,available,message,comparisonTotal=null,scrollRef,onScroll}){
  const s=unifiedSearch(config,search),count=combinationCount(config,s),limit=s.maxCandidates??1024;
  const validLimit=Number.isInteger(Number(limit))&&Number(limit)>=2&&Number(limit)<=2048,planned=count===null||!validLimit?0:Math.min(count,Number(limit));
  const [confirmLarge,setConfirmLarge]=useState(false);
@@ -70,7 +70,7 @@ export default function BacktestSearch({config,search,onChange,onStart,onCancel,
  const effective=searchPayload(config,s).config;
  const fixed=searchFields.filter(([key])=>!rangeInactive(key,config,s)&&!empty(s.ranges[key]?.min)&&(empty(s.ranges[key]?.max)||number(s.ranges[key].min)===number(s.ranges[key].max))).map(([key,label,,scale=1])=>label+': '+effective[key]/scale).join(' · ');
  const range=(key,values)=>onChange({...s,ranges:{...s.ranges,[key]:{...s.ranges[key],...values}}});
- return <Paper sx={{minHeight:0,overflowY:'auto',display:'grid',gap:1}}>
+ return <Paper ref={scrollRef} onScroll={onScroll} sx={{minHeight:0,overflowY:'auto',display:'grid',gap:1}}>
   <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap">
    <Typography variant="body2">Combinaciones posibles: <strong>{count===null?'Completá los campos requeridos':count.toLocaleString('es-AR')}</strong>{comparisonTotal===null?<> · Se examinarán hasta {count===null?'—':planned.toLocaleString('es-AR')}. {count!==null&&validLimit?(planned===count?'Exhaustiva':'Muestreada')+' · '+(100*planned/count).toLocaleString('es-AR',{maximumSignificantDigits:4})+'% del total teórico':''}</>:<> por variante · Hasta {comparisonTotal.toLocaleString('es-AR')} en total, según los límites superiores.</>}</Typography>
    <Button disabled={running||busy} onClick={()=>onChange({...unifiedSearch(config,defaultSearch(config)),maxCandidates:limit,autoLimit:false})}>Restablecer rangos</Button>
@@ -97,7 +97,7 @@ export default function BacktestSearch({config,search,onChange,onStart,onCancel,
   {comparisonTotal===null&&<details><summary>Límite de trabajo y evaluación</summary><Typography variant="body2">Se exige ganancia realizada y variación positiva del patrimonio después de costos, con margen suficiente. Las posiciones abiertas al final no cuentan como cierres ni aciertos. La cantidad de cierres y la caída del capital se muestran como advertencias; no descartan por sí solas un candidato. No crean operaciones ni detienen el período. Primero se buscan candidatos en la primera mitad de las fechas, se validan en el siguiente cuarto y se hace una prueba final en el último cuarto. Se simula cada vela tocando primero el máximo o primero el mínimo: deben funcionar ambos casos. Por encima del límite se usa una muestra reproducible, no todas las combinaciones.</Typography></details>}
   {count!==null&&count<2&&<Typography color="warning.main">Completá un rango con al menos dos valores diferentes.</Typography>}
   <Typography variant="caption">Puede no encontrar candidatos que pasen los controles. La tasa de aciertos no determina el ganador. Reajustar mirando la prueba final deja de ser validación independiente.</Typography>
-  <Stack direction="row" spacing={1} alignItems="center"><Button variant="contained" disabled={!available||running||busy||count===null||count<2||!validLimit} onClick={()=>(comparisonTotal??planned)>256?setConfirmLarge(true):onStart()}>{comparisonTotal===null?'Iniciar búsqueda robusta':'Iniciar comparación'}</Button><Button disabled={!running||busy} color="error" onClick={onCancel}>Cancelar búsqueda</Button><Typography variant="caption">{message}</Typography></Stack>
+  <Stack direction="row" spacing={1} alignItems="center"><Button variant="contained" disabled={!available||running||busy||count===null||count<2||!validLimit} onClick={()=>(comparisonTotal??planned)>256?setConfirmLarge(true):onStart()}>{comparisonTotal===null?'Iniciar búsqueda robusta':'Iniciar comparación'}</Button><Button disabled={!running||busy} color="error" onClick={onCancel}>Cancelar búsqueda</Button>{running&&<Typography variant="caption">{message}</Typography>}</Stack>
  <Dialog open={confirmLarge} onClose={()=>setConfirmLarge(false)}><DialogTitle>Búsqueda grande: revisar carga</DialogTitle><DialogContent><Typography>{(comparisonTotal??planned).toLocaleString('es-AR')} combinaciones durante {days} días: aproximadamente {visits.toLocaleString('es-AR')} visitas a velas en ajuste (dos recorridos), más validación y prueba final. Puede tardar minutos u horas según el equipo y la estrategia. Un solo worker, memoria de heap limitada a 768 MB y límite técnico de 2 horas. Podés cancelar; no se pierde la caché. Se descartan combinaciones incompatibles.</Typography></DialogContent><DialogActions><Button onClick={()=>setConfirmLarge(false)}>Volver</Button><Button onClick={()=>{setConfirmLarge(false);onStart();}}>Iniciar búsqueda grande</Button></DialogActions></Dialog>
  </Paper>;
 }

@@ -191,3 +191,15 @@ test('complete execution history splits full time windows and preserves 1001 fil
 test('history position verification reads only the requested symbol without account/config endpoints',async()=>{
  const paths=[];const client=createDemoClient({credentials,fetchImpl:async url=>{const u=new URL(url);paths.push(u.pathname);if(u.pathname.endsWith('/time'))return response({serverTime:1000});assert.equal(u.searchParams.get('symbol'),'BTCUSDT');return response([{symbol:'BTCUSDT',positionSide:'BOTH',positionAmt:'-2',entryPrice:'100',updateTime:999}]);}});const result=await client.historyPositions('BTCUSDT');assert.equal(result.positions[0].quantity,'-2');assert.deepEqual(paths,['/fapi/v1/time','/fapi/v3/positionRisk']);
 });
+
+test('concurrent identical reads coalesce, mutations invalidate and are never coalesced',async()=>{
+ let reads=0,writes=0;const finish=[];const client=createDemoClient({credentials,fetchImpl:async(url,options)=>{
+ if(new URL(url).pathname.endsWith('/time'))return response({serverTime:Date.now()});
+ if(options.method==='POST'){writes++;return response({ok:true});}
+ reads++;return new Promise(resolve=>finish.push(()=>resolve(response({symbol:'BTCUSDT'}))));
+ }});
+ const a=client.signed('/fapi/v1/leverageBracket',{symbol:'BTCUSDT'}),b=client.signed('/fapi/v1/leverageBracket',{symbol:'BTCUSDT'});
+ await new Promise(r=>setImmediate(r));assert.equal(reads,1);
+ await Promise.all([client.signed('/fapi/v1/leverage',{symbol:'BTCUSDT',leverage:10},'POST'),client.signed('/fapi/v1/leverage',{symbol:'BTCUSDT',leverage:10},'POST')]);assert.equal(writes,2);
+ const c=client.signed('/fapi/v1/leverageBracket',{symbol:'BTCUSDT'});await new Promise(r=>setImmediate(r));assert.equal(reads,2);finish.forEach(f=>f());await Promise.all([a,b,c]);
+});

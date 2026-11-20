@@ -1,8 +1,9 @@
 import React,{useEffect,useRef,useState} from 'react';
 import {Alert,Box,Button,Dialog,DialogActions,DialogContent,DialogTitle,MenuItem,Stack,TextField,Typography} from '@mui/material';
-export default function IndicatorPresets({filters,onLoad,disabled}){
+export default function IndicatorPresets({filters,onLoad,disabled,uiDraft}){
  const api=window.futuraBacktest,available=!!api?.indicatorPresets;
- const [items,setItems]=useState([]),[selected,setSelected]=useState(''),[name,setName]=useState(''),[busy,setBusy]=useState(available),[notice,setNotice]=useState(null),[removing,setRemoving]=useState(null);
+ const [items,setItems]=useState([]),[selected,setSelected]=useState(()=>uiDraft?.current?.selected||''),[name,setName]=useState(()=>uiDraft?.current?.name||''),[busy,setBusy]=useState(available),[notice,setNotice]=useState(null),[removing,setRemoving]=useState(null);
+ useEffect(()=>{if(uiDraft)uiDraft.current={name,selected};},[name,selected,uiDraft]);
  const alive=useRef(false),lock=useRef(false);
  useEffect(()=>{alive.current=true;if(available)api.indicatorPresets().then(x=>{if(alive.current)setItems(x);}).catch(e=>{if(alive.current)setNotice({severity:'error',text:e.message});}).finally(()=>{if(alive.current)setBusy(false);});return()=>{alive.current=false;};},[api,available]);
  const run=async task=>{

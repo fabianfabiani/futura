@@ -1,5 +1,6 @@
 import {strategyName,technicalSummary} from '../services/backtestStrategies';
 import React from 'react';
+import {PathDiagnostics} from './BacktestDiagnostics';
 import {Alert,Box,Button,Paper,Table,TableBody,TableCell,TableHead,TableRow,Typography} from '@mui/material';
 const num=v=>Number(v||0).toLocaleString('es-AR',{maximumFractionDigits:2});
 export default function BacktestSearchResults({search,onLoad}){
@@ -15,6 +16,10 @@ export default function BacktestSearchResults({search,onLoad}){
    {[['Ajuste',search.periods.train,chosen.train],['Validación',search.periods.validation,chosen.validation],['Validación · costos ×2',search.periods.validation,search.stress],['Prueba final reservada',search.periods.test,search.test]].map(([name,p,m])=><TableRow key={name}><TableCell>{name} · {p.start} → {p.end}</TableCell><TableCell>{num(m.net)} USDT</TableCell><TableCell>{num(m.equityNet??m.net)} USDT{m.openPositions?' · con posición abierta':''}</TableCell><TableCell>{num(m.drawdown)}%</TableCell><TableCell>{m.trades}</TableCell></TableRow>)}
   </TableBody></Table></Box>
   <Typography variant="body2">Sensibilidad: {search.neighborPassed} de {search.neighbors.length} vecinos superaron los criterios en validación (mínimo 60%). Esto no es una probabilidad de éxito. El candidato quedó elegido antes de abrir la prueba final.</Typography>
+  <Typography variant="caption">El diagnóstico describe los resultados; los motivos de descarte anteriores también consideran sensibilidad, costos y patrimonio. No demuestra por sí solo la causa de las pérdidas.</Typography>
+  <PathDiagnostics summary={chosen.train} title="Diagnóstico · ajuste del candidato"/>
+  <PathDiagnostics summary={chosen.validation} title="Diagnóstico · validación del candidato"/>
+  <PathDiagnostics summary={search.stress} title="Diagnóstico · validación con costos duplicados"/>
   <Button variant="outlined" sx={{justifySelf:'start'}} onClick={()=>onLoad(chosen.config)}>Cargar candidato para investigar</Button>
   <Typography variant="caption">Los gráficos y operaciones siguientes corresponden únicamente a la prueba final. Cargar el candidato no crea alertas ni activa operaciones reales. Objetivo de selección: {search.objective}</Typography>
   <details><summary>Comparación de candidatos (mejores 20 por ajuste)</summary><Box sx={{overflowX:'auto'}}><Table size="small"><TableHead><TableRow>{['Régimen / parámetros','Neto ajuste','Caída ajuste','Cierres ajuste','Advertencias ajuste','Neto validación'].map(h=><TableCell key={h}>{h}</TableCell>)}</TableRow></TableHead><TableBody>{search.ranking.slice(0,20).map(r=><TableRow key={r.id} selected={r.id===search.selectedId}><TableCell>{r.config.mode} · G{r.config.orders} / {r.config.step}% / factor {r.config.factor} / SL {r.config.sl}% / trailing {r.config.trailing}%<details><summary>Todos los parámetros</summary><pre style={{whiteSpace:'pre-wrap'}}>{JSON.stringify(r.config,null,2)}</pre></details></TableCell><TableCell>{num(r.train.net)}</TableCell><TableCell>{num(r.train.drawdown)}%</TableCell><TableCell>{r.train.trades}</TableCell><TableCell>{[r.train.trades<20?'Pocos cierres':'',r.train.drawdown>20?'Caída elevada':''].filter(Boolean).join(' · ')||'—'}</TableCell><TableCell>{r.validation?num(r.validation.net):'No fue finalista'}</TableCell></TableRow>)}</TableBody></Table></Box></details>

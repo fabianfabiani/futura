@@ -1,6 +1,6 @@
 // Form validation runs before normalization so invalid values are never silently replaced.
 export function validateConfiguration(input) {
- const s={...input};
+ const s={...input,alertVolume:input.alertVolume??70,appearanceTheme:input.appearanceTheme||'classic'};
  const number=(key,label,min,max=Infinity,integer=false)=>{
   const text=String(s[key]??'').trim().replace(',','.');const n=Number(text);
   if(!text||!Number.isFinite(n)||n<min||n>max||(integer&&!Number.isInteger(n)))throw Error(`${label}: ingresá un valor ${integer?'entero ':''}entre ${min} y ${max===Infinity?'un máximo válido':max}.`);
@@ -24,5 +24,6 @@ export function validateConfiguration(input) {
  if(s.slEnabled)number('slPercent','Stop Loss',.00000001);
  if(s.trailingEnabled){number('trailingActivationPercent','Activación trailing',.00000001);number('trailingCallbackPercent','Retroceso trailing',.00000001);}
  number('closeSoundVolume','Volumen cierre',0,100);number('entrySoundVolume','Volumen ejecución',0,100);number('closeSoundChoice','Sonido cierre',1,5,true);
+ number('alertVolume','Volumen general de alertas',0,100);if(!['classic','night','emerald'].includes(s.appearanceTheme))throw Error('Tema inválido.');
  return s;
 }

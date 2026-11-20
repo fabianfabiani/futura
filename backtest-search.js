@@ -84,21 +84,21 @@ async function searchRobust(rows,funding,input,searchInput,report=()=>{},hooks={
  let done=0;const total=unique.size;
  for(const c of unique.values()){
   const mode=c.mode,train=await evaluate(c,'train');ranked.push({id:++done,config:c,train});
-  report(`Ajuste ${done}/${total} · ${mode==='FAST'?'Rápido':mode==='SLOW'?'Lento':mode==='BOTH'?'LONG / SHORT':mode} · quedan validación y prueba final`);
+  report(`Ajuste ${done}/${total} · ${mode==='FAST'?'Rápido':mode==='SLOW'?'Lento':mode==='BOTH'?'LONG / SHORT':mode} · quedan validación y prueba final`,{phase:'Evaluación de combinaciones',determinate:true,completed:done,total});
  }
  ranked.sort((a,b)=>Number(passes(b.train,settings))-Number(passes(a.train,settings))||score(b.train)-score(a.train)||a.id-b.id);
  // Training chooses a bounded shortlist; no test/holdout observation is used
  // for ranking. The final candidate is frozen before the test is opened.
  const finalists=ranked.slice(0,5);
- for(let i=0;i<finalists.length;i++){const f=finalists[i];report(`Validación ${i+1}/${finalists.length}`);f.validation=await evaluate(f.config,'validation');f.validationPassed=passes(f.train,settings)&&passes(f.validation,settings);}
+ for(let i=0;i<finalists.length;i++){const f=finalists[i];report(`Validación ${i+1}/${finalists.length}`,{phase:'Validación',determinate:false});f.validation=await evaluate(f.config,'validation');f.validationPassed=passes(f.train,settings)&&passes(f.validation,settings);}
  const selected=[...finalists].sort((a,b)=>Number(b.validationPassed)-Number(a.validationPassed)||score(b.validation)-score(a.validation)||a.id-b.id)[0];
  const near=neighbors(selected.config,settings),neighborResults=[];
- for(let i=0;i<near.length;i++){report(`Sensibilidad: vecino ${i+1}/${near.length}`);neighborResults.push({config:near[i],validation:await evaluate(near[i],'validation')});}
+ for(let i=0;i<near.length;i++){report(`Sensibilidad: vecino ${i+1}/${near.length}`,{phase:'Sensibilidad y costos',determinate:false});neighborResults.push({config:near[i],validation:await evaluate(near[i],'validation')});}
  const neighborPassed=neighborResults.filter(n=>passes(n.validation,settings)).length;
- report('Validando con el doble de comisión y deslizamiento…');
+ report('Validando con el doble de comisión y deslizamiento…',{phase:'Sensibilidad y costos',determinate:false});
  const stress=await evaluate({...selected.config,fee:selected.config.fee*2,slippage:selected.config.slippage*2},'validation');
  if(hooks.prepareOnly)return {base,settings,periods,generated:{...generated,configs:undefined},tested:total,ranking:ranked,selected,neighbors:neighborResults,neighborPassed,stress,eligible:selected.validationPassed&&near.length>0&&neighborPassed/near.length>=.6&&passes(stress,settings),evaluate,detail:()=>hooks.detail?hooks.detail(validateConfig({...selected.config,...periods.test})):runBacktest(views.test.rows,views.test.funding,validateConfig({...selected.config,...periods.test}))};
- report('Prueba final reservada: configuración congelada…');
+ report('Prueba final reservada: configuración congelada…',{phase:'Prueba final',determinate:false});
  const test=await evaluate(selected.config,'test');
  const passed=selected.validationPassed&&near.length>0&&neighborPassed/near.length>=.6&&passes(stress,settings)&&passes(test,settings);
  const warnings=[];

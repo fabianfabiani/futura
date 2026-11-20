@@ -137,3 +137,13 @@ test('failure for one symbol does not prevent processing the next symbol',async(
  assert.equal((await f.engine.signal({token:session.token,alert:f.alert('btc')})).status,'REVIEW');
  assert.equal((await f.engine.signal({token:session.token,alert:{...f.alert('eth'),symbol:'ETHUSDT'}})).status,'DONE');assert.equal(f.engine.state().enabled,true);
 });
+
+test('queued signals revalidate current direction and volume before dispatch after a slow grid',async()=>{
+ for(const valid of [true,false]){
+ const f=fixture();f.advance(3600000);let release;f.orders.executeAutomatic=async(c,s,check)=>{check();f.calls.push(s);if(f.calls.length===1)await new Promise(r=>release=r);return {entry:{id:s.id}};};
+ const session=await f.engine.arm(config());const first=f.engine.signal({token:session.token,alert:f.alert()});const second=f.engine.signal({token:session.token,alert:{...f.alert('b'),symbol:'ETHUSDT'}});
+ f.advance(20000);f.engine.pulse({token:session.token});const time=f.alert().timestamp;
+ f.client.signed=async(path)=>path.includes('ticker')?{symbol:'ETHUSDT',lastPrice:valid?'104':'98',quoteVolume:'1000',closeTime:time}:[[time-1800000-60000,'0','0','0','100','0',time-1800000]];
+ release();await first;const result=await second;assert.equal(result.status,valid?'DONE':'SKIPPED');assert.equal(f.calls.length,valid?2:1);assert.equal((await f.engine.signal({token:session.token,alert:{...f.alert('b'),symbol:'ETHUSDT'}})).status,'DUPLICATE');
+ }
+});

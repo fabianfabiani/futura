@@ -86,7 +86,7 @@ async function readClosedHistory(client,records,{symbol}={},grids=[]){
  const snapshot=client.historyPositions?()=>client.historyPositions(symbol):client.snapshot?()=>client.snapshot():null;
  const before=snapshot?await snapshot():null;
  const data=await client.executions({symbol,complete:true});
- if(data.limitReached)return {...data,cycles:[]};
+ if(data.limitReached)return {...data,cycles:[],realized:require('./realized-ledger').realizedRows(data.executions)};
  const entries=records.filter(r=>r.symbol===symbol&&r.action==='OPEN'&&Number(r.executedQty)>0&&r.createdAt>=data.startTime&&r.createdAt<=data.endTime);
  const anchors=[];
  for(const entry of entries){
@@ -115,10 +115,11 @@ async function readClosedHistory(client,records,{symbol}={},grids=[]){
   });
   return {...c,fills,orders:executionRows(fills)};
  });
- return {...data,cycles,reconciled:!before||observedCycles!==null};
+ return {...data,cycles,realized:require('./realized-ledger').realizedRows(data.executions,cycles),reconciled:!before||observedCycles!==null};
 }
-function createHistoryCache({read,store,scope,now=Date.now,canRead=()=>true}){
- const inflight=new Map(),attempts=new Map(),watched=new Set(),revisions=new Map(),expected=new Map(),dirty=new Set();let generation=0;
+function createHistoryCache({read,store,scope,now=Date.now,canRead=()=>true,anchors=()=>[]}){
+ const inflight=new Map(),attempts=new Map(),watched=new Set(),revisions=new Map(),expected=new Map(),dirty=new Set();let generation=0;const incoming=new Map();let streamTimer;
+ function flush(){clearTimeout(streamTimer);streamTimer=null;const owner=scope();for(const [key,fills] of incoming){incoming.delete(key);if(!key.startsWith(owner+':'))continue;const symbol=fills[0].symbol,cached=store.getEntry?store.getEntry(key):store.get()[key];const data=cached?.data||{symbol,cycles:[],executions:[]};const map=new Map((data.executions||[]).map(f=>[String(f.id),f]));for(const f of fills)map.set(String(f.id),f);const executions=[...map.values()].sort((a,b)=>a.time-b.time).slice(-10000);const known=anchors(symbol).filter(a=>a.action==='OPEN'&&a.orderId!=null&&Number(a.executedQty)>0&&executions.filter(f=>String(f.orderId)===String(a.orderId)).reduce((sum,f)=>sum+decimal(f.quantity),0n)===decimal(a.executedQty));const cycles=new Map((data.cycles||[]).map(c=>[c.id,c]));for(const c of buildClosedHistory(executions,known))cycles.set(c.id,c);const ledger=require('./realized-ledger');const updated={...data,executions,cycles:[...cycles.values()].sort((a,b)=>b.closedAt-a.closedAt)};updated.realized=ledger.mergeRealized(data.realized||[],ledger.realizedRows(executions,updated.cycles));const value={...cached,savedAt:cached?.savedAt||0,generation:cached?.generation??-1,revision:-1,data:updated};if(store.setEntry)store.setEntry(key,value);else store.set({...store.get(),[key]:value});}}
  function invalidate(symbols){if(symbols?.length){for(const symbol of symbols){dirty.add(symbol);revisions.set(symbol,(revisions.get(symbol)||0)+1);attempts.delete(scope()+':'+symbol);}}else{generation++;attempts.clear();}}
  async function get({symbol,force=false,maxAge=300000}={}){
   if(typeof symbol!=='string'||!/^[\p{L}\p{N}]{1,40}USDT$/u.test(symbol))throw Error('Par inválido.');
@@ -129,13 +130,17 @@ function createHistoryCache({read,store,scope,now=Date.now,canRead=()=>true}){
    attempts.set(key,now());const version=generation,revision=revisions.get(symbol)||0;
    const task=Promise.resolve().then(()=>read({symbol})).then(data=>{
     if(scope()!==owner)throw Error('Cambió la cuenta del historial.');
+    const latestCached=revision===(revisions.get(symbol)||0)?cached:(store.getEntry?store.getEntry(key):store.get()[key]);
     const identity=r=>r.symbol&&r.side&&Number.isFinite(r.openedAt)&&Number.isFinite(r.closedAt)?[r.symbol,r.side,r.openedAt,r.closedAt,r.fills?.[0]?.id||''].join(':'):r.id;
-    const cycles=new Map((cached?.data.cycles||[]).map(r=>[identity(r),r]));
+    const cycles=new Map((latestCached?.data.cycles||cached?.data.cycles||[]).map(r=>[identity(r),r]));
     for(const row of data.cycles){const key=identity(row),previous=cycles.get(key);cycles.set(key,previous?{...row,id:previous.id}:row);}
     const target=expected.get(symbol),settled=data.reconciled!==false&&(!target||data.executions?.some(t=>String(t.id)===target.id)||now()-target.at>15000);
     if(settled&&revision===(revisions.get(symbol)||0)){dirty.delete(symbol);expected.delete(symbol);}
-    const merged={...data,cycles:[...cycles.values()].sort((a,b)=>b.closedAt-a.closedAt)};
-    store.set({...store.get(),[key]:{savedAt:now(),generation:version,revision:settled?revision:-1,data:merged}});return merged;
+    const ledger=require('./realized-ledger');
+    const streamExecutions=revision===(revisions.get(symbol)||0)?[]:(latestCached?.data.executions||[]);
+    const merged={...data,executions:[...new Map([...(data.executions||[]),...streamExecutions].map(f=>[String(f.id),f])).values()].sort((a,b)=>a.time-b.time),realized:ledger.mergeRealized(latestCached?.data.realized||ledger.realizedRows(latestCached?.data.executions,latestCached?.data.cycles),data.realized||ledger.realizedRows(data.executions,data.cycles)),cycles:[...cycles.values()].sort((a,b)=>b.closedAt-a.closedAt)};
+    const entry={savedAt:now(),generation:version,revision:settled?revision:-1,data:merged};
+    if(store.setEntry)store.setEntry(key,entry);else store.set({...store.get(),[key]:entry});return merged;
    }).finally(()=>inflight.delete(key));inflight.set(key,task);task.catch(()=>{});
   }
   if(cached)return {...cached.data,cached:true,refreshing:inflight.has(key)};
@@ -149,22 +154,25 @@ function createHistoryCache({read,store,scope,now=Date.now,canRead=()=>true}){
  async function refreshSerial(symbols=[],force=false){
   const owner=scope();const saved=(store.keys?store.keys():Object.keys(store.get())).filter(k=>k.startsWith(owner+':')).map(k=>k.slice(owner.length+1));
   const active=new Set(symbols);
-  for(const symbol of new Set([...dirty,...symbols,...watched,...saved])){if(!canRead()||scope()!==owner)break;try{await get({symbol,force,maxAge:active.has(symbol)?300000:86400000});await inflight.get(scope()+':'+symbol);}catch{/* Background retry leaves persistent data intact. */}}
+  for(const symbol of new Set([...dirty,...symbols,...watched,...saved])){if(!canRead()||scope()!==owner)break;try{const maxAge=active.has(symbol)?300000:86400000,meta=store.getMeta?.(owner+':'+symbol);if(!force&&meta&&meta.generation===generation&&(meta.revision||0)===(revisions.get(symbol)||0)&&now()-meta.savedAt<=maxAge)continue;await get({symbol,force,maxAge});await inflight.get(scope()+':'+symbol);}catch{/* Background retry leaves persistent data intact. */}}
  }
- function getAll({symbols=[],force=false,environment='REAL'}={}){
+ function getAll({symbols=[],force=false,environment='REAL',limit,offset,view}={}){
   const owner=scope(),prefix=owner+':';
   const saved=(store.keys?store.keys():Object.keys(store.get())).filter(k=>k.startsWith(prefix)).map(k=>k.slice(prefix.length));
   const selected=new Set([...saved,...symbols]);
   void refresh(symbols,force).catch(()=>{});
+  if(store.page)return {environment,symbol:null,...store.page(prefix,{limit,offset,view}),refreshing:[...selected].some(s=>inflight.has(prefix+s))};
   const entries=Object.entries(store.get()).filter(([k])=>k.startsWith(prefix)).map(([,v])=>v.data);
-  return {environment,symbol:null,cycles:entries.flatMap(d=>d.cycles||[]).sort((a,b)=>b.closedAt-a.closedAt),limitReached:entries.some(d=>d.limitReached),refreshing:[...selected].some(s=>inflight.has(prefix+s))};
+  return {environment,symbol:null,realized:entries.flatMap(d=>d.realized||require('./realized-ledger').realizedRows(d.executions,d.cycles)),cycles:entries.flatMap(d=>d.cycles||[]).sort((a,b)=>b.closedAt-a.closedAt),limitReached:entries.some(d=>d.limitReached),refreshing:[...selected].some(s=>inflight.has(prefix+s))};
  }
- return {get,getAll,invalidate,refresh,observe:fill=>{if(fill?.symbol&&fill.id){expected.set(fill.symbol,{id:String(fill.id),at:now()});invalidate([fill.symbol]);}},needsRefresh:()=>dirty.size>0};
+ return {get,getAll,invalidate,refresh,flush,observe:fill=>{if(fill?.symbol&&fill.id){expected.set(fill.symbol,{id:String(fill.id),at:now()});invalidate([fill.symbol]);if(fill.time&&fill.side&&Number(fill.quantity)>0&&Number(fill.price)>0){const key=scope()+':'+fill.symbol;incoming.set(key,[...(incoming.get(key)||[]),fill]);if(!streamTimer){streamTimer=setTimeout(()=>{try{flush();}catch{/* REST reconciliation retains the authoritative fallback. */}},100);streamTimer.unref?.();}}}},needsRefresh:()=>dirty.size>0};
 }
 function historyPage(data,input={}){
+ if(data.limit===15&&Number.isSafeInteger(data.total))return data;
  if(input.limit!==15)return data;
- const total=data.cycles.length,requested=Number.isSafeInteger(input.offset)&&input.offset>=0?input.offset:0;
+ const ledger=input.view==='realized'?(data.realized||require('./realized-ledger').realizedRows(data.executions,data.cycles)):null;
+ const total=(ledger||data.cycles).length,requested=Number.isSafeInteger(input.offset)&&input.offset>=0?input.offset:0;
  const offset=Math.min(requested,Math.max(0,Math.ceil(total/15)-1)*15);
- return {...data,total,offset,limit:15,cycles:data.cycles.slice(offset,offset+15)};
+ return {...data,view:input.view,total,offset,limit:15,realized:ledger?ledger.slice(offset,offset+15):data.realized,cycles:data.cycles.slice(offset,offset+15)};
 }
 module.exports={reconstructObservedHistory,historyPage,buildClosedHistory,readClosedHistory,createHistoryCache,externalAnchors,executionRows,openCosts};

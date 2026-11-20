@@ -17,3 +17,12 @@ test('open position chart has entry markers and valuation time, never a fabricat
  act(()=>host.querySelector('[aria-label="Salir de pantalla completa: Patrimonio con PnL flotante"]').click());expect(createChart.mock.calls.length).toBe(count);
  act(()=>root.unmount());host.remove();delete global.ResizeObserver;
 });
+
+test('hidden chart does not receive a fabricated size or recreate its instance',()=>{
+ global.IS_REACT_ACT_ENVIRONMENT=true;let resize;global.ResizeObserver=class{constructor(fn){resize=fn;}observe(){}disconnect(){}};
+ const apply=jest.fn(),remove=jest.fn(),series={setData:jest.fn()};createChart.mockClear();createChart.mockImplementation(()=>({addSeries:()=>series,timeScale:()=>({fitContent(){}}),applyOptions:apply,remove}));
+ const host=document.createElement('div');document.body.appendChild(host);const root=createRoot(host);
+ act(()=>root.render(<BacktestCharts result={{candles:[{time:3600,open:100,high:101,low:99,close:100}]}} run={{equity:[{time:3600,value:1000}]}}/>));
+ apply.mockClear();act(()=>resize());expect(apply).not.toHaveBeenCalled();expect(createChart).toHaveBeenCalledTimes(2);expect(remove).not.toHaveBeenCalled();
+ act(()=>root.unmount());host.remove();delete global.ResizeObserver;
+});

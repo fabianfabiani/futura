@@ -7,7 +7,7 @@ function createFuturesClient({ environment = 'DEMO', fetchImpl = globalThis.fetc
   let blockedUntil = 0;
   let pending = null, clock = null, clockRequest = null;
   const observations=require('./futures-account-events').createOrderObservations({now});
-  let contracts=null,contractsTask=null;
+  let contracts=null,contractsTask=null;const signedReads=new Map();let mutationEpoch=0;
   async function exchangeInfo(){
     if(contracts&&now()-contracts.at<60000&&now()>=contracts.at)return structuredClone(contracts.data);
     if(!contractsTask)contractsTask=request('/fapi/v1/exchangeInfo').then(data=>{if(!Array.isArray(data.symbols))throw Error('Contratos inválidos.');contracts={data,at:now()};return data;}).finally(()=>{contractsTask=null;});
@@ -65,7 +65,13 @@ function createFuturesClient({ environment = 'DEMO', fetchImpl = globalThis.fetc
     if (!pair.apiKey || !pair.secret) throw Object.assign(new Error(`Faltan ${runtime.keyVariable} y ${runtime.secretVariable}. Reiniciá Electron después de configurarlas.`), { code: 'MISSING_CREDENTIALS' });
     return pair;
   }
-  async function signed(path, values = {}, method = 'GET') {
+  function signed(path,values={},method='GET') {
+    if(method!=='GET'){mutationEpoch++;signedReads.clear();return signedRequest(path,values,method);}
+    const key=mutationEpoch+':'+path+':'+JSON.stringify(values)+':'+getCredentials().apiKey;
+    if(!signedReads.has(key)){const task=signedRequest(path,values,method).finally(()=>{if(signedReads.get(key)===task)signedReads.delete(key);});signedReads.set(key,task);}
+    return signedReads.get(key);
+  }
+  async function signedRequest(path, values = {}, method = 'GET') {
     const { apiKey, secret } = getCredentials();
     await syncClock();
     const send=()=>{

@@ -88,6 +88,7 @@ function createAutomaticTrading({client,orders,store,credentialRevision=()=>0,no
   seen.set(a.id,now());
   const record={id:a.id,symbol:a.symbol,profileId:p.id,profileName:p.name,direction:a.type,at:now(),alertAt:a.timestamp,status:'PROCESSING',timings:{}};
   if(now()-a.timestamp>15000){save({...record,status:'SKIPPED',message:'La alerta venció esperando al motor (más de 15 segundos); no se envió una orden.'});return records()[0];}
+  if(waitingSymbols.size>=50){const skipped={...record,status:'SKIPPED',message:'Cola automática completa (50 pares); no se envió una orden.'};save(skipped);return skipped;}
   if(waitingSymbols.has(a.symbol)){const skipped={...record,status:'SKIPPED',message:'Este par ya tiene una entrada automática en curso o en cola.'};save(skipped);return skipped;}
   waitingSymbols.add(a.symbol);save(record);
   const previous=activeTask;let finish;
@@ -95,7 +96,22 @@ function createAutomaticTrading({client,orders,store,credentialRevision=()=>0,no
   if(previous)await previous;
   busy=true;
   try{
-   const check=(stage)=>{try{guard(frozen.token,stage==='GRID');if(stage!=='GRID'&&now()-a.timestamp>15000)throw Error('La señal venció antes de enviar.');}catch(error){if(stage!=='GRID')error.automaticSkip=true;throw error;}};
+   let validatedAt=a.timestamp;
+   const check=(stage)=>{try{guard(frozen.token,stage==='GRID');if(stage!=='GRID'&&session!==frozen)throw Error('Cambió la configuración mientras la señal esperaba.');if(stage!=='GRID'&&now()-validatedAt>15000)throw Error('La señal venció antes de enviar.');}catch(error){if(stage!=='GRID')error.automaticSkip=true;throw error;}};
+   check.revalidate=async()=>{
+    if(now()-a.timestamp>120000)throw Object.assign(Error('La señal superó dos minutos en cola; no se envió una orden.'),{automaticSkip:true});
+    if(now()-validatedAt<=5000)return;
+    if(p.exclusiveSymbol){if(now()-a.timestamp<=15000)return;throw Object.assign(Error('La vela de la alerta exclusiva venció; se esperan señales nuevas.'),{automaticSkip:true});}
+    const target=now()-p.windowMinutes*60000;
+    const [ticker,bars]=await Promise.all([client.signed('/fapi/v1/ticker/24hr',{symbol:a.symbol}),client.signed('/fapi/v1/klines',{symbol:a.symbol,interval:'1m',endTime:Math.floor(target),limit:2})]);
+    const bar=Array.isArray(bars)?bars.filter(b=>Number(b[6])<=target&&target-Number(b[6])<=60000).at(-1):null;
+    const last=Number(ticker?.lastPrice),base=Number(bar?.[4]),volume=Number(ticker?.quoteVolume),fresh=Number(ticker?.closeTime);
+    if(ticker?.symbol!==a.symbol||!(last>0)||!(base>0)||!Number.isFinite(volume)||!Number.isFinite(fresh)||now()-fresh>5000||fresh>now()+1000)throw Object.assign(Error('No se pudo revalidar una ventana reciente para la señal en cola.'),{automaticSkip:true});
+    const movement=(last/base-1)*100;
+    if(Math.abs(movement)<p.threshold||(movement>0?'SHORT':'LONG')!==a.type||(!p.whitelist.includes(a.symbol)&&(last<p.minPrice||volume<p.minVolume)))throw Object.assign(Error('La señal en cola ya no cumple variación, dirección, precio o volumen actuales.'),{automaticSkip:true});
+    validatedAt=now();record.revalidation={at:validatedAt,change:movement,price:last,volume};
+   };
+   if(now()-a.timestamp>5000)await check.revalidate();
    check.timing=stage=>{if(['preparedAt','sentAt','acknowledgedAt'].includes(stage))record.timings[stage]=now();};
    check();
    const result=await orders.executeAutomatic(p.strategy?{...p.strategy,maxOpenPositions:frozen.config.maxOpenPositions}:frozen.config,{symbol:a.symbol,side:a.type==='LONG'?'BUY':'SELL',id:a.id},check);

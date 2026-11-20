@@ -1,6 +1,6 @@
 const {test}=require('node:test');const assert=require('node:assert/strict');
 const {createDemoOrders}=require('./demo-orders');const {createDemoProtection}=require('./demo-protection');
-async function fixture(short=false,unprotected=false){
+async function fixture(short=false,unprotected=false,extras={}){
  let position={symbol:'BTCUSDT',positionSide:'BOTH',quantity:short?'-1':'1',entryPrice:'100',updateTime:1},pending=null,groups=[],history=[],order;
  const state={timeout:false,offline:false,external:false,partial:false,wrong:false,max:'1000000'},posts=[],algos=new Map();
  const contract={symbol:'BTCUSDT',status:'TRADING',contractType:'PERPETUAL',quoteAsset:'USDT',filters:[{filterType:'LOT_SIZE',stepSize:'0.001',minQty:'0.001',maxQty:'10000'},{filterType:'PRICE_FILTER',tickSize:'0.01',minPrice:'0.01',maxPrice:'1000000'},{filterType:'MIN_NOTIONAL',notional:'5'}]};
@@ -23,9 +23,17 @@ async function fixture(short=false,unprotected=false){
  }};
  const protection=createDemoProtection({client,store:{get:()=>structuredClone(groups),set:g=>groups=structuredClone(g)}});
  if(!unprotected)await protection.install('BTCUSDT',{tpPercent:'1',slPercent:'3'});
- const orders=createDemoOrders({client,protection,journal:{get:()=>pending,set:r=>pending=r,history:()=>history,record:r=>history=[r,...history.filter(x=>x.id!==r.id)]}});
+ const orders=createDemoOrders({...extras,client,protection,journal:{get:()=>pending,set:r=>pending=r,history:()=>history,record:r=>history=[r,...history.filter(x=>x.id!==r.id)]}});
  return {client,orders,protection,state,posts,algos,fill:(qty,status)=>{position={...position,quantity:String((short?-1:1)*(1+Number(qty))),updateTime:Number(position.updateTime)+1};order={...order,executedQty:String(qty),status};},history:()=>history,pending:()=>pending,change:()=>position={...position,updateTime:3},input:{symbol:'BTCUSDT',action:'ADD',budget:{unit:'USDT',amount:'10'},expectedPosition:{...position}}};
 }
+for(const short of [true,false])test(`add USDT to ${short?'SHORT':'LONG'} reconciles missing old edit and preserves external contract-price TP`,async()=>{
+ const side=short?'BUY':'SELL';let edits=[{id:'old-edit',symbol:'BTCUSDT',revision:0,phase:'UNKNOWN',missingSince:Date.now()-20000,oldId:'retired',position:JSON.stringify([short?'-2':'2','99',0]),params:{clientAlgoId:'missing',symbol:'BTCUSDT',type:'TAKE_PROFIT_MARKET',closePosition:true,workingType:'MARK_PRICE',side}}];
+ const f=await fixture(short,true,{credentialRevision:()=>0,externalEditStore:{get:()=>structuredClone(edits),set:r=>edits=structuredClone(r)}});
+ const live={symbol:'BTCUSDT',clientAlgoId:'external-current',type:'TAKE_PROFIT_MARKET',side,positionSide:'BOTH',algoStatus:'NEW',workingType:'CONTRACT_PRICE',closePosition:true,triggerPrice:short?'95':'105',quantity:'0'};f.algos.set(live.clientAlgoId,live);
+ const signed=f.client.signed;let conditionalWrites=0;
+ f.client.signed=async(path,p,method='GET')=>{if(path.endsWith('/algoOrder')){if(method!=='GET')conditionalWrites++;if(p.clientAlgoId==='retired')return {...live,clientAlgoId:'retired',algoStatus:'CANCELED'};if(p.clientAlgoId==='missing')throw Object.assign(Error('not found'),{code:-2013});}return signed(path,p,method);};
+ await f.orders.submit(f.input);assert.equal(edits[0].phase,'ABSENT_RECONCILED');assert.equal(f.posts.length,1);assert.equal(f.posts[0].side,short?'SELL':'BUY');assert.equal(conditionalWrites,0);assert.deepEqual(f.algos.get(live.clientAlgoId),live);assert.equal(f.pending(),null);
+});
 test('LONG and SHORT add uses shared budget, direction, confirmation and preserves TP/SL',async()=>{
  for(const short of [false,true]){const f=await fixture(short);const before=JSON.stringify(f.protection.active('BTCUSDT').legs.map(l=>l.params));const r=await f.orders.preview(f.input);assert.equal(f.posts.length,0);assert.ok(Number(r.margin)+Number(r.fee)*2<=10);await f.orders.submit({...f.input,quantityCap:r.quantity});assert.equal(f.posts.length,1);assert.equal(f.posts[0].side,short?'SELL':'BUY');assert.equal(f.posts[0].reduceOnly,undefined);assert.equal(f.pending(),null);assert.equal(JSON.stringify(f.protection.active('BTCUSDT').legs.map(l=>l.params)),before);assert.ok(Math.abs(Number(f.protection.active('BTCUSDT').quantity))>1);}
 });

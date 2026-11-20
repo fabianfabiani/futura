@@ -34,3 +34,11 @@ test('future navigation is disabled for each period and the selected view surviv
   expect(host.querySelector('input[type="date"]').max).toBeTruthy();
  }finally{act(()=>root.unmount());host.remove();localStorage.clear();}
 });
+
+test('only table rows without closures disappear, including preservation of zero-net closures',async()=>{
+ localStorage.clear();localStorage.setItem('fs-statistics-view',JSON.stringify({period:'day'}));const host=document.createElement('div'),root=createRoot(host);
+ try{await act(async()=>root.render(<StatisticsView mode="SIMULATION" rows={[]}/>));const emptyPath=host.querySelector('svg path')?.getAttribute('d');
+ await act(async()=>root.render(<StatisticsView mode="SIMULATION" rows={[{id:'zero',symbol:'BTCUSDT',closedAt:Date.now(),net:0}]}/>));
+ expect(host.querySelectorAll('tbody tr')).toHaveLength(1);expect(host.querySelector('tbody tr').textContent).toContain('0,00 USDT');expect(host.querySelector('svg path')?.getAttribute('d')).toBe(emptyPath);expect(host.textContent).toContain('Mostrando períodos con operaciones cerradas.');
+ }finally{act(()=>root.unmount());localStorage.clear();}
+});

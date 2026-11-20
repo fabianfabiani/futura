@@ -13,7 +13,7 @@ test('navigating away and back restores horizontal space and manual price scale'
  let range=null;const ts={getVisibleLogicalRange:()=>range,setVisibleLogicalRange:jest.fn(r=>{range=r;})};
  const ps={getVisibleRange:()=>({from:80,to:130}),options:()=>({autoScale:false}),applyOptions:jest.fn(),setVisibleRange:jest.fn()};
  const series={setData:jest.fn(),createPriceLine:jest.fn(),removePriceLine:jest.fn(),applyOptions:jest.fn()};
- const chart={timeScale:()=>ts,priceScale:()=>ps,addSeries:()=>series,panes:()=>[],subscribeCrosshairMove:jest.fn(),remove:jest.fn()};charts.push(chart);return chart;
+ const chart={timeScale:()=>ts,priceScale:()=>ps,addSeries:()=>series,panes:()=>[],subscribeCrosshairMove:jest.fn(),applyOptions:jest.fn(),remove:jest.fn()};charts.push(chart);return chart;
  });
  const host=document.createElement('div'),root=createRoot(host);
  await act(async()=>root.render(<CandleChart symbol="VIEWUSDT" height={400}/>));

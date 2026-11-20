@@ -1,0 +1,4 @@
+import {useEffect,useRef} from 'react';
+import {useTrading} from '../context/TradingContext';
+import alertSound from '../services/alertSound';
+export default function BacktestCompletionVoice(){const {settings}=useTrading(),volume=useRef(settings.alertVolume);volume.current=settings.alertVolume;useEffect(()=>{let active=true,timer,first=true,last;const poll=async()=>{try{const job=await window.futuraBacktest?.state();if(!active)return;if(!first&&job?.status==='DONE'&&job.resultId!==last&&typeof job.candidatePassed==='boolean'){last=job.resultId;await alertSound.informative(job.candidatePassed?'backtest-found':'backtest-none',volume.current??70).catch(()=>{});}if(first){last=job?.resultId;first=false;}}catch{/* The worker can be unavailable during shutdown. */}finally{if(active)timer=setTimeout(poll,3000);}};void poll();return()=>{active=false;clearTimeout(timer);};},[]);return null;}

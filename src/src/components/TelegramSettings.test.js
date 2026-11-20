@@ -1,0 +1,8 @@
+import React,{act} from 'react';
+import {createRoot} from 'react-dom/client';
+import TelegramSettings from './TelegramSettings';
+import {positionTotal} from './PositionSummaryBar';
+import {DEFAULTS} from '../../../telegram-service';
+jest.mock('../context/MarketContext',()=>({useMarket:()=>({profiles:[{id:'one',name:'Perfil uno'}]})}));
+test('open result sums money, never ROE, and does not disguise missing data as zero',()=>{expect(positionTotal([{pnl:12,roe:100},{pnl:-8,roe:-200},{pnl:-3}])).toBe(1);expect(positionTotal([{pnl:null}])).toBeNull();expect(positionTotal([])).toBe(0);});
+test('Telegram preferences stay private across editing; only shared commit saves',async()=>{global.IS_REACT_ACT_ENVIRONMENT=true;const host=document.createElement('div'),root=createRoot(host),commitRef={current:null},onDirty=jest.fn(),state={config:{...DEFAULTS},history:[],hasToken:false};window.futuraTelegram={state:jest.fn(async()=>state),save:jest.fn(async input=>({...state,config:input.config})),publish:jest.fn()};try{await act(async()=>root.render(<TelegramSettings commitRef={commitRef} onDirty={onDirty} active={false}/>));const label=[...host.querySelectorAll('label')].find(l=>l.textContent==='Señales operativas');act(()=>label.querySelector('input').click());expect(window.futuraTelegram.save).not.toHaveBeenCalled();expect(onDirty).toHaveBeenCalledWith(true);await act(async()=>commitRef.current());expect(window.futuraTelegram.save).toHaveBeenCalledWith(expect.objectContaining({config:expect.objectContaining({signals:true,enabled:false})}));expect(window.futuraTelegram.publish).not.toHaveBeenCalled();}finally{act(()=>root.unmount());delete window.futuraTelegram;}});

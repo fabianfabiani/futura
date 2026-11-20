@@ -54,18 +54,19 @@ export default function ChartOrders({ api, position, onEdit, onClose, live, read
   const latest = useRef(levels); latest.current = levels;
   const callbacks=useRef({onEdit,onClose});callbacks.current={onEdit,onClose};
   useEffect(()=>{
-    const keep=pending.filter(p=>p.positionId===position?.id&&!(p.confirmed&&authoritative.some(l=>matches(p,l)&&l.price===p.price)));
+    const keep=pending.filter(p=>p.positionId===position?.id&&!(p.confirmed&&authoritative.some(l=>matches(p,l)&&Number(l.price)===Number(p.price))));
     if(keep.length!==pending.length)setPending(keep);
   },[pending,position,authoritative]);
   useEffect(()=>{
     if(!pending.length)return;
-    const timer=setTimeout(()=>{setPending(old=>old.filter(p=>Date.now()-p.at<30000));setEditError('No se pudo confirmar la ubicación de la orden.');},Math.max(1,30000-(Date.now()-Math.min(...pending.map(p=>p.at)))));
+    const timer=setTimeout(()=>{setPending(old=>old.filter(p=>Date.now()-p.at<180000));setEditError('No se pudo confirmar la ubicación de la orden.');},Math.max(1,180000-(Date.now()-Math.min(...pending.map(p=>p.at)))));
     return()=>clearTimeout(timer);
   },[pending]);
   function enqueue(fn){let job;try{job=queue.current?queue.current.catch(()=>{}).then(fn):Promise.resolve(fn());}catch(e){job=Promise.reject(e);}queue.current=job;job.finally(()=>{if(queue.current===job)queue.current=null;}).catch(()=>{});return job;}
   useEffect(() => {
-    let frame, stopped = false;
-    const update = () => {
+    let frame, stopped = false,lastFrame=0;
+    const update = (at=0) => {
+      if(at&&at-lastFrame<50&&!drag.current){if(!stopped)frame=requestAnimationFrame(update);return;}lastFrame=at;
       const view = api.current;
       if (view && root.current) {
         const height = view.chart.panes()[0].getHeight();
@@ -128,7 +129,7 @@ export default function ChartOrders({ api, position, onEdit, onClose, live, read
     const chosen = current.chosen;
     restore();
     event.currentTarget.releasePointerCapture?.(event.pointerId);
-    if (current.moved && chosen && movable(current.level) && latest.current.some(l=>l.id===current.level.id&&l.price===current.level.price&&l.kind===current.level.kind) && chosen.price !== current.level.price) {
+    if (current.moved && chosen && movable(current.level) && latest.current.some(l=>l.id===current.level.id&&l.kind===current.level.kind) && chosen.price !== current.level.price) {
       const version=++sequence.current;
       if(real)setPending(old=>[...old.filter(p=>p.id!==chosen.id),{...chosen,positionId:position.id,version,at:Date.now()}]);
       enqueue(()=>callbacks.current.onEdit?.(position.id,chosen.kind,chosen.id,chosen.price)).then(result=>{
@@ -150,7 +151,7 @@ export default function ChartOrders({ api, position, onEdit, onClose, live, read
         disabled={!movable(level)}
         onPointerDown={e => begin(e, level)} onPointerMove={move} onPointerUp={end} onPointerCancel={restore} onLostPointerCapture={restore}
         style={{ cursor: movable(level) ? (drag.current?.level.id === level.id ? 'grabbing' : 'grab') : 'default', color: 'inherit', background: 'none', border: 0, font: 'inherit', padding: '0 4px', lineHeight:'16px', maxWidth:230,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap', touchAction: 'none' }}>
-        {level.outside ? `${level.outside} ` : ''}{compactOrderLabel(level,market,position)}
+        {level.outside ? `${level.outside} ` : ''}{compactOrderLabel(level,market,position)}{pending.some(p=>matches(p,level))?' · verificando…':''}
       </button>
       {!readOnly && !['TRAIL','LIQ'].includes(level.kind) && (!real||level.kind==='POSITION'||level.kind==='GRID'||level.editable) && <button type="button" aria-label={level.kind === 'POSITION' ? 'Cerrar posición desde gráfico' : `Cancelar ${level.label}`}
         onClick={() => enqueue(()=>level.kind === 'POSITION' ? callbacks.current.onClose?.(position.id, 'MANUAL') : callbacks.current.onEdit?.(position.id, level.kind, level.id, null)).then(result=>{if(result===false||result?.ok===false)throw Error(result?.error||'No se pudo cancelar la orden.');}).catch(e=>setEditError(e.message))}

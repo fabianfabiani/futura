@@ -3,6 +3,7 @@ import {IconButton,Tooltip} from '@mui/material';
 import { displayPrice } from '../services/displayNumbers';
 import TextField from './EditableField';
 
+import {SessionSummary} from './MarketSessions';
 import React, { useMemo, useState, useEffect, useRef } from 'react';
 import {NewsTicker} from './News';
 import CandleChart from './CandleChart';
@@ -41,6 +42,7 @@ export default function Trading({ engine: suppliedEngine, orderPanel }) {
   const [ticketOpen,setTicketOpen]=useState(true),[activityOpen,setActivityOpen]=useState(true);
   const motion={transition:'grid-template-columns 230ms ease, height 230ms ease, opacity 230ms ease', '@media(prefers-reduced-motion: reduce)':{transition:'none'}};
   const hiddenPanel=open=>({opacity:open?1:0,visibility:open?'visible':'hidden',pointerEvents:open?'auto':'none',transition:'opacity 230ms ease, visibility 230ms', '@media(prefers-reduced-motion: reduce)':{transition:'none'}});
+  useEffect(()=>{const reset=()=>setLayout({...DEFAULT_LAYOUT});window.addEventListener('futura-reset-layout',reset);return()=>window.removeEventListener('futura-reset-layout',reset);},[]);
   const [layout, setLayout] = useState(() => { try { return normalizeLayout(JSON.parse(localStorage.getItem('fs-workspace-layout') || '{}')); } catch { return DEFAULT_LAYOUT; } });
   useEffect(() => { try { localStorage.setItem('fs-workspace-layout', JSON.stringify(layout)); } catch {} }, [layout]);
   const panelsRef=useRef(null),[expandedHeight,setExpandedHeight]=useState(0);
@@ -52,7 +54,6 @@ export default function Trading({ engine: suppliedEngine, orderPanel }) {
 
 
   const [period, setPeriod] = useState('24');
-  const [minMove, setMinMove] = useState(0);
   const tick = market[selectedSymbol];
   const provisional=real&&engine.orderPlan?.symbol===selectedSymbol?engine.orderPlan:null;
   const selectedPosition = positions.find(p => p.symbol === selectedSymbol && (!engine.selectedPositionId || p.id === engine.selectedPositionId));
@@ -68,16 +69,15 @@ export default function Trading({ engine: suppliedEngine, orderPanel }) {
     return { ...row, displayChange: change };
   }).filter(row => Number.isFinite(row.displayChange))
     .filter(row => !search || row.symbol.includes(search.trim().toUpperCase()))
-    .filter(row => Math.abs(row.displayChange) >= Number(minMove || 0))
     .sort((a, b) => b.displayChange - a.displayChange)
-    .slice(0, 35), [market, history, period, search, minMove]);
+    .slice(0, 35), [market, history, period, search]);
 
   return <Box sx={{ display: 'grid', gap: .75 }}>
 
     <Paper sx={{position:'relative',px:1,py:.5,minHeight:layout.notice+8,display:'grid',gridTemplateColumns:{xs:'repeat(2,minmax(0,1fr))',lg:'155px 190px minmax(170px,.8fr) minmax(250px,1.4fr) auto'},gap:1,alignItems:'center'}}>
       <Box sx={{position:'absolute',right:6,top:0,display:'flex',gap:.25}}>{[[scannerOpen,setScannerOpen,'mercado'],[ticketOpen,setTicketOpen,'órdenes'],[activityOpen,setActivityOpen,'posiciones']].map(([open,setOpen,name])=><Tooltip key={name} title={(open?'Ocultar ':'Mostrar ')+name}><IconButton size="small" aria-label={(open?'Ocultar ':'Mostrar ')+name} aria-pressed={open} onClick={()=>setOpen(!open)} sx={{p:.65}}><Box component="span" sx={{width:6,height:6,borderRadius:'50%',bgcolor:open?'primary.main':'transparent',border:'1px solid',borderColor:open?'primary.main':'text.secondary'}}/></IconButton></Tooltip>)}</Box>
       <Box sx={{display:'grid',justifyItems:'start','& button':{fontSize:10,whiteSpace:'nowrap',p:.5}}}>
-        <Button size="small" onClick={()=>setLayout({...DEFAULT_LAYOUT})}>Restablecer distribución</Button>
+        <SessionSummary/>
 
       </Box>
       <Box sx={{display:'grid',gap:.5,'& .MuiTypography-root':{fontSize:12}}}>
@@ -109,7 +109,6 @@ export default function Trading({ engine: suppliedEngine, orderPanel }) {
         <ToggleButtonGroup fullWidth exclusive size="small" value={period} onChange={(_, v) => v && setPeriod(v)}>
           <ToggleButton value="1">1h</ToggleButton><ToggleButton value="4">4h</ToggleButton><ToggleButton value="12">12h</ToggleButton><ToggleButton value="24">24h</ToggleButton>
         </ToggleButtonGroup>
-        <TextField fullWidth size="small" type="number" inputProps={{ step: 'any' }} label="Movimiento mínimo %" value={minMove} onChange={e => setMinMove(e.target.value)} sx={{ my: 1 }} />
         <Box sx={{ minHeight: 0 }}>
           {scanner.map(row => <Box key={row.symbol} onClick={() => setSelectedSymbol(row.symbol)} sx={theme => ({
             display: 'grid', gridTemplateColumns: 'minmax(0,1fr) auto', gap: 1, py: .75, px: 1, cursor: 'pointer', borderRadius: 1,

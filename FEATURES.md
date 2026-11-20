@@ -1,5 +1,21 @@
 # FuturaSignals · funciones actuales
 
+## Aportes con TP externo (1.3.41)
+
+La conciliación de una sustituta ausente reconoce un TP de cierre confirmado con precio de contrato aunque la orden anterior usara precio de marca. Consulta además esa protección por su identificador antes de liberar el bloqueo; conserva su configuración. Antes de rechazar un aporte por una modificación UNKNOWN/SENDING, realiza conciliación de solo lectura (nunca avanza READY ni reenvía órdenes). Pruebas de aportes LONG/SHORT conservan el TP externo y envían una sola entrada.
+
+## Conciliación y rendimiento (1.3.40)
+
+Una edición condicional de cierre sin confirmar bloquea su par, no los demás. Las condicionales que pueden abrir exposición conservan el bloqueo general. Se reconoce una sustituta confirmada aunque después haya sido cancelada/expirada/rechazada. Una sustituta de cierre ausente solo se archiva con consultas repetidas, original cancelada, cuenta estable y posición original cambiada/cerrada; si hay posición abierta, exige otra protección equivalente vigente. No se reenvía, no se inventa ejecución y no se eliminan registros.
+
+El historial global pagina antes de copiar los datos, consulta metadatos para omitir archivos frescos y evita copias completas al guardar un par. Los ticks y consultas frecuentes de Grid seleccionan únicamente ciclos activos. Se conservan todas las operaciones archivadas y la persistencia previa al envío. Los errores de preparación manual se conservan en diagnóstico.
+
+## Diagnóstico de resultados (1.3.39)
+
+Resultados incluye un diagnóstico desplegable de todos los ciclos cerrados: ganancias y pérdidas netas, LONG/SHORT, motivo de cierre y máximo nivel Grid ejecutado. Incluye costos y funding en el neto, sin descontarlos dos veces. Las posiciones abiertas y su PnL flotante se muestran aparte. OHLC/OLHC son escenarios alternativos y no se suman.
+
+La búsqueda individual muestra ajuste, validación y costos duplicados del candidato seleccionado; el comparador muestra validación y costos duplicados de cada variante, sin abrir nuevas pruebas finales. Los motivos de descarte siguen siendo los del algoritmo existente. Los resultados guardados antes de esta versión requieren una nueva prueba para obtener el desglose completo.
+
 Actualizado: 20 de octubre de 2026.
 
 Corrección posterior: promedios de Binance con más de 18 decimales ya no interrumpen TP/SL y grid. Selección explícita Voz/Sonido por perfil, audio habilitado en la ventana de escritorio y recuperación de flechas guardadas aunque falle la consulta de respaldo.
@@ -401,3 +417,56 @@ Esta etapa mantiene fijos los filtros durante la búsqueda; no optimiza todavía
 - No requiere variación de volatilidad. Sus campos y rangos quedan inactivos; volumen 24h, dirección y filtros adicionales siguen aplicándose. EMA Cruce obligatoria, períodos técnicos fijos durante búsqueda.
 - Prueba manual, búsqueda individual y comparador admiten la estrategia. En comparador aparece para cada preset compatible; conserva 2048 combinaciones por variante y caída obligatoria solo en comparador. No cambia Reversión/Continuación.
 - Sin alertas reales ni modificaciones a operaciones reales. Perfiles y resultados conservan estrategia, versión y filtros. Ayuda actualizada.
+
+### 1.3.42 — Backtesting: navegación y guía visual
+- Menú lateral compartido con Configuración; ancho adaptable y formularios compactos.
+- Guía SVG ilustrativa de EMA, RSI, Estocástico, ATR y Bollinger, vinculada al formulario. Visibilidad recordada localmente.
+- Prueba manual oculta campos de volatilidad para EMA independiente sin borrar sus valores. Explicaciones completas en Ayuda.
+- Resultados conserva gráficos montados entre secciones y evita redimensionarlos mientras están ocultos. Sin cambios de motor, IPC ni trading.
+
+### 1.3.43 — Ajustes finales del rediseño
+- Ayuda abre y enfoca el tema solicitado; Prueba manual lleva directamente a límites del simulador.
+- Búsqueda y comparador conservan el desplazamiento al cambiar de sección.
+- La guía ATR admite mínimo igual a máximo positivo, igual que el motor; no cambia la validación real.
+
+### 1.3.44 — Almacenamiento, progreso y actividad
+- Configuración → Almacenamiento permite elegir y abrir la carpeta de históricos. El cambio se aplica con GUARDAR; copiar verifica SHA-256 y conserva el origen. Limpieza por par o caché con confirmación de archivos y espacio, bloqueada durante tareas activas. Solo ZIP mensuales reconocidos y sus comprobantes válidos; archivos ajenos, huérfanos y enlaces no se eliminan.
+- Progreso estructurado del worker: etapa, combinaciones realmente evaluadas y variantes terminadas del comparador. Porcentaje únicamente durante ajuste; las demás etapas son indeterminadas. Cancelación y selección de candidatos conservadas.
+- Navegación principal y lateral visible durante desplazamiento. Estadísticas oculta únicamente filas sin cierres; conserva cierres de resultado cero y continuidad del gráfico. Scanner sin filtro visual Movimiento mínimo.
+- Noticias comienza directamente por el título, espera seis segundos entre artículos completos y cancela la espera al detener/cambiar modo.
+- Últimas ejecuciones muestra hasta veinte fills confirmados, separados por entorno, con detalle y selección del par. Niveles Grid únicamente verificables. REAL usa eventos de la sesión: empieza vacío y no recupera eventos perdidos durante una desconexión. No añade consultas ni modifica el historial operativo.
+- Archivos principales de esta entrega: backtest-storage.js, backtest-progress.js, backtest-data.js, backtest-service.js, backtest-worker.js, backtest-search.js, backtest-comparator.js, preload.js; componentes BacktestStorage, BacktestProgress, LatestExecutions, Backtesting, OperationsSettings, Navigation, SectionNavigation, Statistics, Trading, News, Help, RealActivity y ActivityPanel; contextos NewsContext y RealAccountContext; servicio recentExecutions. Pruebas asociadas, package.json/package-lock.json, scripts/release-windows.js y documentación actualizados.
+- La copia fallida puede dejar archivos ya verificados en el destino para reintentar; la carpeta activa y los originales permanecen intactos. El inventario cuenta archivos gestionados, no todos los archivos presentes en la carpeta.
+
+
+## Entrega 1.3.45 — vigilancia informativa y contabilidad realizada
+
+- Avisos independientes de alta volatilidad con tres niveles, subidas/bajadas separadas, ventanas compartidas, supresión diaria argentina, luces persistentes acotadas y siete recursos Dalia. Sin rutas de ejecución real.
+- Un único volumen de alertas tras GUARDAR; temas Azul nocturno y Verde esmeralda con previsualización.
+- Historial por ejecución además de ciclos: PnL parcial/externo y comisiones conocidas sin duplicaciones; paginación incremental de descubrimiento de pares. Caché aislada por cuenta.
+- Mercados: calendarios oficiales acotados, análisis histórico en worker reutilizando ZIP y anuncios oficiales WebSocket opcionales. Sin recuperación retroactiva garantizada de anuncios ni fechas efectivas inventadas.
+- Módulos nuevos: realized-ledger.js, history-discovery.js, market-activity.js, market-activity-worker.js, binance-announcements.js, information-ipc.js; contextos VolatilityWatch/Announcements; componentes Markets, MarketSessions, MarketActivity, ActivityChart, BinanceAnnouncements y VolatilityWatch; servicios marketSessions, volatilityWatch, appearance y chartAppearance.
+- Integración: main/preload, real-history/operational-store, backtest-service (solo worker de actividad), MarketContext, App/Navigation/Trading, OperationsSettings/Settings/News, Statistics/RealHistory y gráficos existentes.
+- Límites: API reciente de ejecuciones de siete días más caché retenida; comisiones no USDT o recuperaciones parciales marcadas pendientes; calendarios 2026–2027 (LSE desde 31/08/2026); anuncios en vivo sin garantía de identidad ante cambios de título/fecha.
+- Pruebas añadidas: market-information.test.js, MarketInformation.test.js, volatilityWatch.test.js y casos de servicio, interfaz y guardado manual. No se envían órdenes reales.
+
+
+## Entrega 1.3.46 — indicadores, resultado abierto y Telegram
+
+- RSI y Estocástico: límites numéricos y líneas arrastrables; ancho configurable. Solo visual, sin cambiar señales.
+- Total flotante de posiciones alineado con Resultado / ROE, sin sumar porcentajes; sesiones cada cuatro horas.
+- Anuncios oficiales: categorías independientes para mostrar/escuchar en Configuración; diagnóstico de recepción y filtros. Fuente en vivo, no descarga el historial de la web.
+- Telegram: token cifrado en Windows, canal privado existente, guardado manual, opciones independientes de señales, volatilidad y ejecuciones REAL/SIM confirmadas. Cola acotada, deduplicación local y sin reenvío de resultados ambiguos. No modifica órdenes. Requiere vincular el bot desde Configuración → Telegram; no se publica nada durante las pruebas.
+- Icono del canal disponible en branding/futurasignals-channel.png. No se cambia automáticamente la cuenta de Telegram.
+- Módulos nuevos: telegram-service/ipc/executions, TelegramSettings/Bridge, AnnouncementSettings, OscillatorSettings, PositionSummaryBar y oscillatorLevels; integración main/preload, contextos y componentes existentes.
+
+## 1.3.47 — respuesta visual y ráfagas de alertas
+- Resultado de búsqueda robusta junto a Búsqueda individual / Comparador, verde o rojo, y aviso de voz al finalizar una nueva tarea.
+- Presentación inicial de seis segundos, omitible con Escape; no retrasa el montaje de los servicios.
+- Lectura en secuencia de anuncios Binance; novedades con el aviso «¡Noticia de Binance!». Indicadores de volatilidad con fondo sólido.
+- Advertencias de entrada ejecutada se retiran del resumen cuando una cuenta más reciente confirma el cierre; el diagnóstico permanece en Alertas no ejecutadas.
+- Historial actualizado con ejecuciones confirmadas del flujo privado y entrada completa conocida; conciliación REST posterior para completar o recuperar datos ausentes.
+- Movimiento visual inmediato de líneas, identificado como pendiente mientras Binance confirma. Un rechazo revierte la proyección y conserva el error.
+- Alertas simultáneas se entregan de inmediato a la cola serial del backend. Señales ordinarias que esperan se revalidan por dirección, variación de su ventana, precio y volumen; caducan a los dos minutos. Alertas exclusivas de vela no se prolongan. No se reintenta un envío de resultado desconocido.
+- Consultas GET idénticas simultáneas se comparten, sin caché temporal; cualquier mutación invalida esa agrupación. Actualizaciones completas de cuenta se agrupan durante ráfagas, manteniendo la proyección del flujo privado y los refrescos manuales.
+- Pruebas aisladas, sin órdenes reales: 599 pruebas backend, 460 interfaz; compilación de producción y reproducción del video en Electron. La latencia y las restricciones 429 de Binance no pueden eliminarse desde la interfaz.

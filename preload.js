@@ -45,4 +45,8 @@ contextBridge.exposeInMainWorld('futuraNews',Object.freeze({read:()=>ipcRenderer
 
 contextBridge.exposeInMainWorld('futuraSupport',Object.freeze({diagnose:()=>ipcRenderer.invoke('futura-support:diagnose')}));
 
-contextBridge.exposeInMainWorld('futuraBacktest',Object.freeze(Object.fromEntries(['catalog','start','compare','optimize','cancel','state','results','result','deleteResult','profiles','saveProfile','deleteProfile','indicatorPresets','indicatorPreset','saveIndicatorPreset','deleteIndicatorPreset'].map(method=>[method,input=>ipcRenderer.invoke('futura-backtest:'+method,input)]))));
+contextBridge.exposeInMainWorld('futuraBacktest',Object.freeze(Object.fromEntries(['catalog','start','compare','optimize','cancel','state','results','result','deleteResult','profiles','saveProfile','deleteProfile','indicatorPresets','indicatorPreset','saveIndicatorPreset','deleteIndicatorPreset','storage','changeStorage','previewCacheDelete','deleteCache','chooseStorage','openStorage','activity','activityResult'].map(method=>[method,input=>ipcRenderer.invoke('futura-backtest:'+method,input)]))));
+
+contextBridge.exposeInMainWorld('futuraInformation',Object.freeze({...Object.fromEntries(['state','configure','seen','open','theme'].map(method=>[method,input=>ipcRenderer.invoke('futura-information:'+method,input)])),onAnnouncement:callback=>{if(typeof callback!=='function')throw Error('Callback inválido');const listener=(_,event)=>callback(event);ipcRenderer.on('futura-information:announcement',listener);return()=>ipcRenderer.removeListener('futura-information:announcement',listener);}}));
+
+contextBridge.exposeInMainWorld('futuraTelegram',Object.freeze(Object.fromEntries(['state','save','verify','test','discover','publish'].map(method=>[method,input=>ipcRenderer.invoke('futura-telegram:'+method,input)]))));

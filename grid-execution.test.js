@@ -2,6 +2,12 @@ const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const {createGridExecution}=require('./grid-execution');
 const {validateQuantity}=require('./demo-orders');
+test('price ticks, reserves and active checks do not clone archived grids',()=>{
+ let initialized=false,activeReads=0;
+ const engine=createGridExecution({client:{serverNow:()=>1000},store:{get:()=>{if(initialized)assert.fail('archived grid read on hot path');return [];},active:()=>{activeReads++;return [];},set:()=>assert.fail('no changes')},validateQuantity});
+ initialized=true;assert.equal(engine.accept({symbol:'AKEUSDT',price:'0.01',eventTime:1000}),false);assert.equal(engine.hasActive('EVAAUSDT'),false);
+ assert.equal(engine.reserveAccount({assets:[{asset:'USDT',availableBalance:'100'}]}).assets[0].availableBalance,'100');assert.equal(activeReads,3);
+});
 function fixture(short=false){
  let rows=[],clock=100000,revision=1;
  const state={position:{symbol:'BTCUSDT',quantity:short?'-1':'1',entryPrice:'100',updateTime:1,markPrice:'100'},fill:1,timeout:false,fee:'0.0004',leverage:10,remote:new Map(),posts:[],rebases:[],trades:[{id:1,orderId:0,qty:'1'}]};

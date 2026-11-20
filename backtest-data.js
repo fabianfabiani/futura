@@ -18,6 +18,7 @@ async function archive(symbol,month,type,cacheDir,report,fetchImpl=fetch){
  const stem=type==='klines'?`${symbol}-1m-${month}`:`${symbol}-fundingRate-${month}`;
  const suffix=type==='klines'?`monthly/klines/${symbol}/1m/${stem}.zip`:`monthly/fundingRate/${symbol}/${stem}.zip`;
  const filename=path.join(cacheDir,stem+'.zip'),hashFile=filename+'.sha256';let zip,checksum;
+ for(const file of [filename,hashFile]){try{const st=await fs.lstat(file);if(st.isSymbolicLink()||!st.isFile())throw Error('Archivo de caché no seguro.');}catch(e){if(e.code!=='ENOENT')throw e;}}
  try{[zip,checksum]=await Promise.all([fs.readFile(filename),fs.readFile(hashFile,'utf8')]);if(crypto.createHash('sha256').update(zip).digest('hex')!==checksum)zip=null;}catch{zip=null;}
  if(!zip){report('Descargando '+stem);zip=await fetchBytes(ORIGIN+suffix,fetchImpl);const proof=(await fetchBytes(ORIGIN+suffix+'.CHECKSUM',fetchImpl,2048)).toString('utf8');checksum=proof.trim().split(/\s+/)[0];if(!/^[a-f0-9]{64}$/.test(checksum)||crypto.createHash('sha256').update(zip).digest('hex')!==checksum)throw Error('La descarga no coincide con la huella publicada por Binance.');await fs.mkdir(cacheDir,{recursive:true});await fs.writeFile(filename,zip);await fs.writeFile(hashFile,checksum);}
  else report('Caché verificado: '+stem);
@@ -30,6 +31,7 @@ function parseFunding(csv){
  const rows=[];for(const line of csv.trim().split(/\r?\n/)){const a=line.split(',');if(a[0]==='calc_time')continue;const time=Number(a[0]),interval=Number(a[1]),rate=Number(a[2]);if(a.length!==3||!Number.isSafeInteger(time)||!Number.isFinite(rate)||Math.abs(rate)>1||!(interval>0&&interval<=24))throw Error('CSV de funding inválido.');rows.push({time,rate,interval});}return rows;
 }
 async function loadData(config,cacheDir,report=()=>{},fetchImpl=fetch){
+ await require('./backtest-storage').safeDirectory(cacheDir,true);
  const first=new Date(config.startTime-warmupMs(config)),last=new Date(config.endTime-1),rows=[],funding=[],sources=[];
  for(let date=new Date(Date.UTC(first.getUTCFullYear(),first.getUTCMonth(),1));date<=last;date.setUTCMonth(date.getUTCMonth()+1)){
   const month=date.toISOString().slice(0,7);
@@ -40,4 +42,4 @@ async function loadData(config,cacheDir,report=()=>{},fetchImpl=fetch){
  if(!funding.length||funding[0].time>config.startTime+DAY||funding.at(-1).time<config.endTime-DAY||funding.some((f,i)=>i&&(f.time<=funding[i-1].time||f.time-funding[i-1].time>Math.max(f.interval,funding[i-1].interval)*3600000+60000)))throw Error('Funding incompleto. Elegí un período con archivos históricos publicados.');
  return {rows,funding,sources};
 }
-module.exports={fetchBytes,extractCsv,parseCandles,parseFunding,loadData};
+module.exports={archive,fetchBytes,extractCsv,parseCandles,parseFunding,loadData};

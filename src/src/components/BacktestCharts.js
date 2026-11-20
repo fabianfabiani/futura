@@ -1,9 +1,11 @@
 import ChartFrame from './ChartFrame';
+import {useTheme} from '@mui/material/styles';
+import {chartAppearance} from '../services/chartAppearance';
 import React,{useEffect,useRef,useState} from 'react';
 import {createChart,CandlestickSeries,LineSeries,createSeriesMarkers} from 'lightweight-charts';
 import {Box,Typography,TextField,MenuItem} from '@mui/material';
 export default function BacktestCharts({result,run,trade,compact=false,trades=[],onSelectTrade}){
- const priceHost=useRef(),equityHost=useRef(),api=useRef(null);const [error,setError]=useState('');
+ const theme=useTheme();const priceHost=useRef(),equityHost=useRef(),api=useRef(null);const [error,setError]=useState('');
  useEffect(()=>{
   if(!result||!run)return;
   let charts=[],observer;
@@ -14,11 +16,12 @@ export default function BacktestCharts({result,run,trade,compact=false,trades=[]
    const candles=chart.addSeries(CandlestickSeries,{priceFormat:{type:'price',precision,minMove:10**-precision},upColor:'#0ecb81',downColor:'#f6465d',borderVisible:false,wickUpColor:'#0ecb81',wickDownColor:'#f6465d'});candles.setData(result.candles);
    chart.timeScale().fitContent();
    const account=createChart(equityHost.current,{...options,height:equityHost.current.clientHeight||190,width:equityHost.current.clientWidth});charts.push(account);const series=account.addSeries(LineSeries,{color:'#57c7b1',lineWidth:2});series.setData(run.equity);account.timeScale().fitContent();
-   api.current={chart,candles};
-   observer=new ResizeObserver(()=>{chart.applyOptions({width:priceHost.current?.clientWidth||600,height:priceHost.current?.clientHeight||270});account.applyOptions({width:equityHost.current?.clientWidth||600,height:equityHost.current?.clientHeight||190});});observer.observe(priceHost.current);observer.observe(equityHost.current);setError('');
+   api.current={chart,candles,account};
+   observer=new ResizeObserver(()=>{if(priceHost.current?.clientWidth>0&&priceHost.current?.clientHeight>0)chart.applyOptions({width:priceHost.current.clientWidth,height:priceHost.current.clientHeight});if(equityHost.current?.clientWidth>0&&equityHost.current?.clientHeight>0)account.applyOptions({width:equityHost.current.clientWidth,height:equityHost.current.clientHeight});});observer.observe(priceHost.current);observer.observe(equityHost.current);setError('');
   }catch(e){setError('No se pudo dibujar el gráfico: '+e.message);}
   return()=>{api.current=null;observer?.disconnect();charts.forEach(c=>c.remove());};
  },[result,run]);
+ useEffect(()=>{api.current?.chart.applyOptions(chartAppearance(theme));api.current?.account.applyOptions(chartAppearance(theme));},[theme,result,run]);
  useEffect(()=>{
   const view=api.current;if(!view)return;const {chart,candles}=view;
   let markers,line;

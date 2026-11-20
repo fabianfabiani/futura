@@ -1,4 +1,4 @@
-import {interruptNews} from './voiceActivity';
+import {interruptNews,watchVoice} from './voiceActivity';
 import {playRobot} from './robotVoice';
 export const SOUND_OPTIONS = [
   { id: 'ascenso', name: '1 · Ascenso' }, { id: 'descenso', name: '2 · Descenso' },
@@ -10,7 +10,23 @@ export const SOUND_OPTIONS = [
 export class AlertSound {
   constructor() { this.context = null; this.buffers = new Map(); this.nextStart = 0; this.pending = new Set(); }
 
+  informative(id,volume=70) {
+    if(!/^volatility-[123]-(long|short)$|^binance-announcement$|^backtest-(found|none)$/.test(id))return Promise.reject(Error('Aviso no permitido.'));
+    if(Number(volume)<=0)return Promise.resolve();
+    if((this.voiceCount||0)>=20)return Promise.reject(Error('Cola de avisos llena; el aviso visual permanece disponible.'));
+    interruptNews();this.voiceCount=(this.voiceCount||0)+1;
+    const task=(this.voiceQueue||Promise.resolve()).catch(()=>{}).then(async()=>{
+      await this.unlock();const key='information:'+id;
+      try{if(!this.buffers.has(key)){const response=await fetch((process.env.PUBLIC_URL||'.')+'/sounds/information/'+id+'.mp3');if(!response.ok)throw Error('Audio no disponible');this.buffers.set(key,await this.context.decodeAudioData(await response.arrayBuffer()));}
+       const source=this.context.createBufferSource(),gain=this.context.createGain();source.buffer=this.buffers.get(key);gain.gain.value=Math.max(0,Math.min(100,Number(volume)))/100;source.connect(gain);gain.connect(this.context.destination);
+       this.informationSource=source;const stopMeter=watchVoice(this.context,gain);
+       await new Promise(resolve=>{source.onended=()=>{if(this.informationSource===source)this.informationSource=null;stopMeter();source.disconnect();gain.disconnect();resolve();};source.start();});
+      }catch{await this.playBuffer('triple',volume);throw Error('Se reprodujo un tono alternativo: voz Dalia informativa no disponible.');}
+    });this.voiceQueue=task;this.pending.add(task);const release=()=>{this.pending.delete(task);this.voiceCount--;};task.then(release,release);return task;
+  }
+
   announce(side,symbol,volume=70,voiceStyle='male') {
+    try{this.informationSource?.stop();}catch{}
     interruptNews();
     if((this.voiceCount||0)>=20)return Promise.reject(Error('Hay demasiados avisos de voz pendientes.'));
     this.voiceCount=(this.voiceCount||0)+1;
@@ -21,6 +37,7 @@ export class AlertSound {
   }
 
   play(id, volume = 70) {
+    try{this.informationSource?.stop();}catch{}
     interruptNews();
     const task=this.playBuffer(id,volume);
     this.pending.add(task);

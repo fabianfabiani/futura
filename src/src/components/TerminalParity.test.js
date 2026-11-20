@@ -13,7 +13,7 @@ let host,root;
 beforeEach(()=>{global.IS_REACT_ACT_ENVIRONMENT=true;localStorage.clear();host=document.createElement('div');document.body.appendChild(host);root=createRoot(host);});
 afterEach(()=>{act(()=>root.unmount());host.remove();});
 test('SIM and REAL use identical position columns, tabs and localized small prices',()=>{
- const headers=[];for(const real of [false,true]){act(()=>root.render(<ActivityPanel engine={engine(real)}/>));headers.push([...host.querySelectorAll('thead th')].map(c=>c.textContent));expect(host.textContent).toContain('0,00452');expect(host.textContent).toContain('0,01 USDT');expect(host.textContent).toContain('+2,65%');expect([...host.querySelectorAll('[role=tab]')].map(t=>t.textContent)).toEqual(['Posiciones (1)','Pendientes (0)','Ejecuciones','Historial']);}
+ const headers=[];for(const real of [false,true]){act(()=>root.render(<ActivityPanel engine={engine(real)}/>));headers.push([...host.querySelectorAll('thead th')].map(c=>c.textContent));expect(host.textContent).toContain('0,00452');expect(host.textContent).toContain('0,01 USDT');expect(host.textContent).toContain('+2,65%');expect([...host.querySelectorAll('[role=tab]')].map(t=>t.textContent)).toEqual(['Posiciones (1)','Pendientes (0)','Ejecuciones','Historial','Últimas ejecuciones']);}
  expect(headers[0]).toEqual(headers[1]);
 });
 test('REAL expands only with the arrow and never submits from row selection',()=>{

@@ -1,5 +1,14 @@
 const {test}=require('node:test');const assert=require('node:assert/strict');
 const {createOperationalStore}=require('./operational-store');
+test('paged history isolates accounts, returns requested page and invalidates only after durable save',()=>{
+ const data={'a:BTCUSDT':{savedAt:1,data:{cycles:Array.from({length:40},(_,i)=>({id:i,closedAt:i})),executions:[{large:'not returned'}]}}},history=disk({data}),journal=disk({gridExecutions:[{status:'ACTIVE',id:1},{status:'FINISHED',id:2}]});
+ const store=createOperationalStore({journal,history});
+ const page=store.closedHistoryPage('a:',{limit:15,offset:15});assert.equal(page.total,40);assert.equal(page.offset,15);assert.deepEqual(page.cycles.map(c=>c.id),Array.from({length:15},(_,i)=>24-i));
+ page.cycles[0].id=999;assert.equal(store.closedHistoryPage('a:',{limit:15,offset:15}).cycles[0].id,24);assert.equal(store.closedHistoryPage('b:',{limit:15}).total,0);
+ const active=store.select('gridExecutions',r=>r.status==='ACTIVE');active[0].id=88;assert.equal(store.get('gridExecutions')[0].id,1);
+ history.fail=true;assert.throws(()=>store.setClosedHistoryEntry('a:BTCUSDT',{data:{cycles:[]}}));assert.equal(store.closedHistoryPage('a:',{limit:15}).total,40);
+ history.fail=false;store.setClosedHistoryEntry('a:BTCUSDT',{savedAt:2,data:{cycles:[]}});assert.equal(store.closedHistoryPage('a:',{limit:15}).total,0);assert.equal(store.getClosedHistoryMeta('a:BTCUSDT').savedAt,2);
+});
 function disk(initial={}){let data=structuredClone(initial);return {reads:0,writes:0,fail:false,get store(){this.reads++;return structuredClone(data);},set store(next){if(this.fail)throw Error('disk');this.writes++;data=structuredClone(next);},get(k,f){return this.store[k]??f;}};}
 test('migrates history without losing journal, and repeated reads do not touch disk',()=>{
  const journal=disk({pending:{id:'x'},encryptedCredentials:'encrypted',closedHistoryCache:{a:{cycles:[1]}}}),history=disk();

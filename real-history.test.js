@@ -114,8 +114,26 @@ test('recovered exchange cycle replaces the same app cycle without double-counti
  const {createHistoryCache}=require('./real-history');const old={id:'app-entry',symbol:'BTCUSDT',side:'LONG',openedAt:1,closedAt:2,fills:[{id:'100'}],net:2};let saved={'a:BTCUSDT':{savedAt:0,data:{cycles:[old]}}};const cache=createHistoryCache({scope:()=> 'a',now:()=>1000000,store:{get:()=>saved,set:v=>saved=v},read:async()=>({cycles:[{...old,id:'binance-entry',net:3}]})});cache.invalidate(['BTCUSDT']);await cache.refresh();assert.equal(saved['a:BTCUSDT'].data.cycles.length,1);assert.equal(saved['a:BTCUSDT'].data.cycles[0].id,'app-entry');assert.equal(saved['a:BTCUSDT'].data.cycles[0].net,3);
 });
 
+test('history page and fresh metadata traversal avoid copying executions or other symbols',async()=>{
+ const {createHistoryCache,historyPage}=require('./real-history');let reads=0,writes=0,meta={savedAt:1000,generation:0,revision:0};
+ const cache=createHistoryCache({scope:()=> 'a',now:()=>1001,store:{get:()=>assert.fail('whole cache read'),keys:()=>['a:BTCUSDT'],getMeta:()=>meta,getEntry:()=>{reads++;return {data:{cycles:[]}};},setEntry:()=>{writes++;},page:(prefix,input)=>{assert.equal(prefix,'a:');assert.equal(input.offset,15);return {limit:15,offset:15,total:40,cycles:[{id:24}]};}},read:async()=>({cycles:[],executions:[],reconciled:true})});
+ const result=cache.getAll({limit:15,offset:15});await cache.refresh();assert.equal(reads,0);assert.equal(historyPage(result,{limit:15,offset:15}),result);
+ cache.invalidate(['BTCUSDT']);await cache.refresh();assert.equal(reads,1);assert.equal(writes,1);
+});
 test('fresh symbol reads and refresh traversal use selective cache APIs instead of cloning all histories',async()=>{
  const {createHistoryCache}=require('./real-history');const entry={savedAt:1000,generation:0,data:{symbol:'BTCUSDT',cycles:[]}};let reads=0;
  const cache=createHistoryCache({scope:()=> 'a',now:()=>1001,store:{get:()=>assert.fail('must not copy entire history'),keys:()=>['a:BTCUSDT'],getEntry:key=>{reads++;assert.equal(key,'a:BTCUSDT');return structuredClone(entry);}},read:()=>assert.fail('fresh cache')});
  assert.equal((await cache.get({symbol:'BTCUSDT'})).symbol,'BTCUSDT');await cache.refresh();assert.equal(reads,2);
+});
+
+test('confirmed stream closes are published without REST and duplicate fills are idempotent',async()=>{
+ const {createHistoryCache}=require('./real-history');let saved={},reads=0;
+ const cache=createHistoryCache({read:async()=>{reads++;throw Error('busy');},canRead:()=>false,scope:()=> 'account',store:{get:()=>saved,set:value=>saved=value},anchors:()=>[{...anchors[0],action:'OPEN',executedQty:'1'}]});
+ cache.observe(fill(1,'BUY','1','100'));cache.observe(fill(2,'SELL','1','110','10'));cache.flush();
+ const result=await cache.get({symbol:'BATUSDT'});assert.equal(reads,0);assert.equal(result.cycles.length,1);assert.equal(result.cycles[0].net,9.8);
+ cache.observe(fill(2,'SELL','1','110','10'));cache.flush();assert.equal((await cache.get({symbol:'BATUSDT'})).cycles.length,1);
+});
+test('stream history does not invent a completed cycle from incomplete opening fills',async()=>{
+ const {createHistoryCache}=require('./real-history');let saved={};const cache=createHistoryCache({read:async()=>{},canRead:()=>false,scope:()=> 'account',store:{get:()=>saved,set:value=>saved=value},anchors:()=>[{...anchors[0],action:'OPEN',executedQty:'2'}]});
+ cache.observe(fill(1,'BUY','1','100'));cache.observe(fill(2,'SELL','1','110','10'));cache.flush();assert.equal((await cache.get({symbol:'BATUSDT'})).cycles.length,0);
 });
