@@ -105,7 +105,7 @@ test('successful automatic candidate creates a saved alert directly without reru
  await render();await act(async()=>button('3. Búsqueda automática').click());
  expect(button('Crear alerta para este par').disabled).toBe(false);
  await act(async()=>button('Crear alerta para este par').click());
- expect(mockCreateCandidate).toHaveBeenCalledWith(c,'r');expect(window.futuraBacktest.start).not.toHaveBeenCalled();expect(host.textContent).toContain('guardada apagada');
+ expect(mockCreateCandidate).toHaveBeenCalledWith(c,'r',{unit:'USDT',amount:'50'});expect(window.futuraBacktest.start).not.toHaveBeenCalled();expect(host.textContent).toContain('guardada apagada');
 });
 
 test('CROSS trade detail exposes activation, extreme, exit and account without touching trading',async()=>{
@@ -290,4 +290,15 @@ test.each([true,false])('candidate result is beside the mode selector, with no o
  await render();await act(async()=>button('3. Búsqueda automática').click());
  const label=passed?'Se encontró un candidato':'No se ha encontrado ningún candidato';
  const row=button('Búsqueda individual').parentElement;expect(row.textContent).toContain(label);expect(row.textContent).toContain('Comparador');expect(host.textContent).not.toContain('Old completion strip');
+});
+
+test('candidate promotion accepts percentage independently of the original research budget',async()=>{
+ const c={symbol:'BTCUSDT',signalMode:'DIRECTIONAL_WINDOW',capital:1000,budget:50,leverage:2};
+ window.futuraBacktest.state.mockResolvedValue({status:'DONE',resultId:'pct'});window.futuraBacktest.result=jest.fn().mockResolvedValue({id:'pct',runs:[],search:{passed:true,selectedId:'winner',ranking:[{id:'winner',config:c}]}});
+ await render();await act(async()=>button('3. Búsqueda automática').click());const unit=[...host.querySelectorAll('select')].find(s=>s.querySelector('option[value="PERCENT"]'));
+ await act(async()=>{unit.value='PERCENT';unit.dispatchEvent(new Event('change',{bubbles:true}));});
+ const input=[...host.querySelectorAll('input')].find(i=>i.value==='50'&&i.closest('.MuiFormControl-root')?.textContent.includes('Disponible por posición'));
+ expect(input).toBeTruthy();await act(async()=>{Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'10');input.dispatchEvent(new Event('input',{bubbles:true}));});
+ await act(async()=>input.dispatchEvent(new FocusEvent('focusout',{bubbles:true})));
+ await act(async()=>button('Crear alerta para este par').click());expect(mockCreateCandidate).toHaveBeenCalledWith(c,'pct',{unit:'PERCENT',amount:'10'});expect(c.budget).toBe(50);expect(window.futuraBacktest.start).not.toHaveBeenCalled();expect(host.textContent).toContain('capital 1000 USDT');
 });

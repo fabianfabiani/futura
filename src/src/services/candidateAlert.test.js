@@ -20,3 +20,9 @@ test.each(['stochastic','atr','bollinger'])('%s research filters cannot be promo
  expect(()=>candidateAlert({...config,technicalFilters:{[key]:{enabled:true}}},'test')).toThrow(/investigación/);
  expect(candidateAlert({...config,technicalFilters:{[key]:{enabled:false}}},'test').exclusiveSymbol).toBe('BTCUSDT');
 });
+
+test('exclusive budgets support percentages without mutating original research and reject invalid values',()=>{
+ const original={...config,budget:50,capital:1000};const p=candidateAlert(original,'r',{unit:'PERCENT',amount:'10,5'});
+ expect(p.strategy.budget).toEqual({unit:'PERCENT',amount:'10.5'});expect(p.research.config).toEqual(original);expect(original.budget).toBe(50);
+ for(const budget of [{unit:'PERCENT',amount:101},{unit:'USDT',amount:0},{unit:'USDT',amount:''},{unit:'OTHER',amount:5}])expect(()=>candidateAlert(original,'r',budget)).toThrow(/Presupuesto/);
+});

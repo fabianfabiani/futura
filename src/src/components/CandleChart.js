@@ -4,7 +4,7 @@ import ChartFrame from './ChartFrame';
 import {useTheme} from '@mui/material/styles';
 import {chartAppearance} from '../services/chartAppearance';
 import { persistChartPanes } from '../services/chartPanes';
-import { saveViewport, readViewport } from '../services/chartViewport';
+import { saveViewport, readViewport, latestViewport } from '../services/chartViewport';
 import { displayPrice } from '../services/displayNumbers';
 import MovableDialog from './MovableDialog';
 import ChartRuler from './ChartRuler';
@@ -39,11 +39,23 @@ function ChartCanvas({ expanded, height, symbol, prefs, position, markPrice, mar
   const [candles, setCandles] = useState(() => candleViews.get(viewKey) || []), [status, setStatus] = useState('Conectando…');
   const [hover, setHover] = useState(null), [olderBusy, setOlderBusy] = useState(false), [end, setEnd] = useState(false);
   const [fitOrders, setFitOrders] = useState(false);
-  const historyRequest = useRef(null), initial = useRef(true);
+  const historyRequest = useRef(null), initial = useRef(true), following = useRef(true), changingView = useRef(false), renderedCandles=useRef([]);
   const data = useMemo(() => ({ rsi: rsi(candles, prefs.rsiPeriod), stoch: stochastic(candles, prefs.stochPeriod, prefs.smooth, prefs.signal) }), [candles, prefs.rsiPeriod, prefs.stochPeriod, prefs.smooth, prefs.signal]);
 
   const candleRef = useRef(candles); candleRef.current = candles;
   const [visualOrder,setVisualOrder]=useState(null);
+  function latest(resetScale=true){
+    const view=api.current;if(!view||!candleRef.current.length)return;
+    const ts=view.chart.timeScale(),host=container.current;
+    const width=ts.width?.()||Math.max(100,(host?.clientWidth||885)-(view.chart.priceScale('right').width?.()||85));
+    const measured=[...(host?.parentElement?.querySelectorAll('[data-chart-order-label]')||[])].reduce((n,e)=>Math.max(n,e.getBoundingClientRect().width),0);
+    const labelWidth=measured||(position?230:0);
+    changingView.current=true;following.current=true;
+    ts.setVisibleLogicalRange(latestViewport(candleRef.current.length,ts.getVisibleLogicalRange(),width,labelWidth));
+    if(resetScale){setFitOrders(false);view.candle.applyOptions({autoscaleInfoProvider:undefined});view.chart.priceScale('right').applyOptions({autoScale:true});}
+    changingView.current=false;
+  }
+  const latestRef=useRef(latest);latestRef.current=latest;
   useEffect(() => {
     const stop = subscribeCandles(symbol, prefs.interval, {
       onData: (incoming, snapshot) => setCandles(old => {
@@ -65,7 +77,7 @@ function ChartCanvas({ expanded, height, symbol, prefs, position, markPrice, mar
       grid: { vertLines: { color: '#19212c' }, horzLines: { color: '#19212c' } },
       crosshair: { mode: CrosshairMode.Normal, vertLine: { visible: true, style: LineStyle.Dashed, width: 1, color: '#95a2b6' }, horzLine: { visible: true, style: LineStyle.Dashed, width: 1, color: '#95a2b6' } },
       localization: { locale: 'es-AR' },
-      timeScale: { lockVisibleTimeRangeOnResize: true, timeVisible: true, secondsVisible: false, rightOffset: 5, borderColor: '#293442' },
+      timeScale: { lockVisibleTimeRangeOnResize: true, timeVisible: true, secondsVisible: false, rightOffset: 0, shiftVisibleRangeOnNewBar:false, borderColor: '#293442' },
       rightPriceScale: { borderColor: '#293442', minimumWidth: 85 },
     });
     const candle = chart.addSeries(CandlestickSeries, { upColor: '#0ecb81', downColor: '#f6465d', wickUpColor: '#0ecb81', wickDownColor: '#f6465d', borderVisible: false, priceFormat: { type: 'custom', minMove: 0.00000001, formatter: price } });
@@ -80,13 +92,23 @@ function ChartCanvas({ expanded, height, symbol, prefs, position, markPrice, mar
     chart.subscribeCrosshairMove(event => setHover(event.seriesData.get(candle) || null));
     api.current = { chart, candle, volume, rs, k, d };
     lines.current = []; initial.current = true;
-    return () => {
+    const persist=()=>{
       if (!initial.current) {
         const scale = chart.priceScale('right');
         saveViewport(viewKey, chart.timeScale().getVisibleLogicalRange(), candleRef.current, scale.getVisibleRange(), scale.options().autoScale);
         candleViews.delete(viewKey); candleViews.set(viewKey, candleRef.current);
         if (candleViews.size > 20) candleViews.delete(candleViews.keys().next().value);
       }
+    };
+    const host=container.current;
+    const changed=()=>{if(!initial.current)following.current=false;};
+    for(const event of ['pointerdown','wheel','touchstart'])host.addEventListener(event,changed,{passive:true});
+    let resizing;
+    const resize=()=>{cancelAnimationFrame(resizing);resizing=requestAnimationFrame(()=>{if(following.current&&!initial.current)latestRef.current(false);});};
+    const observer=typeof ResizeObserver==='function'?new ResizeObserver(resize):null;observer?.observe(container.current);
+    const timer=setInterval(()=>{if(document.visibilityState!=='hidden')persist();},30000);
+    const hide=()=>{if(document.visibilityState==='hidden')persist();};document.addEventListener('visibilitychange',hide);
+    return()=>{persist();clearInterval(timer);document.removeEventListener('visibilitychange',hide);observer?.disconnect();cancelAnimationFrame(resizing);for(const event of ['pointerdown','wheel','touchstart'])host.removeEventListener(event,changed);
       stopPanes();if(api.current)api.current.disposed=true;api.current = null; chart.remove();
     };
   }, [prefs.volume, prefs.rsi, prefs.stochastic, viewKey]);
@@ -98,18 +120,26 @@ function ChartCanvas({ expanded, height, symbol, prefs, position, markPrice, mar
     const view = api.current;
     if (!view || !candles.length) return;
     const range = view.chart.timeScale().getVisibleLogicalRange();
+    const previous=renderedCandles.current;
+    changingView.current=true;
     view.candle.setData(candles);
     view.volume?.setData(candles.map(c => ({ time: c.time, value: c.volume, color: c.close >= c.open ? '#0ecb8170' : '#f6465d70' })));
     view.rs?.setData(data.rsi); view.k?.setData(data.stoch.k); view.d?.setData(data.stoch.d);
     if (initial.current) {
       const saved = readViewport(viewKey, candles);
-      view.chart.timeScale().setVisibleLogicalRange(saved?.range || { from: Math.max(0, candles.length - 100), to: candles.length + 5 });
-      if (saved?.autoScale === false && saved.priceRange?.from < saved.priceRange?.to) {
-        view.chart.priceScale('right').applyOptions({autoScale:false});
-        view.chart.priceScale('right').setVisibleRange(saved.priceRange);
+      if(saved&&!saved.recenter){
+        view.chart.timeScale().setVisibleLogicalRange(saved.range);following.current=false;
+        if(saved.autoScale===false&&saved.priceRange?.from<saved.priceRange?.to){view.chart.priceScale('right').applyOptions({autoScale:false});view.chart.priceScale('right').setVisibleRange(saved.priceRange);}
+      }else{
+        if(saved)view.chart.timeScale().setVisibleLogicalRange(saved.range);
+        latestRef.current();
       }
-      initial.current = false;
-    } else if (range && olderBusy) view.chart.timeScale().setVisibleLogicalRange(range);
+      initial.current=false;
+    }else if(range){
+      if(following.current)latestRef.current(false);
+      else{const offset=previous.length?candles.findIndex(c=>c.time===previous[0].time):0;view.chart.timeScale().setVisibleLogicalRange({from:range.from+Math.max(0,offset),to:range.to+Math.max(0,offset)});}
+    }
+    renderedCandles.current=candles;changingView.current=false;
   }, [candles, data, prefs.volume, prefs.rsi, prefs.stochastic, olderBusy, viewKey]);
 
   useEffect(() => {
@@ -128,6 +158,7 @@ function ChartCanvas({ expanded, height, symbol, prefs, position, markPrice, mar
 
   async function older() {
     if (olderBusy || !candles.length || end) return;
+    following.current=false;
     const controller = new AbortController(); historyRequest.current = controller;
     setOlderBusy(true);
     const oldest = candles[0].time;
@@ -149,7 +180,7 @@ function ChartCanvas({ expanded, height, symbol, prefs, position, markPrice, mar
       <Typography variant="caption" color={status === 'En vivo' ? 'success.main' : 'warning.main'} role="status">{status}</Typography>
       {shown && <Typography variant="caption" sx={{ fontVariantNumeric: 'tabular-nums' }}>{new Date(shown.time * 1000).toLocaleString('es-AR')} · A {price(shown.open)} · Máx {price(shown.high)} · Mín {price(shown.low)} · C {price(shown.close)}</Typography>}
       <Button size="small" disabled={olderBusy || !candles.length || end} onClick={older}>{olderBusy ? 'Cargando…' : end ? 'Inicio del historial' : 'Más historial'}</Button>
-      <Button size="small" onClick={() => api.current?.chart.timeScale().scrollToRealTime()}>Última vela</Button>
+      <Button size="small" onClick={() => latest()}>Última vela</Button>
       {position && <Button size="small" onClick={() => { setFitOrders(!fitOrders); api.current?.candle.priceScale().applyOptions({ autoScale: true }); }}>{fitOrders ? 'Ajustar a velas' : 'Ver todas las órdenes'}</Button>}
     </Box>
     <Box sx={{ position: 'relative',...(expanded?{flex:1,minHeight:180}:{}) }}>

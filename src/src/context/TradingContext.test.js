@@ -627,3 +627,14 @@ test('close sound is once per completed SIM position, never partial, reset or di
  await act(async()=>trading.closeSimulation(trading.positions[0].id));
  expect(tradeSound.playClose).toHaveBeenCalledTimes(1);
 });
+
+test('exclusive SIM percentage allocates 80 total from 800 once across entry and every grid level',async()=>{
+ await act(async()=>trading.setSettings({...trading.settings,mode:'SIMULATION',simulatedBalance:800,simulationFeePercent:0,slEnabled:true}));
+ const own={entryType:'MARKET',leverage:2,marginType:'CROSSED',budget:{unit:'PERCENT',amount:'10'},grid:{count:2,stepPercent:'1',factor:'2'},protection:{tpEnabled:false,slEnabled:true,tpPercent:'0',slPercent:'20'}};
+ mockMarketState={...marketAt(100),status:'connected',profiles:[{id:'exclusive',enabled:true,exclusiveSymbol:'BTCUSDT',strategy:own}]};
+ await act(async()=>root.render(<TradingProvider><Probe/></TradingProvider>));
+ await act(async()=>trading.openSimulation('LONG','BTCUSDT','ALERT',{profileId:'exclusive'}));expect(trading.positions).toHaveLength(1);
+ const p=trading.positions[0],plan=JSON.stringify(p.grid);expect(p.totalInitialMargin??p.grid.reduce((n,o)=>n+o.initialMargin,0)).toBeLessThanOrEqual(80.000001);
+ expect(p.usedInitialMargin+p.grid.reduce((n,o)=>n+o.initialMargin,0)).toBeCloseTo(80,5);
+ mockMarketState.profiles=[{...mockMarketState.profiles[0],strategy:{...own,budget:{unit:'USDT',amount:'200'}}}];await act(async()=>root.render(<TradingProvider><Probe/></TradingProvider>));expect(JSON.stringify(trading.positions[0].grid)).toBe(plan);
+});

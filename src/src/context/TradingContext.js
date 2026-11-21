@@ -229,7 +229,7 @@ export function TradingProvider({ children }) {
     const freeMargin = Math.max(0, base.simulatedBalance + realizedPnlRef.current + positionsRef.current.reduce((sum, p) =>
       sum + valueSimulation(p, market[p.symbol]?.price || p.currentPrice).pnl - p.usedInitialMargin, 0) - reservedMargin(positionsRef.current));
     let budget = gridBudget(s, s.simulatedBalance + realizedPnlRef.current - positionsRef.current.reduce((sum,p) => sum + entryFees(p), 0), freeMargin);
-    if(own)budget=percentageTradeBudget(Number(own.budget.amount),100,s.leverage,s.simulationFeePercent);
+    if(own){const cap=own.budget.unit==='PERCENT'?freeMargin*Number(own.budget.amount)/100:Number(own.budget.amount);s.entryMargin=cap;budget=percentageTradeBudget(cap,100,s.leverage,s.simulationFeePercent);}
     const wallet = s.simulatedBalance + realizedPnlRef.current - positionsRef.current.reduce((sum,p) => sum + entryFees(p), 0);
     if (origin === 'ALERT' && ['MARGIN_USDT', 'BALANCE_MARGIN_PERCENT'].includes(s.sizeUnit) && budget / s.leverage > wallet) {
       setLastMessage('El importe por operación supera el saldo.', true); return false;

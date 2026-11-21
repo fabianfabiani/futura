@@ -248,3 +248,11 @@ test('generated candidate is persisted OFF, reserves pair and cannot be duplicat
  await act(async()=>state.saveProfile({...saved,threshold:99},id));expect(state.profiles.find(p=>p.id===id).threshold).toBe(1);
  await act(async()=>state.deleteProfile(id));expect(state.isAlertEnabled({profileId:'legacy',symbol:'BTCUSDT'})).toBe(true);
 });
+
+test('exclusive budget edits persist while signal, original research and old fixed budgets stay unchanged',async()=>{
+ await mount();const c={symbol:'BTCUSDT',signalMode:'DIRECTIONAL_WINDOW',mode:'BOTH',windowMinutes:30,moveMin:1,minVolume:1000,orders:3,step:1,factor:1.2,budget:50,capital:1000,leverage:2,tp:0,sl:5,trailing:.65,callback:.1};let id;
+ await act(async()=>{id=state.createCandidateAlert(c,'r');});const before=state.profiles.find(p=>p.id===id);expect(before.strategy.budget).toEqual({unit:'USDT',amount:'50'});
+ await act(async()=>state.saveProfile({...before,threshold:99,research:{config:{budget:999}},strategy:{...before.strategy,leverage:125,budget:{unit:'PERCENT',amount:'10'}}},id));
+ const saved=JSON.parse(localStorage.getItem('fs-alert-profiles-v1')).find(p=>p.id===id);expect(saved.strategy.budget).toEqual({unit:'PERCENT',amount:'10'});expect(saved.strategy.leverage).toBe(2);expect(saved.research.config.budget).toBe(50);expect(saved.threshold).toBe(1);
+ await act(async()=>root.render(null));await mount();expect(state.profiles.find(p=>p.id===id).strategy.budget).toEqual({unit:'PERCENT',amount:'10'});
+});

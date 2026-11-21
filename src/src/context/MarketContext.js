@@ -3,7 +3,7 @@ import binance from '../services/binanceService';
 import alertSound from '../services/alertSound';
 import { loadHistoryCache, readSymbolHistory } from '../services/historyCache';
 
-import {candidateAlert, routedProfiles} from '../services/candidateAlert';
+import {candidateAlert, exclusiveBudget, routedProfiles} from '../services/candidateAlert';
 import {createClosedWindowScanner} from '../services/closedWindowScanner';
 import {createAlertScanner} from '../services/scannerWarmup';
 import { PROFILE_KEY, signalSettings, soundSettings } from '../services/alertProfiles';
@@ -36,15 +36,15 @@ export function MarketProvider({ children }) {
   const saveProfile = (value, id) => {
     const previous = currentProfiles();
     const savedExclusive=previous.find(p=>p.id===id&&p.exclusiveSymbol);
-    const rule = savedExclusive ? {...soundSettings(value)} : { ...signalSettings(value), ...soundSettings(value) };
+    const rule = savedExclusive ? {...soundSettings(value),strategy:{...savedExclusive.strategy,budget:exclusiveBudget(value.strategy?.budget||savedExclusive.strategy.budget)}} : { ...signalSettings(value), ...soundSettings(value) };
     const existing = previous.find(p => p.id === id);
     const number = Math.max(Number(localStorage.getItem('fs-alert-sequence') || 1), ...previous.map(p => Number(p.name.replace(/[^0-9]/g, '')) || 0)) + 1;
     const next = existing ? previous.map(p => p.id === id ? { ...p, ...rule } : p) : [...previous, { ...rule, id: Date.now() + '-' + Math.random(), name: 'Alerta ' + number, enabled: true }];
     setProfiles(next); if (!existing) localStorage.setItem('fs-alert-sequence', String(number));
     return existing?.id || next[next.length - 1].id;
   };
-  const createCandidateAlert = (config, sourceId) => {
-    const rule=candidateAlert(config,sourceId), previous=currentProfiles();
+  const createCandidateAlert = (config, sourceId, budget) => {
+    const rule=candidateAlert(config,sourceId,budget), previous=currentProfiles();
     if(previous.some(p=>p.exclusiveSymbol===rule.exclusiveSymbol))throw Error('Ya existe una alerta exclusiva para '+rule.exclusiveSymbol+'. Eliminá la anterior en Config. alertas antes de reemplazarla.');
     const id='backtest-'+Date.now()+'-'+Math.random();
     setProfiles([...previous,{...rule,...soundSettings(settingsRef.current),id,enabled:false}]);

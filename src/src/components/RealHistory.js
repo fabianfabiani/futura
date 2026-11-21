@@ -5,7 +5,7 @@ import {displayMoney,displayPrice} from '../services/displayNumbers';
 import OrderDetails from './OrderDetails';
 import {claimHistoryHighlight} from '../services/historyHighlight';
 export default function RealHistory({symbol,readHistory,onSelectSymbol,paginationTarget}){
- const [view,setView]=useState('cycles');const latestSeen=useRef(null);const [flash,setFlash]=useState(null);
+ const view='cycles';const latestSeen=useRef(null);const [flash,setFlash]=useState(null);
  useEffect(()=>{if(!flash)return;const timer=setTimeout(()=>setFlash(null),5000);return()=>clearTimeout(timer);},[flash]);
  const [data,setData]=useState(null),[error,setError]=useState(''),[busy,setBusy]=useState(false),[expanded,setExpanded]=useState({}),[page,setPage]=useState(0);
  useEffect(()=>{setPage(0);setExpanded({});},[symbol]);
@@ -33,7 +33,7 @@ export default function RealHistory({symbol,readHistory,onSelectSymbol,paginatio
  <Button size="small" disabled={busy||offset===0} onClick={()=>changePage(Math.max(0,Math.floor(offset/15)-1))}>Anteriores</Button>
  <Button size="small" disabled={busy||offset+15>=total} onClick={()=>changePage(Math.floor(offset/15)+1)}>Siguientes</Button>
  </Box>;
- return <Box><Box sx={{display:'flex',gap:1}}><Button onClick={()=>{setView('cycles');setPage(0);}}>Ciclos completos</Button><Button onClick={()=>{setView('realized');setPage(0);}}>Resultados realizados</Button></Box>
+ return <Box>
  <Typography variant="caption">La API recupera ventanas recientes de siete días y conserva los registros ya descargados. Los períodos no recuperados no equivalen a cero ganancias o pérdidas.</Typography>{paginationTarget?createPortal(pagination,paginationTarget):pagination}
  {error&&<Alert severity="error">{error}</Alert>}{visible?.limitReached&&<Alert severity="info">La consulta alcanzó el límite de recuperación. Se conservan los cierres verificados; no se reconstruyen ventanas incompletas.</Alert>}
  {view==='realized'?<Box><Typography variant="caption">Cada ejecución se contabiliza una vez, incluidos cierres parciales y comisiones. No sumar estos movimientos a los ciclos completos. Ciclo pendiente significa que falta reconstruir su entrada, no que el PnL sea desconocido.</Typography><Table size="small"><TableHead><TableRow>{['Fecha','Par','Ejecución / orden','PnL realizado','Comisión','Resultado USDT','Ciclo'].map(t=><TableCell key={t}>{t}</TableCell>)}</TableRow></TableHead><TableBody>{(visible?.realized||[]).map(r=><TableRow key={r.id}><TableCell>{new Date(r.closedAt).toLocaleString('es-AR')}</TableCell><TableCell><Button onClick={()=>onSelectSymbol?.(r.symbol)}>{r.symbol}</Button></TableCell><TableCell>{r.executionId} / {r.orderId}</TableCell><TableCell>{displayMoney(r.gross)}</TableCell><TableCell>{Object.entries(r.fees).map(([asset,n])=>displayMoney(n)+' '+asset).join(' · ')}</TableCell><TableCell>{displayMoney(r.net)}{r.pendingCost?' · costo pendiente':''}</TableCell><TableCell>{r.cycleId||'Abierto o pendiente de reconstrucción'}</TableCell></TableRow>)}</TableBody></Table></Box>:<Table stickyHeader size="small"><TableHead><TableRow>{['Par / lado','Apertura','Cierre','Cantidad','Entrada','Salida','Comisiones','Distancia %','PnL neto'].map(h=><TableCell key={h}>{h}</TableCell>)}</TableRow></TableHead><TableBody>

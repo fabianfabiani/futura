@@ -477,3 +477,12 @@ Esta etapa mantiene fijos los filtros durante la búsqueda; no optimiza todavía
 - Mantiene conciliación, límites del contrato, presupuesto, margen disponible, posición abierta, apalancamiento, cambio de configuración y parada del usuario. No se reenvían señales antiguas ni órdenes desconocidas.
 - Deduplicación durante diez minutos para cubrir toda la espera y evitar sobrescribir el diagnóstico con un reenvío tardío.
 - Sustituye la revalidación del disparador introducida en 1.3.47. Los cálculos de riesgo siguen usando datos actuales de Binance.
+
+## 1.3.49 — presupuesto de alertas exclusivas y vista del gráfico
+- Antes de crear una alerta desde un candidato, y en Config. alertas, se puede guardar el presupuesto total como USDT fijos o porcentaje del disponible. Por defecto se conserva el importe fijo de la prueba; no se migran ni modifican importes de alertas existentes.
+- El motor REAL existente fija el importe al preparar cada posición. SIM toma su propio disponible y congela el importe en la estrategia de esa posición. El presupuesto abarca entrada y reentradas, con la reserva de comisiones existente. No cambia posiciones abiertas ni el snapshot de investigación.
+- El formulario muestra capital y presupuesto originales como referencia; cambiar el presupuesto operativo no valida de nuevo ni modifica los resultados del backtesting.
+- La vista por símbolo/intervalo incorpora fecha local de última visita. Dentro de dos horas y el mismo día restaura desplazamiento y escala; vistas antiguas, sin fecha o de otro día vuelven al presente conservando el tramo horizontal y con autoescala vertical.
+- Última vela reserva 17% del ancho útil o el ancho necesario para las etiquetas, adaptable al panel y pantalla completa. El desplazamiento histórico activo se conserva al actualizar datos.
+- El selector de resultados distingue «Con candidato» en verde y «Sin candidato»; una prueba manual o un comparador incompleto no se presenta como aprobado.
+- Historial mantiene la tabla de operaciones cerradas sin los botones Ciclos completos / Resultados realizados. No se elimina información almacenada ni la contabilidad de ejecuciones.

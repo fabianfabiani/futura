@@ -90,3 +90,9 @@ test('comparator keeps per-variant limits, snapshots presets and saves incomplet
 });
 
 test('market activity shares research resource lock and cancellation ignores late results',async()=>{const {service:s,workers:w}=setup();const input={symbol:'BTCUSDT',start:'2026-09-01',end:'2026-09-02',minutes:30,threshold:3};s.activity(input);assert.equal(s.state().kind,'MARKET_ACTIVITY');assert.deepEqual(w[0].options.env,{});assert.throws(()=>s.start(base),/curso/);await s.cancel();w[0].emit('message',{type:'result',result:{bins:[]}});assert.equal(s.state().status,'CANCELED');assert.equal(s.results().length,0);s.activity(input);w[1].emit('message',{type:'result',result:{bins:[{hour:1}]}});assert.equal(s.state().status,'DONE');assert.deepEqual(s.activityResult().bins,[{hour:1}]);assert.equal(s.results().length,0);});
+
+test('saved result summaries distinguish approved candidates from unsuccessful and manual runs',()=>{
+ const {service:s,workers:w}=setup();
+ for(const entry of [{kind:'ROBUST_SEARCH',search:{passed:true}},{kind:'ROBUST_SEARCH',search:{passed:false}},{kind:'STRATEGY_COMPARISON',comparison:{passed:true,status:'COMPLETE',reason:'ok'}},{kind:'STRATEGY_COMPARISON',comparison:{passed:true,status:'INCOMPLETE',reason:'partial'}},{}]){s.start(base);w.at(-1).emit('message',{type:'result',result:{config:base,...entry}});}
+ assert.deepEqual(s.results().map(r=>r.candidatePassed),[undefined,false,true,false,true]);
+});

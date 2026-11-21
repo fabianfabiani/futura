@@ -541,3 +541,10 @@ test('trailing refuses unexplained external quantity changes during grid cancell
  f.client.snapshot=async()=>{const a=await snapshot();return changed?{...a,positions:a.positions.map(p=>({...p,quantity:String(Number(p.quantity)+1)}))}:a;};
  await f.orders.runTrailing();assert.equal(f.posts.filter(p=>p.reduceOnly==='true').length,0);assert.equal(trailing.list()[0].status,'REVIEW');
 });
+
+test('exclusive REAL percentage freezes total grid cap from available balance before entry',async()=>{
+ const f=fixture();f.state.available='800';f.config.budget={unit:'PERCENT',amount:'10'};f.config.grid.factor='2';
+ const signed=f.client.signed;let bracketReads=0;f.client.signed=async(path,...args)=>{if(path.endsWith('/leverageBracket')&&++bracketReads===2)f.state.available='400';return signed(path,...args);};
+ const result=await f.orders.executeAutomatic(f.config,f.signal,()=>{});assert.equal(f.posts.length,1);assert.equal(result.grid.levels.length,2);
+ const initialCost=Number(f.posts[0].quantity)*10.08;assert.ok(initialCost+Number(result.grid.remainingBudget)<=80.001);assert.ok(initialCost+Number(result.grid.remainingBudget)>79);assert.deepEqual(f.config.budget,{unit:'PERCENT',amount:'10'});
+});

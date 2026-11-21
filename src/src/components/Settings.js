@@ -1,3 +1,4 @@
+import ExclusiveBudget from './ExclusiveBudget';
 import TextField from './EditableField';
 import {VolatilityWatchSettings} from './VolatilityWatch';
 import React, { useEffect, useRef, useState } from 'react';
@@ -10,9 +11,11 @@ export default function Settings() {
   const { exclusiveError, settings, profiles, saveProfile, toggleProfile, deleteProfile, audioStatus, audioError, testSound } = useMarket();
   const [editing, setEditing] = useState(profiles?.[0]?.id || null);
   const [draft, setDraft] = useState({ ...settings, ...profiles?.[0], direction: profiles?.[0]?.direction || 'BOTH' });
+  const form=useRef(null);
   const [error, setError] = useState('');
   const signal = key => event => setDraft(old => ({ ...old, [key]: event.target.value }));
   const save = () => {
+    if(form.current?.querySelector('[data-numeric-invalid="true"]')){setError('Revisá los campos marcados antes de guardar.');return;}
     try { const id = saveProfile(draft, editing); if (id) setEditing(id); setError(''); setSaved(true); clearTimeout(saveTimer.current); saveTimer.current = setTimeout(() => setSaved(false), 3000); }
     catch (e) { setError(e.message); }
   };
@@ -23,7 +26,7 @@ export default function Settings() {
   const update = (key, value) => setDraft(old => ({ ...old, [key]: value }));
   const set = key => event => update(key, event.target.value);
   const test = type => testSound(type, draft);
-  return <><Paper sx={{ p: 2, maxWidth: 1040, mx: 'auto' }}>
+  return <><Paper ref={form} sx={{ p: 2, maxWidth: 1040, mx: 'auto' }}>
     <Box sx={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 2, mb: 1 }}>
       
       <Typography role="status" aria-live="polite" variant="caption" color="text.secondary"
@@ -44,7 +47,8 @@ export default function Settings() {
       <TextField size="small" label="Lista blanca" value={draft.whitelist} onChange={signal('whitelist')}
         placeholder="BTCUSDT, ETHUSDT, SOLUSDT" helperText="Estos pares omiten precio y volumen mínimos. Los demás pares siguen usando esos filtros. Todos deben cumplir la señal." multiline minRows={2} />
       </Box>
-      {draft.strategy&&<Typography variant="body2">Presupuesto {draft.strategy.budget.amount} USDT · {draft.strategy.leverage}x · CROSS. Órdenes {(draft.strategy.grid?.count||0)+1}, separación {draft.strategy.grid?.stepPercent||'—'}%, factor {draft.strategy.grid?.factor||'—'}. TP {draft.strategy.protection.tpEnabled?draft.strategy.protection.tpPercent+'%':'apagado'} · SL {draft.strategy.protection.slPercent}% · trailing {draft.strategy.protection.activationPercent||'apagado'} / {draft.strategy.protection.callbackPercent||'—'}%{draft.strategy.protection.maxHours!==undefined?` · duración máxima ${draft.strategy.protection.maxHours} h (requiere la app abierta)`:''}. Para cambiar la estrategia, generá otro candidato.</Typography>}
+      {draft.strategy&&<ExclusiveBudget value={draft.strategy.budget} onChange={budget=>setDraft(old=>({...old,strategy:{...old.strategy,budget}}))} research={draft.research?.config}/>}
+      {draft.strategy&&<Typography variant="body2">{draft.strategy.leverage}x · CROSS. Órdenes {(draft.strategy.grid?.count||0)+1}, separación {draft.strategy.grid?.stepPercent||'—'}%, factor {draft.strategy.grid?.factor||'—'}. TP {draft.strategy.protection.tpEnabled?draft.strategy.protection.tpPercent+'%':'apagado'} · SL {draft.strategy.protection.slPercent}% · trailing {draft.strategy.protection.activationPercent||'apagado'} / {draft.strategy.protection.callbackPercent||'—'}%{draft.strategy.protection.maxHours!==undefined?` · duración máxima ${draft.strategy.protection.maxHours} h (requiere la app abierta)`:''}. El presupuesto se aplica solo a posiciones nuevas; los demás parámetros conservan la estrategia del candidato.</Typography>}
     </Box>
     <Box sx={{ display: 'grid', gap: 1.5, minWidth: 0 }}>
       <Typography variant="subtitle1">Sonidos de alerta</Typography>
