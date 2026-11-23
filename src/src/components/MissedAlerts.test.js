@@ -45,3 +45,8 @@ test('entry warning disappears only after a newer account confirms the symbol is
  mockReal={account:{receivedAt:102,positions:[]}};act(()=>root.render(<AutomaticNotice/>));expect(host.textContent).toBe('');expect(mockAuto.records).toHaveLength(1);
  }finally{mockReal={};act(()=>root.unmount());}
 });
+
+
+test('queued entries are visible and clearing does not hide their later outcome',()=>{
+ localStorage.clear();const host=document.createElement('div'),root=createRoot(host);mockAuto={records:[{id:'queued',symbol:'ETHUSDT',status:'PROCESSING',message:'En cola',at:1}]};act(()=>root.render(<MissedAlerts/>));expect(host.textContent).toContain('En proceso');act(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Limpiar alertas').click());expect(host.textContent).toContain('ETHUSDT');mockAuto.records[0]={...mockAuto.records[0],status:'SKIPPED',message:'Fondos insuficientes'};act(()=>root.render(<MissedAlerts/>));expect(host.textContent).toContain('Fondos insuficientes');act(()=>root.unmount());
+});

@@ -7,9 +7,9 @@ const text=v=>`${v/S}.${String(v%S).padStart(36,'0')}`.replace(/\.?0+$/,'')||'0'
 function bracketsFor(response,symbol){
  const rows=(Array.isArray(response)?response:[response]).filter(r=>r?.symbol===symbol);
  if(rows.length!==1||!rows[0].brackets?.length)throw Error('No se pudieron verificar los límites de apalancamiento del par.');
- let floor=0n,previous=126;
+ let floor=0n,previous=Infinity;
  for(const b of rows[0].brackets){const lower=n(b.notionalFloor),upper=n(b.notionalCap);
-  if(lower!==floor||upper<=lower||!Number.isInteger(b.initialLeverage)||b.initialLeverage<1||b.initialLeverage>previous)throw Error('Tramos de apalancamiento inválidos.');floor=upper;previous=b.initialLeverage;
+  if(lower!==floor||upper<=lower||!Number.isSafeInteger(b.initialLeverage)||b.initialLeverage<1||b.initialLeverage>previous)throw Error('Tramos de apalancamiento inválidos.');floor=upper;previous=b.initialLeverage;
  }
  return rows[0].brackets;
 }

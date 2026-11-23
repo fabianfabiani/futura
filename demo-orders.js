@@ -83,7 +83,7 @@ function createDemoOrders({ client, journal, protection, trailing, dca, gridStor
     try {
       while (busy || manualWaiting || background) {
         try { check(); } catch (error) { error.automaticSkip = true; throw error; }
-        if (Date.now() - started >= 15000) throw Object.assign(Error('La alerta venció esperando al motor; no se envió una orden.'), {automaticSkip:true});
+        if (Date.now() - started >= 120000) throw Object.assign(Error('La alerta superó dos minutos esperando al motor; no se envió una orden.'), {automaticSkip:true});
         await new Promise(resolve => setTimeout(resolve, 25));
       }
       try { check(); } catch (error) { error.automaticSkip = true; throw error; }
@@ -590,14 +590,13 @@ function createDemoOrders({ client, journal, protection, trailing, dca, gridStor
     const diagnostic={symbol,requestedLeverage:config.leverage,marginType:config.marginType,attempts:[]};
     try {
       if(!Number.isInteger(config.leverage)||config.leverage<1||config.leverage>125)throw Error('Apalancamiento solicitado inválido.');
-      const current=await symbolSettings({symbol});
+      let current,inputs;
       const verifyFlat=async()=>{
         check();const [latest,pending]=await Promise.all([client.snapshot(),client.openOrders()]);
         if(!Array.isArray(pending.orders)||latest.positions.some(p=>p.symbol===symbol&&Number(p.quantity)!==0)||pending.orders.some(o=>o.symbol===symbol)||grid?.hasActive(symbol)||protection?.active(symbol))throw Error('No se cambia el apalancamiento/margen de un par con posición, órdenes o un ciclo activo.');
         check();return grid?grid.reserveAccount(latest):latest;
       };
-      account=await verifyFlat();
-      const inputs=await leveragePlan.readInputs(client,symbol);
+      [current,account,inputs]=await Promise.all([symbolSettings({symbol}),verifyFlat(),leveragePlan.readInputs(client,symbol)]);
       let selected,lastError;
       for(let leverage=config.leverage;leverage>=1;leverage--){
         try{selected=await leveragePlan.evaluate({client,inputs,account,config,side,leverage,confirmedCap:leverage===current.leverage?current.maxNotionalValue:undefined,validateQuantity});break;}
@@ -614,22 +613,22 @@ function createDemoOrders({ client, journal, protection, trailing, dca, gridStor
         verified=await symbolSettings({symbol});
         if(verified[field]!==value)throw Error('Binance no confirmó '+field+' para '+symbol+(failure?': '+failure.message:'.'));
       }
-      verified=await symbolSettings({symbol});
+      const [freshAccount,freshInputs,confirmed]=await Promise.all([verifyFlat(),leveragePlan.readInputs(client,symbol),symbolSettings({symbol})]);
+      verified=confirmed;
       if(verified.leverage!==selected.leverage||verified.marginType!==config.marginType)throw Error('Cambió la configuración del par antes de calcular la entrada.');
       diagnostic.confirmation='CONFIRMED';
       preferences.set({...preferences.get(),[symbol]:{requestedLeverage:config.leverage,effectiveLeverage:verified.leverage,marginType:verified.marginType,confirmedAt:Date.now()}});
       // Re-read both bracket and confirmed cap, fees, prices, balance and filters.
-      const freshAccount=await verifyFlat(),freshInputs=await leveragePlan.readInputs(client,symbol);
       const fixed={...config,budget:{unit:'USDT',amount:selected.budget}};
       const final=await leveragePlan.evaluate({client,inputs:freshInputs,account:freshAccount,config:fixed,side,leverage:verified.leverage,confirmedCap:verified.maxNotionalValue,validateQuantity});
       Object.assign(diagnostic,{exposureLimit:final.limit,estimatedExposure:final.exposure,result:'READY'});logLeverage(diagnostic);
       check();return {...fixed,leverage:verified.leverage,requestedLeverage:config.leverage,leverageDecision:final};
     }catch(error){logLeverage({...diagnostic,result:'SKIPPED',reason:error.message});throw error;}
   }
-  async function revalidateLeverage(config,symbol,side,entryQuantityCap){
+  async function revalidateLeverage(config,symbol,side,entryQuantityCap,freshAccount){
     if(!config.leverageDecision)return;
     try{
-      const [account,inputs,verified]=await Promise.all([client.snapshot(),leveragePlan.readInputs(client,symbol),symbolSettings({symbol})]);
+      const [account,inputs,verified]=await Promise.all([freshAccount||client.snapshot(),leveragePlan.readInputs(client,symbol),symbolSettings({symbol})]);
       if(verified.leverage!==config.leverage||verified.marginType!==config.marginType)throw Error('El apalancamiento/margen cambió antes del envío.');
       const result=await leveragePlan.evaluate({client,inputs,account:grid?grid.reserveAccount(account):account,config,side,leverage:verified.leverage,confirmedCap:verified.maxNotionalValue,entryQuantityCap,validateQuantity});
       if(entryQuantityCap&&decimal(result.entryQuantity)>decimal(entryQuantityCap))throw Error('La revalidación no puede aumentar la cantidad revisada.');
@@ -659,6 +658,7 @@ function createDemoOrders({ client, journal, protection, trailing, dca, gridStor
       const contract=contracts.symbols.find(c=>c.symbol===signal.symbol&&c.status==='TRADING'&&c.contractType==='PERPETUAL'&&c.quoteAsset==='USDT');
       if(!contract)throw Object.assign(Error('Contrato no disponible; alerta omitida.'),{automaticSkip:true});
       if(!signal.manual&&!previewOnly)config=await automaticSettings(config,signal.symbol,account,check,signal.side);
+      check.timing?.('settingsAt');
       const riskClient=config.entryType==='LIMIT'?{...client,markPrice:async()=>({markPrice:String(config.limitPrice)})}:client;
       const total=await sizeBudget(riskClient,account,contract,config.budget);
       let weight=SCALE,part=SCALE;
@@ -686,7 +686,7 @@ function createDemoOrders({ client, journal, protection, trailing, dca, gridStor
         const [latest,remote]=await Promise.all([client.snapshot(),client.openOrders()]);
         const slots=new Set([...latest.positions.map(p=>p.symbol),...remote.orders.map(o=>o.symbol),...(grid?.list()||[]).filter(g=>!['FINISHED','CANCELED'].includes(g.status)).map(g=>g.symbol)]);
         if(slots.has(signal.symbol)||slots.size>=config.maxOpenPositions)throw Object.assign(Error('Cambió la ocupación de cuenta; alerta omitida.'),{automaticSkip:true});
-        const final=await revalidateLeverage(config,signal.symbol,signal.side,quantity);
+        const final=await revalidateLeverage(config,signal.symbol,signal.side,quantity,latest);
         check();return final;
       };
       check.timing?.('preparedAt');
@@ -702,6 +702,7 @@ function createDemoOrders({ client, journal, protection, trailing, dca, gridStor
         const rest=format(decimal(total.budgetCap)-decimal(entryCap));
         try {
           check('GRID');
+          check.timing?.('gridStartedAt');
           const revision=credentialRevision?.()??0;
           const guard=()=>{check('GRID');if(revision!==(credentialRevision?.()??0))throw Error('Cambió la cuenta del grid.');};
           plan=await prepareGridWithCooldown(async()=>{
@@ -717,6 +718,7 @@ function createDemoOrders({ client, journal, protection, trailing, dca, gridStor
           }});
         }catch(error){throw Error('Entrada ejecutada; grid no activado. Revisá la posición protegida: '+error.message);}
       }
+      check.timing?.('gridCompletedAt');
       if(plan?.executionMode==='EXCHANGE'&&!['ACTIVE','FINISHED'].includes(plan.status))throw Error('Entrada confirmada; no se completó el grid en Binance: '+plan.message);
       return {entry,grid:plan};
     }catch(error){if(preflight&&!signal.manual)error.automaticSkip=true;throw error;}finally{if(!previewOnly)onOrderPlan({symbol:signal.symbol,levels:[]});busy=false;}

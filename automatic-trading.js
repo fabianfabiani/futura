@@ -71,7 +71,7 @@ function createAutomaticTrading({client,orders,store,credentialRevision=()=>0,no
   guard(token,true);const next=validateAutomaticConfig(config);
   session={...session,config:next,updatedAt:now()};return state();
  }
- async function signal(input={}){
+ async function acceptSignal(input={}){
   guard(input.token,true);const frozen=session;
   const a=input.alert,p=frozen.config.profiles.find(p=>p.id===a?.profileId);
   if(a&&typeof a.id==='string'&&a.id.length<=220&&/^[\p{L}\p{N}]{1,40}USDT$/u.test(a.symbol)&&Number.isSafeInteger(a.timestamp)&&a.timestamp>=frozen.armedAt&&a.timestamp<frozen.updatedAt){
@@ -86,7 +86,7 @@ function createAutomaticTrading({client,orders,store,credentialRevision=()=>0,no
   for(const [id,at] of seen)if(now()-at>600000)seen.delete(id);
   if(seen.has(a.id))return {status:'DUPLICATE',message:'Alerta ya procesada.'};
   seen.set(a.id,now());
-  const record={id:a.id,symbol:a.symbol,profileId:p.id,profileName:p.name,direction:a.type,at:now(),alertAt:a.timestamp,status:'PROCESSING',timings:{}};
+  const record={id:a.id,symbol:a.symbol,profileId:p.id,profileName:p.name,direction:a.type,at:now(),alertAt:a.timestamp,status:'PROCESSING',message:'En cola: esperando al motor de órdenes.',timings:{receivedAt:now()}};
   if(now()-a.timestamp>15000){save({...record,status:'SKIPPED',message:'La alerta venció esperando al motor (más de 15 segundos); no se envió una orden.'});return records()[0];}
   if(waitingSymbols.size>=50){const skipped={...record,status:'SKIPPED',message:'Cola automática completa (50 pares); no se envió una orden.'};save(skipped);return skipped;}
   if(waitingSymbols.has(a.symbol)){const skipped={...record,status:'SKIPPED',message:'Este par ya tiene una entrada automática en curso o en cola.'};save(skipped);return skipped;}
@@ -95,18 +95,20 @@ function createAutomaticTrading({client,orders,store,credentialRevision=()=>0,no
   const task=new Promise(resolve=>finish=resolve);activeTask=task;
   if(previous)await previous;
   busy=true;
+  record.timings.startedAt=now();record.timings.queueMs=now()-record.at;record.message='Validando entrada, presupuesto y límites de Binance.';
   try{
+   save(record);
    // Acceptance freezes the signal trigger. Market/risk checks still use fresh
    // exchange data in executeAutomatic; do not calculate a different trigger here.
    const check=(stage)=>{try{
     guard(frozen.token,stage==='GRID');
     if(stage==='GRID')return;
     if(session!==frozen)throw Error('Cambió la configuración mientras la señal esperaba.');
-    const maxAge=p.exclusiveSymbol?15000:120000;
-    if(now()-a.timestamp>maxAge)throw Error(p.exclusiveSymbol?'La vela de la alerta exclusiva venció; se esperan señales nuevas.':'La señal superó dos minutos en cola; no se envió una orden.');
+    const maxAge=120000;
+    if(now()-a.timestamp>maxAge)throw Error('La señal superó dos minutos en cola o preparación; no se envió una orden.');
    }catch(error){if(stage!=='GRID')error.automaticSkip=true;throw error;}};
    record.acceptedSignal={at:a.timestamp,change,price,volume,side:a.type};
-   check.timing=stage=>{if(['preparedAt','sentAt','acknowledgedAt'].includes(stage))record.timings[stage]=now();};
+   check.timing=stage=>{if(['preparedAt','sentAt','acknowledgedAt','settingsAt','gridStartedAt','gridCompletedAt'].includes(stage))record.timings[stage]=now();};
    check();
    const result=await orders.executeAutomatic(p.strategy?{...p.strategy,maxOpenPositions:frozen.config.maxOpenPositions}:frozen.config,{symbol:a.symbol,side:a.type==='LONG'?'BUY':'SELL',id:a.id},check);
    const completed={...record,completedAt:now(),durationMs:now()-record.at,status:'DONE',message:'Entrada confirmada'+(result.grid?' y grid activado.':'.'),orderId:result.entry.id,gridId:result.grid?.id};save(completed);return completed;
@@ -114,6 +116,16 @@ function createAutomaticTrading({client,orders,store,credentialRevision=()=>0,no
    const failed={...record,completedAt:now(),durationMs:now()-record.at,status:e.automaticSkip?'SKIPPED':'REVIEW',message:e.message};save(failed);
    return failed; // A symbol failure does not revoke the account-wide session.
   }finally{busy=false;waitingSymbols.delete(a.symbol);if(activeTask===task)activeTask=null;finish();}
+ }
+ // Validation failures must be durable too: previously they escaped before save(record).
+ async function signal(input={}){
+  try{return await acceptSignal(input);}catch(error){
+   const a=input.alert;
+   if(a&&typeof a.id==='string'&&a.id.length<=220&&typeof a.symbol==='string'&&/^[\p{L}\p{N}]{1,40}USDT$/u.test(a.symbol)&&!records().some(r=>r.id===a.id)){
+    save({id:a.id,symbol:a.symbol,profileId:a.profileId,profileName:session?.config.profiles.find(p=>p.id===a.profileId)?.name||a.profileName,direction:a.type,at:now(),alertAt:a.timestamp,status:'SKIPPED',message:error.message,phase:'ACCEPTANCE'});
+   }
+   throw error;
+  }
  }
  return {arm,stop,state,pulse,signal,update};
 }

@@ -8,6 +8,8 @@ export function AutomaticTradingProvider({children}){
  const {settings}=useTrading(),market=useMarket(),account=useRealAccount();
  const [enabled,setEnabled]=useState(false),[busy,setBusy]=useState(false),[message,setMessage]=useState(''),[records,setRecords]=useState([]);
  const [activationError,setActivationError]=useState('');
+ const [deliveryErrors,setDeliveryErrors]=useState(()=>{try{const rows=JSON.parse(localStorage.getItem('fs-automatic-delivery-errors-v1')||'[]');return Array.isArray(rows)?rows.filter(r=>Date.now()-r.at<10*86400000).slice(0,500):[];}catch{return [];}});
+ useEffect(()=>{try{localStorage.setItem('fs-automatic-delivery-errors-v1',JSON.stringify(deliveryErrors));}catch{}},[deliveryErrors]);
  const [noticeSince,setNoticeSince]=useState(()=>Date.now());
  const clearNotice=()=>{setNoticeSince(Date.now());setMessage('');setActivationError('');};
  const token=useRef(null),mounted=useRef(true),arming=useRef(false),generation=useRef(0),queue=useRef([]),processing=useRef(false),seen=useRef(new Set());
@@ -60,10 +62,11 @@ export function AutomaticTradingProvider({children}){
   if(processing.current)return;processing.current=true;
   try{while(queue.current.length&&token.current&&token.current.signature===current.current.signature&&current.current.connected&&current.current.scanning){
    const active=token.current,a=queue.current.shift();if(a.timestamp<active.at)continue;
+   setRecords(old=>[{id:a.id,symbol:a.symbol,profileName:a.profileName,profileId:a.profileId,direction:a.type,at:Date.now(),status:'PROCESSING',message:'Enviando señal al motor; esperando confirmación.'},...old.filter(r=>r.id!==a.id)].slice(0,500));
    void call('automaticSignal',{token:active.value,alert:a}).then(r=>{
     if(!mounted.current||active!==token.current)return;
-    setRecords(old=>[r,...old.filter(x=>x.id!==r.id)].slice(0,500));setMessage(`${a.symbol}: ${r.message}`);current.current.account.refresh();
-   }).catch(e=>{if(mounted.current&&active===token.current)setMessage(`${a.symbol}: ${e.message}`);});
+    setRecords(old=>[r,...old.filter(x=>x.id!==r.id)].slice(0,500));setMessage(`${a.symbol}: ${r.message}`);if(['DONE','REVIEW'].includes(r.status))current.current.account.refresh();
+   }).catch(e=>{if(mounted.current&&active===token.current){setMessage(`${a.symbol}: ${e.message}`);setDeliveryErrors(old=>[{id:a.id,symbol:a.symbol,profileName:a.profileName,profileId:a.profileId,direction:a.type,at:Date.now(),status:'REVIEW',message:'La comunicación no confirmó el resultado: '+e.message+'. No se repite la señal automáticamente.'},...old.filter(r=>r.id!==a.id)].slice(0,500));setRecords(old=>old.filter(r=>r.id!==a.id));}});
   }}finally{processing.current=false;}
  }
  useEffect(()=>{
@@ -76,7 +79,7 @@ export function AutomaticTradingProvider({children}){
   if(seen.current.size>2000)seen.current=new Set((market.alerts||[]).map(a=>a.id));
   process();
  },[market.alerts,enabled]); // eslint-disable-line react-hooks/exhaustive-deps
- const value=useMemo(()=>({enabled,paused:enabled&&(!current.current.connected||!config||token.current?.signature!==signature),busy,message,activationError,records,config,error,arm,stop,noticeSince,clearNotice}),[enabled,busy,message,activationError,records,signature,error,noticeSince,market.status]); // eslint-disable-line react-hooks/exhaustive-deps
+ const value=useMemo(()=>({enabled,paused:enabled&&(!current.current.connected||!config||token.current?.signature!==signature),busy,message,activationError,records:[...records,...deliveryErrors.filter(r=>!records.some(x=>x.id===r.id))].sort((a,b)=>b.at-a.at).slice(0,500),config,error,arm,stop,noticeSince,clearNotice}),[enabled,busy,message,activationError,records,deliveryErrors,signature,error,noticeSince,market.status]); // eslint-disable-line react-hooks/exhaustive-deps
  return <C.Provider value={value}>{children}</C.Provider>;
 }
 export const useAutomaticTrading=()=>useContext(C);

@@ -159,3 +159,18 @@ test('accepted ordinary signal cannot be sent after its bounded queue lifetime',
  const f=fixture(),session=await f.engine.arm(config());f.orders.executeAutomatic=async(c,s,check)=>{f.advance(120001);f.engine.pulse({token:session.token});check();f.calls.push(s);return {entry:{id:'never'}};};
  const result=await f.engine.signal({token:session.token,alert:f.alert()});assert.equal(result.status,'SKIPPED');assert.match(result.message,/dos minutos/);assert.equal(f.calls.length,0);
 });
+
+
+test('all well-identified rejected signals are durably listed before acceptance',async()=>{
+ for(const patch of [{profileId:'disabled'},{change:1},{type:'LONG'},{signalMode:'CLOSED_WINDOW',closedAt:1}]){
+  const f=fixture(),c=config();if(patch.closedAt)c.profiles[0]={...c.profiles[0],exclusiveSymbol:'BTCUSDT',signalMode:'CLOSED_WINDOW',strategy:config()},c.reservedSymbols=['BTCUSDT'];
+  const session=await f.engine.arm(c),a={...f.alert(),...patch};await assert.rejects(f.engine.signal({token:session.token,alert:a}));assert.equal(f.calls.length,0);assert.equal(f.store.get()[0].id,a.id);assert.equal(f.store.get()[0].status,'SKIPPED');assert.ok(f.store.get()[0].message);
+ }
+});
+test('fresh exclusive candles survive a burst queue longer than 15 seconds and dispatch once',async()=>{
+ const f=fixture(),c=config();f.advance(20000);c.profiles.push({...c.profiles[0],id:'exclusive',exclusiveSymbol:'ETHUSDT',signalMode:'CLOSED_WINDOW',strategy:config()});c.reservedSymbols=['ETHUSDT'];
+ const session=await f.engine.arm(c);let release;f.orders.executeAutomatic=async(c,s,check)=>{check();f.calls.push(s);if(f.calls.length===1)await new Promise(r=>release=r);return {entry:{id:s.id}};};
+ const first=f.engine.signal({token:session.token,alert:f.alert()}),a={...f.alert('exclusive'),symbol:'ETHUSDT',profileId:'exclusive',signalMode:'CLOSED_WINDOW',closedAt:119999};
+ const second=f.engine.signal({token:session.token,alert:a});assert.equal(f.store.get()[0].status,'PROCESSING');assert.match(f.store.get()[0].message,/cola/);
+ f.advance(30000);f.engine.pulse({token:session.token});release();await first;const result=await second;assert.equal(result.status,'DONE');assert.equal(result.timings.queueMs,30000);assert.equal(f.calls.length,2);assert.equal(f.calls.filter(x=>x.id==='exclusive').length,1);
+});

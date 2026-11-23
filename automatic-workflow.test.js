@@ -335,7 +335,7 @@ test('pre-dispatch network failure is skipped without classifying it as an uncer
 test('entry timings distinguish preparation, POST dispatch and exchange response',async()=>{
  const f=fixture();const stages=[],check=()=>{};check.timing=stage=>stages.push(stage);
  await f.orders.executeAutomatic({...f.config,grid:null},f.signal,check);
- assert.deepEqual(stages,['preparedAt','sentAt','acknowledgedAt']);assert.equal(f.posts.length,1);
+ assert.deepEqual(stages,['settingsAt','preparedAt','sentAt','acknowledgedAt','gridCompletedAt']);assert.equal(f.posts.length,1);
 });
 
 
@@ -547,4 +547,20 @@ test('exclusive REAL percentage freezes total grid cap from available balance be
  const signed=f.client.signed;let bracketReads=0;f.client.signed=async(path,...args)=>{if(path.endsWith('/leverageBracket')&&++bracketReads===2)f.state.available='400';return signed(path,...args);};
  const result=await f.orders.executeAutomatic(f.config,f.signal,()=>{});assert.equal(f.posts.length,1);assert.equal(result.grid.levels.length,2);
  const initialCost=Number(f.posts[0].quantity)*10.08;assert.ok(initialCost+Number(result.grid.remainingBudget)<=80.001);assert.ok(initialCost+Number(result.grid.remainingBudget)>79);assert.deepEqual(f.config.budget,{unit:'PERCENT',amount:'10'});
+});
+
+
+test('ETH-style 150x bracket remains valid when requested leverage is only 10x',async()=>{
+ const f=fixture(true,'ETHUSDT');f.state.brackets=[{initialLeverage:150,notionalFloor:'0',notionalCap:'1000000'},{initialLeverage:20,notionalFloor:'1000000',notionalCap:'2000000'}];
+ await f.orders.executeAutomatic(f.config,f.signal,()=>{});assert.equal(f.posts.filter(p=>p.type==='MARKET').length,1);assert.equal(f.state.leverage,10);assert.equal(f.grids()[0].status,'ACTIVE');
+});
+test('leverage bracket validation still rejects broken bounds and nondecreasing risk tiers',()=>{
+ const {bracketsFor}=require('./leverage-plan');for(const brackets of [[{initialLeverage:150,notionalFloor:'1',notionalCap:'10'}],[{initialLeverage:150,notionalFloor:'0',notionalCap:'0'}],[{initialLeverage:20,notionalFloor:'0',notionalCap:'10'},{initialLeverage:150,notionalFloor:'10',notionalCap:'20'}]])assert.throws(()=>bracketsFor([{symbol:'ETHUSDT',brackets}],'ETHUSDT'));
+});
+
+test('independent preflight reads overlap without sending G1 before account validation', {timeout:2000},async()=>{
+ const f=fixture(),snapshot=f.client.snapshot,signed=f.client.signed;let reads=0,release,overlapped=false;
+ f.client.snapshot=async()=>{if(++reads===2)await new Promise(r=>release=r);return snapshot();};
+ f.client.signed=async(path,...args)=>{if(path.endsWith('/leverageBracket')&&release){assert.equal(f.posts.length,0);overlapped=true;release();release=null;}return signed(path,...args);};
+ await f.orders.executeAutomatic(f.config,f.signal,()=>{});assert.equal(overlapped,true);assert.equal(f.posts.filter(p=>p.type==='MARKET').length,1);
 });

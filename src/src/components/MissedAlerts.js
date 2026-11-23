@@ -17,12 +17,12 @@ export function AutomaticNotice(){
 export default function MissedAlerts(){
  const {records=[],clearNotice}=useAutomaticTrading();
  const [hidden,setHidden]=useState(()=>{try{const ids=JSON.parse(localStorage.getItem('fs-hidden-missed-alerts')||'[]');return Array.isArray(ids)?ids:[];}catch{return [];}});
- const clear=()=>{clearNotice?.();const ids=records.map(r=>r.id);setHidden(ids);try{localStorage.setItem('fs-hidden-missed-alerts',JSON.stringify(ids));}catch{}};
- const rows=[...records].filter(r=>!hidden.includes(r.id)&&['SKIPPED','REVIEW'].includes(r.status)).sort((a,b)=>b.at-a.at);
+ const clear=()=>{clearNotice?.();const ids=records.filter(r=>r.status!=='PROCESSING').map(r=>r.id);setHidden(ids);try{localStorage.setItem('fs-hidden-missed-alerts',JSON.stringify(ids));}catch{}};
+ const rows=[...records].filter(r=>!hidden.includes(r.id)&&['SKIPPED','REVIEW','PROCESSING'].includes(r.status)).sort((a,b)=>b.at-a.at);
  return <Paper sx={{p:2}}><Typography variant="h5" sx={{mb:1}}>Alertas no ejecutadas</Typography>
  <Button onClick={clear} >Limpiar alertas</Button>
- <Typography variant="body2" color="text.secondary" sx={{mb:2}}>Registro del automático REAL · últimos 500 intentos visibles; diagnóstico conservado durante 10 días. Omitida significa que no se envió la entrada. Revisar puede incluir una entrada ejecutada con un problema posterior.</Typography>
- <Box sx={{overflowX:'auto'}}><Table size="small"><TableHead><TableRow>{['Fecha y hora','Par','Perfil','Dirección','Estado','Motivo'].map(h=><TableCell key={h}>{h}</TableCell>)}</TableRow></TableHead><TableBody>{rows.map(r=><TableRow key={r.id}><TableCell sx={{whiteSpace:'nowrap'}}>{new Date(r.at).toLocaleString('es-AR')}</TableCell><TableCell>{r.symbol}</TableCell><TableCell>{r.profileName||'—'}</TableCell><TableCell>{r.direction||'—'}</TableCell><TableCell sx={{color:r.status==='REVIEW'?'error.main':'warning.main'}}>{r.status==='REVIEW'?'Revisar':'Omitida'}</TableCell><TableCell>{r.message}</TableCell></TableRow>)}</TableBody></Table></Box>
+ <Typography variant="body2" color="text.secondary" sx={{mb:2}}>Registro del automático REAL · últimos 500 intentos visibles; diagnóstico conservado durante 10 días. En proceso muestra las señales en cola o en preparación. Omitida significa que no se envió la entrada. Revisar puede incluir una entrada ejecutada con un problema posterior.</Typography>
+ <Box sx={{overflowX:'auto'}}><Table size="small"><TableHead><TableRow>{['Fecha y hora','Par','Perfil','Dirección','Estado','Motivo'].map(h=><TableCell key={h}>{h}</TableCell>)}</TableRow></TableHead><TableBody>{rows.map(r=><TableRow key={r.id}><TableCell sx={{whiteSpace:'nowrap'}}>{new Date(r.at).toLocaleString('es-AR')}</TableCell><TableCell>{r.symbol}</TableCell><TableCell>{r.profileName||'—'}</TableCell><TableCell>{r.direction||'—'}</TableCell><TableCell sx={{color:r.status==='REVIEW'?'error.main':'warning.main'}}>{r.status==='REVIEW'?'Revisar':r.status==='PROCESSING'?'En proceso':'Omitida'}</TableCell><TableCell>{r.message}</TableCell></TableRow>)}</TableBody></Table></Box>
  {!rows.length&&<Typography sx={{mt:2}} color="text.secondary">No hay alertas omitidas ni pendientes de revisión en el registro disponible.</Typography>}
  </Paper>;
 }
