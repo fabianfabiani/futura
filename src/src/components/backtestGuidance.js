@@ -9,7 +9,7 @@ export const definitions={
  slowHours:'Ventana usada para Lento: alcanza la subida mínima aquí, pero no en la ventana rápida.',
  cooldown:'Minutos de espera después de cerrar antes de permitir una nueva entrada; una señal persistente no dispara entradas repetidas.',
  capital:'Capital inicial ficticio de cada escenario. No utiliza el saldo real de Binance.',
- budget:'Presupuesto total del ciclo, repartido entre G1 y las reentradas, con reserva estimada para comisiones.',
+ budget:'Presupuesto total del ciclo, repartido entre G1 y las reentradas, con reserva estimada para comisiones. USDT mantiene un importe fijo. Porcentaje usa el capital restante al abrir cada ciclo y mantiene ese importe hasta cerrarlo.',
  leverage:'Apalancamiento simulado. No se optimiza ni modifica Binance.',
  orders:'Cantidad total de órdenes, incluyendo la entrada G1. Tres órdenes son G1 y dos reentradas.',
  step:'Separación porcentual entre niveles del grid desde la primera entrada. La búsqueda prueba separaciones con incrementos de 0,1.',

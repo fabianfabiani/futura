@@ -292,13 +292,13 @@ test.each([true,false])('candidate result is beside the mode selector, with no o
  const row=button('Búsqueda individual').parentElement;expect(row.textContent).toContain(label);expect(row.textContent).toContain('Comparador');expect(host.textContent).not.toContain('Old completion strip');
 });
 
-test('candidate promotion accepts percentage independently of the original research budget',async()=>{
- const c={symbol:'BTCUSDT',signalMode:'DIRECTIONAL_WINDOW',capital:1000,budget:50,leverage:2};
+test('candidate promotion uses saved candidate budget without a redundant editor',async()=>{
+ const c={symbol:'BTCUSDT',signalMode:'DIRECTIONAL_WINDOW',capital:1000,budget:10,budgetMode:'PERCENT',leverage:2};
  window.futuraBacktest.state.mockResolvedValue({status:'DONE',resultId:'pct'});window.futuraBacktest.result=jest.fn().mockResolvedValue({id:'pct',runs:[],search:{passed:true,selectedId:'winner',ranking:[{id:'winner',config:c}]}});
- await render();await act(async()=>button('3. Búsqueda automática').click());const unit=[...host.querySelectorAll('select')].find(s=>s.querySelector('option[value="PERCENT"]'));
- await act(async()=>{unit.value='PERCENT';unit.dispatchEvent(new Event('change',{bubbles:true}));});
- const input=[...host.querySelectorAll('input')].find(i=>i.value==='50'&&i.closest('.MuiFormControl-root')?.textContent.includes('Disponible por posición'));
- expect(input).toBeTruthy();await act(async()=>{Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'10');input.dispatchEvent(new Event('input',{bubbles:true}));});
- await act(async()=>input.dispatchEvent(new FocusEvent('focusout',{bubbles:true})));
- await act(async()=>button('Crear alerta para este par').click());expect(mockCreateCandidate).toHaveBeenCalledWith(c,'pct',{unit:'PERCENT',amount:'10'});expect(c.budget).toBe(50);expect(window.futuraBacktest.start).not.toHaveBeenCalled();expect(host.textContent).toContain('capital 1000 USDT');
+ await render();await act(async()=>button('3. Búsqueda automática').click());
+ expect(host.textContent).not.toContain('Presupuesto total del grid');
+ await act(async()=>button('Crear alerta para este par').click());expect(mockCreateCandidate).toHaveBeenCalledWith(c,'pct',{unit:'PERCENT',amount:'10'});expect(window.futuraBacktest.start).not.toHaveBeenCalled();expect(host.textContent).toContain('capital 1000 USDT');
+});
+test('saved percentage budget reaches manual simulation and survives navigation',async()=>{
+ localStorage.setItem('fs-backtest-draft-v1',JSON.stringify({budgetMode:'PERCENT',budget:10}));await render();await manual();await act(async()=>button('Hacer backtesting').click());expect(window.futuraBacktest.start.mock.calls[0][0]).toMatchObject({budgetMode:'PERCENT',budget:10});
 });

@@ -108,3 +108,9 @@ test('continuation robust search preserves strategy through training, neighbors,
  const result=await searchRobust(bars(validateConfig(c)),[],c,search,()=>{},{evaluate:(cfg,segment)=>{seen.push({strategy:cfg.entryStrategy,segment});return {net:10,returnPercent:1,drawdown:1,trades:30,exhaustions:0,paths:[]};},detail:cfg=>({config:cfg,runs:[],limitations:[]})});
  assert.ok(seen.length>3);assert.ok(seen.every(x=>x.strategy===c.entryStrategy));assert.equal(seen.filter(x=>x.segment==='test').length,1);assert.equal(seen.at(-1).segment,'test');assert.equal(result.config.entryStrategy,c.entryStrategy);assert.ok(result.search.ranking.every(x=>x.config.entryStrategy===c.entryStrategy));
 });
+
+test('search candidates preserve percentage sizing without changing sampling',()=>{
+ const fixed=validateConfig(base),percent=validateConfig({...base,budgetMode:'PERCENT',budget:10});
+ const a=candidates(fixed,validateSearch(fixed,search)),b=candidates(percent,validateSearch(percent,search));
+ assert.equal(a.configs.length,b.configs.length);assert.deepEqual(a.configs.map(c=>c.orders),b.configs.map(c=>c.orders));assert.ok(b.configs.every(c=>c.budgetMode==='PERCENT'&&c.budget===10));
+});

@@ -486,3 +486,12 @@ Esta etapa mantiene fijos los filtros durante la búsqueda; no optimiza todavía
 - Última vela reserva 17% del ancho útil o el ancho necesario para las etiquetas, adaptable al panel y pantalla completa. El desplazamiento histórico activo se conserva al actualizar datos.
 - El selector de resultados distingue «Con candidato» en verde y «Sin candidato»; una prueba manual o un comparador incompleto no se presenta como aprobado.
 - Historial mantiene la tabla de operaciones cerradas sin los botones Ciclos completos / Resultados realizados. No se elimina información almacenada ni la contabilidad de ejecuciones.
+
+
+## 1.3.50 — Presupuesto compuesto y resumen de backtesting
+
+- Datos comunes permite USDT fijos o porcentaje del capital restante. El porcentaje se calcula una vez al abrir cada ciclo, después de resultados y costos anteriores; las reentradas conservan la asignación original. Cada escenario y segmento independiente comienza con su capital inicial, sin transferir resultados entre ajuste, validación y prueba final.
+- Los perfiles y resultados anteriores conservan el modo fijo. Búsqueda individual y comparador reutilizan el mismo motor y conservan su selección y límites actuales.
+- Resultados elimina el editor duplicado de presupuesto, ordena los parámetros junto al selector y muestra un resumen del escenario elegido: presupuesto, resultado total (incluye posiciones abiertas valoradas), rendimiento sobre capital inicial y fechas efectivamente simuladas. Las alertas se crean desde la configuración guardada del candidato y siguen siendo editables en Config. alertas.
+- Alertas incorpora los avisos informativos de alta volatilidad Nivel 1/2/3. El historial persiste separado de los pendientes reconocidos: hasta 1.000 avisos de los últimos 30 días. Reconocer un aviso no borra su historial; Limpiar en Alertas sí lo elimina. No modifica el enrutamiento de órdenes ni la detección/deduplicación existente.
+- Verificación automatizada de capitalización LONG/SHORT, pérdidas, presupuesto fijo, asignaciones del grid, límites porcentuales, búsqueda/comparador, interfaz y persistencia de avisos. Pruebas aisladas sin enviar órdenes reales.

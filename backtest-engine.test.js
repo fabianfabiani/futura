@@ -204,3 +204,26 @@ test('floating loss is distinct from a profitable realized close',()=>{
  const r=shortRun([[100],[100,100,90,95],[95,102,95,101]],{orders:1},'LONG','OLHC');
  assert.ok(r.metrics.net>0);assert.ok(r.metrics.worstFloatingLoss>0);assert.ok(Math.abs(r.metrics.worstFloatingLossPercent-2)<1e-8);assert.equal(r.openPosition,null);
 });
+
+
+test('percentage budgets compound completed cycles for LONG and SHORT; fixed budgets remain unchanged',()=>{
+ for(const side of ['LONG','SHORT'])for(const outcome of ['win','loss']){
+  const run=mode=>{const c=config({budgetMode:mode,budget:mode==='PERCENT'?10:100,orders:1,tp:10,sl:10}),rows=Array.from({length:6},(_,i)=>candle(c.startTime+i*MINUTE,100,...(i%2?(side==='LONG')===(outcome==='win')?[111,100,100]:[100,89,100]:[100,100,100]))),sig=rows.map((_,i)=>i%2?null:{...signal,side});return simulate(rows,[],c,'FAST','OHLC',sig);};
+  const fixed=run('USDT'),compound=run('PERCENT'),rate=outcome==='win'?.02:-.02;
+  assert.equal(compound.metrics.trades,3);
+  assert.ok(Math.abs(compound.metrics.finalCapital-1000*(1+rate)**3)<1e-7);
+  assert.ok(Math.abs(fixed.metrics.finalCapital-(1000+1000*rate*3))<1e-7);
+ }
+});
+test('budget mode validates percentage bounds independently of capital; legacy is fixed',()=>{
+ assert.equal(config().budgetMode,'USDT');assert.doesNotThrow(()=>config({capital:5,budgetMode:'PERCENT',budget:10}));
+ for(const patch of [{budgetMode:'OTHER'},{budgetMode:'PERCENT',budget:101},{budgetMode:'PERCENT',budget:0}])assert.throws(()=>config(patch));
+});
+test('percentage grid freezes allocations through adverse prices and fees',()=>{
+ const r=shortRun([[100],[100,100,100,100],[100,100,95,95]],{budgetMode:'PERCENT',budget:10,orders:3,factor:2,step:2,tp:0,fee:.05});
+ assert.equal(r.openPosition.levels,3);
+ const fills=r.openPosition.fills;assert.equal(fills.length,3);
+ // Prices change, but the planned notional weights stay 1:2:4.
+ const amounts=fills.map(f=>f.price*f.quantity);
+ assert.ok(Math.abs(amounts[1]/amounts[0]-2)<1e-8);assert.ok(Math.abs(amounts[2]/amounts[0]-4)<1e-8);
+});

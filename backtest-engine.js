@@ -17,11 +17,12 @@ function validateConfig(input,now=Date.now()){
   if(!['LONG','SHORT','BOTH'].includes(c.mode))throw Error('Dirección inválida.');
   c.fastHours=2;c.slowHours=5;
  }
- const bounds={capital:[1,1e8],budget:[1,1e7],leverage:[1,50],orders:[1,12],step:[.1,20],factor:[1,3],tp:[0,100],sl:[.1,90],trailing:[0,30],callback:[.01,10],fee:[0,1],slippage:[0,2],maintenance:[.1,10],minVolume:[0,1e12],minPrice:[0,1e6],moveMin:[.01,100],moveMax:[.01,200],fastHours:[.5,24],slowHours:[1,24],surge:[.1,1000],cooldown:[0,1440]};
+ c.budgetMode=c.budgetMode??'USDT';if(!['USDT','PERCENT'].includes(c.budgetMode))throw Error('Modo de presupuesto inválido.');
+ const bounds={capital:[1,1e8],budget:c.budgetMode==='PERCENT'?[.01,100]:[1,1e7],leverage:[1,50],orders:[1,12],step:[.1,20],factor:[1,3],tp:[0,100],sl:[.1,90],trailing:[0,30],callback:[.01,10],fee:[0,1],slippage:[0,2],maintenance:[.1,10],minVolume:[0,1e12],minPrice:[0,1e6],moveMin:[.01,100],moveMax:[.01,200],fastHours:[.5,24],slowHours:[1,24],surge:[.1,1000],cooldown:[0,1440]};
  const unused={...(c.mode==='FAST'?{slowHours:5}:{}),...(Number(c.orders)===1?{step:.5,factor:1}:{}),...(Number(c.trailing)===0?{callback:.02}:{})};
  for(const [k,value] of Object.entries(unused)){const [min,max]=bounds[k];if(c[k]===''||c[k]===null||!Number.isFinite(Number(c[k]))||Number(c[k])<min||Number(c[k])>max)c[k]=value;}
  for(const [k,[min,max]] of Object.entries(bounds)){if(c[k]===''||c[k]===null||!Number.isFinite(Number(c[k]))||Number(c[k])<min||Number(c[k])>max)throw Error('Valor fuera de rango: '+k);c[k]=Number(c[k]);}
- if(!Number.isInteger(c.orders)||!Number.isInteger(c.leverage)||c.budget>c.capital||c.moveMax<c.moveMin||(c.mode!=='FAST'&&c.fastHours>=c.slowHours)||!Number.isInteger(c.fastHours*60)||(c.mode!=='FAST'&&!Number.isInteger(c.slowHours*60))||c.callback>=c.trailing&&c.trailing>0)throw Error('Revisá presupuesto, ventanas, órdenes y retroceso del trailing.');
+ if(!Number.isInteger(c.orders)||!Number.isInteger(c.leverage)||(c.budgetMode==='USDT'&&c.budget>c.capital)||c.moveMax<c.moveMin||(c.mode!=='FAST'&&c.fastHours>=c.slowHours)||!Number.isInteger(c.fastHours*60)||(c.mode!=='FAST'&&!Number.isInteger(c.slowHours*60))||c.callback>=c.trailing&&c.trailing>0)throw Error('Revisá presupuesto, ventanas, órdenes y retroceso del trailing.');
  if(c.step*(c.orders-1)>=c.sl)throw Error('Las reentradas deben quedar antes del SL.');
  if(c.signalMode!=='DIRECTIONAL_WINDOW'&&!['FAST','SLOW','COMPARE'].includes(c.mode))throw Error('Régimen inválido.');
  return c;
@@ -103,8 +104,9 @@ function simulate(rows,funding,c,regime,scenario,providedSignals,options={}){
   if(account(price).equity<=account(price).maintenance)exit(price,time,'CROSS_LIQUIDATION');
  };
  const open=(price,time,signal)=>{
-  if(cash<c.budget||time<nextEntry){skipped++;return;}
-  const weights=Array.from({length:c.orders},(_,i)=>c.factor**i),sum=weights.reduce((a,b)=>a+b,0),cap=c.budget/(1/c.leverage+2*fee);
+  const cycleBudget=c.budgetMode==='PERCENT'?cash*c.budget/100:c.budget;
+  if(!(cycleBudget>0)||cash<cycleBudget||time<nextEntry){skipped++;return;}
+  const weights=Array.from({length:c.orders},(_,i)=>c.factor**i),sum=weights.reduce((a,b)=>a+b,0),cap=cycleBudget/(1/c.leverage+2*fee);
   position={dir:signal.side==='LONG'?1:-1,openedAt:time,qty:0,avg:0,first:price,fees:0,funding:0,mae:0,fills:[],signal,allocations:weights.map(w=>cap*w/sum),trailing:false,best:null};add(price,time,0,true);if(position&&!position.fills.length){position=null;skipped++;}
  };
  const levels=()=>{

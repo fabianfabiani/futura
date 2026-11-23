@@ -50,3 +50,8 @@ test('independent EMA variants coexist, preserve snapshots and ignore volatility
  assert.equal(r.comparison.ranking.find(x=>x.name==='EMA').tested,3);assert.equal(r.comparison.tested,12);
  assert.throws(()=>validateComparison({...input,variants:[variants[0],{...v,filters:null}]}),/Cruce/);
 });
+
+test('comparator carries percentage sizing to every segment without carrying capital across variants',async()=>{
+ const seen=[];await compareStrategies(rows,[],{...input,config:{...config,budgetMode:'PERCENT',budget:10}},()=>{},{detail,evaluate:(c,segment)=>{seen.push(c);return metric();}});
+ assert.ok(seen.length>0);assert.ok(seen.every(c=>c.budgetMode==='PERCENT'&&c.budget===10&&c.capital===1000));
+});
