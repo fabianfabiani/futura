@@ -36,3 +36,8 @@ test('female voice uses its own packaged recordings',async()=>{
  const old=global.fetch;global.fetch=jest.fn(async()=>({ok:false}));const p=new AlertSound();p.unlock=jest.fn().mockResolvedValue();p.context={};
  try{await expect(p.announce('LONG','BRUSDT',70,'female')).rejects.toThrow('cargar');expect(global.fetch.mock.calls.every(([url])=>url.includes('/robot-female/'))).toBe(true);}finally{global.fetch=old;}
 });
+
+test('exclusive alert adds cached backtesting prefix and speaks symbol before side locally',async()=>{
+ const original=global.fetch;global.fetch=jest.fn(async()=>({ok:true,arrayBuffer:async()=>new ArrayBuffer(4)}));const player=new AlertSound();player.unlock=jest.fn().mockResolvedValue();player.context={currentTime:0,destination:{},decodeAudioData:async()=>({duration:.1}),createGain:()=>({gain:{},connect(){},disconnect(){}}),createBufferSource:()=>{const s={connect(){},disconnect(){},start(){s.onended();}};return s;}};
+ try{await player.announce('LONG','BTCUSDT',50,'dalia',true);expect(global.fetch.mock.calls.map(c=>c[0])).toContain('./sounds/information/backtest-alert.mp3');const count=global.fetch.mock.calls.length;await player.announce('LONG','BTCUSDT',50,'dalia',true);expect(global.fetch).toHaveBeenCalledTimes(count);expect(player.pending.size).toBe(0);}finally{global.fetch=original;}
+});

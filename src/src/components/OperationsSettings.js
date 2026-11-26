@@ -1,3 +1,5 @@
+import CelebrationSettings from './CelebrationSettings';
+import EmailSettings from './EmailSettings';
 import TelegramSettings from './TelegramSettings';
 import AnnouncementSettings from './AnnouncementSettings';
 import BacktestStorage from './BacktestStorage';
@@ -26,18 +28,20 @@ export default function OperationsSettings({active=true}){
  const base=useRef({settings:migrateSizing(storedSettings),news:news?.settings});
  const [section,setSection]=useState('Estrategia'),[saved,setSaved]=useState(0),[error,setError]=useState(''),[saving,setSaving]=useState(false),[soundMessage,setSoundMessage]=useState('');
  const [credentialsDirty,setCredentialsDirty]=useState(false),[discardToken,setDiscardToken]=useState(0),[rawDirty,setRawDirty]=useState(false);
+ const [celebrationDirty,setCelebrationDirty]=useState(false);const celebrationSave=useRef();
+ const [emailDirty,setEmailDirty]=useState(false);const emailSave=useRef();
  const [telegramDirty,setTelegramDirty]=useState(false);const telegramSave=useRef();
  const [storageDirty,setStorageDirty]=useState(false);const storageSave=useRef();
  const credentialSave=useRef(),form=useRef();
  useEffect(()=>{window.dispatchEvent(new CustomEvent('futura-theme-preview',{detail:active&&section==='Apariencia'?draft.appearanceTheme||'classic':null}));return()=>window.dispatchEvent(new CustomEvent('futura-theme-preview',{detail:null}));},[active,section,draft.appearanceTheme]);
- const dirty=telegramDirty||storageDirty||rawDirty||credentialsDirty||JSON.stringify(draft)!==JSON.stringify(base.current.settings)||JSON.stringify(newsDraft)!==JSON.stringify(base.current.news);
+ const dirty=celebrationDirty||emailDirty||telegramDirty||storageDirty||rawDirty||credentialsDirty||JSON.stringify(draft)!==JSON.stringify(base.current.settings)||JSON.stringify(newsDraft)!==JSON.stringify(base.current.news);
  useEffect(()=>{if(!dirty){const s=migrateSizing(storedSettings);base.current={settings:s,news:news?.settings};setDraft(s);setNewsDraft(news?.settings);}},[storedSettings,news?.settings,dirty]);
  const guard=useConfigurationGuard(dirty,active);
  const settings={...draft,mode:storedSettings.mode},isReal=settings.mode==='REAL';
  const {hidden:balanceHidden}=useBalanceVisibility();
  const usdt=account?.assets?.find(a=>a.asset==='USDT');
  const update=(key,value)=>setDraft(old=>({...old,[key]:value}));const numeric=key=>e=>update(key,e.target.value);
- const discard=()=>{setDraft(migrateSizing(storedSettings));setNewsDraft(news?.settings);base.current={settings:migrateSizing(storedSettings),news:news?.settings};setTelegramDirty(false);setStorageDirty(false);setRawDirty(false);setCredentialsDirty(false);setDiscardToken(n=>n+1);setError('');};
+ const discard=()=>{setDraft(migrateSizing(storedSettings));setNewsDraft(news?.settings);base.current={settings:migrateSizing(storedSettings),news:news?.settings};setCelebrationDirty(false);setEmailDirty(false);setTelegramDirty(false);setStorageDirty(false);setRawDirty(false);setCredentialsDirty(false);setDiscardToken(n=>n+1);setError('');};
  const save=async()=>{
   setError('');setSaving(true);
   try{
@@ -45,8 +49,11 @@ export default function OperationsSettings({active=true}){
    const changes=Object.fromEntries(Object.entries(draft).filter(([key,value])=>JSON.stringify(value)!==JSON.stringify(base.current.settings[key])));
    const next=validateConfiguration({...migrateSizing(storedSettings),...changes,mode:storedSettings.mode});
    if(newsDraft&&(![2,5,15].includes(Number(newsDraft.minutes))||!(Number(newsDraft.volume)>=0&&Number(newsDraft.volume)<=100)))throw Error('Revisá frecuencia y volumen de noticias.');
+   if(newsDraft&&(!Number.isFinite(Number(newsDraft.speechPauseSeconds??6))||Number(newsDraft.speechPauseSeconds??6)<0||Number(newsDraft.speechPauseSeconds??6)>120))throw Error('La pausa entre noticias debe estar entre 0 y 120 segundos.');
    // Check storage before credential verification; secrets never enter localStorage.
    localStorage.setItem('fs-config-write-check','1');localStorage.removeItem('fs-config-write-check');
+   if(celebrationDirty)await celebrationSave.current?.();
+   if(emailDirty)await emailSave.current?.();
    if(telegramDirty)await telegramSave.current?.();
    if(storageDirty)await storageSave.current?.();
    if(credentialsDirty)await credentialSave.current?.();
@@ -60,7 +67,7 @@ export default function OperationsSettings({active=true}){
  return <Box ref={form} onChangeCapture={()=>setRawDirty(true)} sx={{maxWidth:1800,mx:'auto',p:2,'& .MuiInputBase-inputSizeSmall':{py:.9},'& .MuiInputBase-root':{fontSize:14},'& .MuiFormControl-root':{minWidth:0,width:'100%'},'& .MuiFormControlLabel-label':{fontSize:13}}}>
  <Typography variant="h5" sx={{mb:2,fontWeight:700}}>Configuración</Typography>
  <Box sx={{display:'grid',gridTemplateColumns:{xs:'1fr',md:'210px minmax(0,1fr)'},gap:3}}>
- <SectionNavigation label="Secciones de configuración" value={section} onChange={setSection} items={['Estrategia','Sonidos','Noticias y anuncios','Telegram','Conexión y diagnóstico','Almacenamiento','Apariencia'].map(name=>({id:name,label:name}))}/>
+ <SectionNavigation label="Secciones de configuración" value={section} onChange={setSection} items={['Estrategia','Sonidos','Noticias y anuncios','Telegram','Email','Fuentes','Conexión y diagnóstico','Almacenamiento','Apariencia'].map(name=>({id:name,label:name}))}/>
  <Box key={discardToken} sx={{minWidth:0,'@keyframes configEnter':{from:{opacity:0,transform:'translateX(8px)'},to:{opacity:1,transform:'translateX(0)'}},'& .config-section':{animation:'configEnter 190ms ease-out'},'@media(prefers-reduced-motion: reduce)':{'& .config-section':{animation:'none'}}}}>
  <Box className="config-section" hidden={section!=='Estrategia'}><Box sx={{display:'grid',gridTemplateColumns:{xs:'1fr',lg:'repeat(2,minmax(0,1fr))'},gap:2}}>
  <Paper sx={card}><Typography variant="h6">Entrada y presupuesto</Typography><Box sx={cells}>
@@ -113,6 +120,8 @@ export default function OperationsSettings({active=true}){
       </Box>
 
  </Box></Paper></Box><Box className="config-section" hidden={section!=='Noticias y anuncios'}><Paper sx={card}><NewsSettings draft={newsDraft} onDraft={setNewsDraft}/><AnnouncementSettings draft={newsDraft} onDraft={setNewsDraft}/></Paper></Box>
+ <Box className="config-section" hidden={section!=='Fuentes'}><Paper sx={card}><CelebrationSettings commitRef={celebrationSave} onDirty={setCelebrationDirty}/></Paper></Box>
+ <Box className="config-section" hidden={section!=='Email'}><Paper sx={card}><EmailSettings commitRef={emailSave} onDirty={setEmailDirty} active={active&&section==='Email'}/></Paper></Box>
  <Box className="config-section" hidden={section!=='Telegram'}><Paper sx={card}><TelegramSettings commitRef={telegramSave} onDirty={setTelegramDirty} active={active&&section==='Telegram'}/></Paper></Box>
  <Box className="config-section" hidden={section!=='Conexión y diagnóstico'}><Paper sx={card}><Typography variant="h6">Conexión Binance</Typography><BinanceConnection onConnected={reset} commitRef={credentialSave} onDirty={setCredentialsDirty} discardToken={discardToken}/></Paper></Box>
  <Box className="config-section" hidden={section!=='Almacenamiento'}><Paper sx={card}><BacktestStorage commitRef={storageSave} onDirty={setStorageDirty} active={active&&section==='Almacenamiento'}/></Paper></Box>

@@ -505,3 +505,15 @@ Esta etapa mantiene fijos los filtros durante la búsqueda; no optimiza todavía
 - Lecturas independientes de preparación de apalancamiento concurrentes; reutilización de la lectura fresca de cuenta del control previo al envío. Se evitan refrescos extra de cuenta por alertas omitidas. Nuevas marcas de tiempo distinguen recepción, cola, preparación, envío, respuesta y grid.
 - El lector de tramos acepta máximos por símbolo superiores a 125x (por ejemplo, tablas de 150x) sin incrementar el apalancamiento solicitado por el usuario. Se mantienen las validaciones de continuidad de tramos, límites positivos y apalancamiento decreciente.
 - Pruebas reproducen ráfagas de señales exclusivas, rechazos antes de aceptación, fallos IPC persistentes, tablas de 150x a solicitud de 10x y lectura de riesgo en paralelo sin enviar antes de validar. Sin órdenes reales de prueba. La latencia efectiva de Binance debe comprobarse con los nuevos diagnósticos; no se garantiza ejecución instantánea ni se eliminan omisiones justificadas por riesgo o límites del exchange.
+
+
+## 1.3.52 · Avisos y preferencias de operación
+
+- Voz local identificada para alertas exclusivas de backtesting; apertura de mercados opcional y sin repetir aperturas pasadas.
+- Configuración manual de Email (Gmail, contraseña de aplicación protegida, destinatario, niveles 1–3, verificación sin envío y registro). Cola independiente del motor de trading.
+- Telegram separa FuturaCanal (señales/avisos) de FuturaCierres (ciclo completo, PnL neto, dirección, variación de precio y tamaño cerrado). El mismo bot debe ser administrador de ambos canales privados. Nunca usa el canal de señales como destino alternativo de cierres.
+- Fuentes G3–G8: videos locales copiados a los datos de la aplicación, volumen, vista previa, Escape. Solo cierre completo con ganancia neta, nivel realmente ejecutado; G9+ usa G8. Sin archivo no se reproduce.
+- Historial muestra tamaño cerrado en USDT. Orden única entra en USDT/Mercado y permite cambiar manualmente después; conserva el borrador Grid.
+- Migración única de máximos solicitados superiores a 10x en preferencias y plantillas, manteniendo los valores efectivos de posiciones abiertas y los resultados originales de investigación. Nuevas preferencias parten de 10x.
+- Pausa entre noticias configurable de 0 a 120 segundos; temas Obsidiana naranja y Terminal clásica; limpieza rápida del buscador. Disponible conserva la visibilidad compartida con el ojo de saldo.
+- Pruebas con adaptadores simulados, sin enviar órdenes, correos ni mensajes de Telegram reales. Gmail y el segundo canal requieren completar sus datos en Configuración y GUARDAR. Los videos se configuran por PC.

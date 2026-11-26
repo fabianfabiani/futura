@@ -8,8 +8,9 @@ export function robotTokens(side,symbol) {
   return [side.toLowerCase(),...pair.slice(0,-4).toLowerCase().split(''),'usdt'];
 }
 
-export async function playRobot(player,side,symbol,volume,voiceStyle='male') {
+export async function playRobot(player,side,symbol,volume,voiceStyle='male',backtesting=false) {
   const tokens=robotTokens(side,symbol),folder=voiceStyle==='dalia'?'dalia':voiceStyle==='female'?'robot-female':'robot';
+  if(backtesting&&side!=='CLOSED')tokens.push(tokens.shift());
   await player.unlock();
   const buffers=await Promise.all(tokens.map(async token=>{
     const key=folder+':'+token;
@@ -20,6 +21,7 @@ export async function playRobot(player,side,symbol,volume,voiceStyle='male') {
     }
     return player.buffers.get(key);
   }));
+  if(backtesting){const key='information:backtest-alert';if(!player.buffers.has(key)){const response=await fetch((process.env.PUBLIC_URL||'.')+'/sounds/information/backtest-alert.mp3');if(!response.ok)throw Error('Voz de backtesting no disponible.');player.buffers.set(key,await player.context.decodeAudioData(await response.arrayBuffer()));}buffers.unshift(player.buffers.get(key));}
   const ctx=player.context,gain=ctx.createGain();
   gain.gain.value=Math.max(0,Math.min(100,Number(volume)||0))/100;
   gain.connect(ctx.destination);

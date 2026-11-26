@@ -118,7 +118,7 @@ export function MarketProvider({ children }) {
       window.dispatchEvent(new CustomEvent('futura-information-signal',{detail:alert}));
       setAlerts(old=>[alert,...old].slice(0,1000));
       const s=alert.sound;
-      if(s.soundEnabled&&s.soundVolume>0)(s.voiceEnabled?alertSound.announce(type,tick.symbol,s.soundVolume,s.voiceStyle):alertSound.play(type==='LONG'?s.longSound:s.shortSound,s.soundVolume)).then(soundReady).catch(soundFailed);
+      if(s.soundEnabled&&s.soundVolume>0)(s.voiceEnabled?(rule.exclusiveSymbol?alertSound.announce(type,tick.symbol,s.soundVolume,s.voiceStyle,true):alertSound.announce(type,tick.symbol,s.soundVolume,s.voiceStyle)):alertSound.play(type==='LONG'?s.longSound:s.shortSound,s.soundVolume)).then(soundReady).catch(soundFailed);
     };
     const exclusive=createClosedWindowScanner({rules:currentProfiles,load:(symbol,signal)=>binance.getClosedWindow(symbol,signal),emit:emitSignal,onError:message=>{if(live)setExclusiveError(message);}});
     exclusiveScannerRef.current=exclusive;

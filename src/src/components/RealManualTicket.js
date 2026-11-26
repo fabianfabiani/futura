@@ -23,13 +23,15 @@ export default function RealManualTicket({ engine, maxOpenPositions = 5 }) {
   useEffect(()=>{if(panel==='SINGLE'&&withGrid)setPanel('GRID');else if(panel==='GRID'&&!withGrid)setPanel('SINGLE');},[panel,withGrid,setPanel]);
   const selectPanel=v=>{setPanel(v);if(v==='GRID'||v==='SINGLE')setWithGrid(v==='GRID');};
   const spacing=gridMultiplier!==''?{initialStepPercent:gridInitial,distanceMultiplier:gridMultiplier}:{};
-  const [entryType,setEntryType]=useDraft('entryType','MARKET'),[limitPrice,setLimitPrice]=useDraft(engine.selectedSymbol+':limitPrice','');
+  const [entryType,setEntryType]=useDraft(withGrid?'entryType':'singleEntryType','MARKET'),[limitPrice,setLimitPrice]=useDraft(engine.selectedSymbol+':limitPrice','');
   const [reducePercent,setReducePercent]=useDraft('reducePercent','25');
-  const [unit, setUnit] = useDraft('unit','USDT'), [amount, setAmount] = useDraft('amount','5');
+  const [unit, setUnit] = useDraft(withGrid?'unit':'singleUnit','USDT'), [amount, setAmount] = useDraft(withGrid?'amount':'singleAmount','5');
   const [tpEnabled,setTpEnabled]=useDraft('tpEnabled',true),[slEnabled,setSlEnabled]=useDraft('slEnabled',true);
   const [tp, setTp] = useDraft('tp','0.65'), [sl, setSl] = useDraft('sl','3');
   const [trailing, setTrailing] = useDraft('trailing',false), [activation, setActivation] = useDraft('activation','0.65'), [callback, setCallback] = useDraft('callback','0.02');
   const [leverage,setLeverage]=useDraft(engine.selectedSymbol+':requestedLeverage',''),[marginType,setMarginType]=useDraft(engine.selectedSymbol+':margin','');
+  const previousPanel=useRef(null);
+  useEffect(()=>{if(panel==='SINGLE'&&!withGrid&&previousPanel.current!=='SINGLE'){setEntryType('MARKET');setUnit('USDT');}previousPanel.current=panel;},[panel,withGrid,setEntryType,setUnit]);
   const [settingsError,setSettingsError]=useState('');
   const [effectiveLeverage,setEffectiveLeverage]=useState(null);
   const [busy, setBusy] = useState(false), [error, setError] = useState(''), [message, setMessage] = useState('');
@@ -40,7 +42,7 @@ export default function RealManualTicket({ engine, maxOpenPositions = 5 }) {
   useEffect(()=>{
     let live=true;setEffectiveLeverage(null);
     if(engine.capabilities.create&&readSymbolSettings)readSymbolSettings({symbol:engine.selectedSymbol}).then(data=>{
-      if(live){setEffectiveLeverage(data.effectiveLeverage??data.leverage);setLeverage(previous=>previous||String(data.requestedLeverage??data.leverage));setMarginType(previous=>previous||data.marginType);}
+      if(live){setEffectiveLeverage(data.effectiveLeverage??data.leverage);setLeverage(previous=>previous||String(data.requestedLeverage??10));setMarginType(previous=>previous||data.marginType);}
     }).catch(e=>{if(live)setSettingsError(e.message);});
     return ()=>{live=false;};
   },[engine.selectedSymbol,engine.capabilities.create,readSymbolSettings,setLeverage,setMarginType]);
@@ -69,7 +71,8 @@ export default function RealManualTicket({ engine, maxOpenPositions = 5 }) {
     if(entryType==='LIMIT'&&(!Number.isFinite(Number(limitPrice))||Number(limitPrice)<=0))throw Error('Ingresá el precio de la entrada límite.');
     if(position&&withGrid&&entryType==='LIMIT')throw Error('Para reentradas Grid elegí Mercado; Límite está disponible con Orden única.');
     if(position){receipt(await engine.actions.adjustPosition({...position,availableForAdjustment:engine.account?.available},side,{unit,amount},{entryType,limitPrice,...(withGrid?{grid:{count:Number(gridCount),stepPercent:gridStep,factor:gridFactor,...spacing}}:{})}));return;}
-    const result = await engine.actions.executeManual({ symbol: engine.selectedSymbol, side, entryType, ...(entryType==='LIMIT'?{limitPrice}:{}), ...(leverage&&marginType?{settings:{leverage:Number(leverage),marginType}}:{}), budget: { unit, amount }, ...(withGrid?{grid:{count:Number(gridCount)-1,stepPercent:gridStep,factor:gridFactor,...spacing},maxOpenPositions:Number(maxOpenPositions)}:{}),
+    let requestedMargin=marginType;if(!requestedMargin&&readSymbolSettings)requestedMargin=(await readSymbolSettings({symbol:engine.selectedSymbol})).marginType;
+    const result = await engine.actions.executeManual({ symbol: engine.selectedSymbol, side, entryType, ...(entryType==='LIMIT'?{limitPrice}:{}), ...(requestedMargin?{settings:{leverage:Number(leverage||10),marginType:requestedMargin}}:{}), budget: { unit, amount }, ...(withGrid?{grid:{count:Number(gridCount)-1,stepPercent:gridStep,factor:gridFactor,...spacing},maxOpenPositions:Number(maxOpenPositions)}:{}),
       protection: { tpEnabled,slEnabled,tpPercent: tp, slPercent: sl, ...(trailing ? { trailing: true, activationPercent: activation, callbackPercent: callback } : {}) } });
     receipt(result);
   });

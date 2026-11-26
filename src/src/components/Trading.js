@@ -1,5 +1,5 @@
 import SensitiveAmount,{BalanceEye} from './BalanceVisibility';
-import {IconButton,Tooltip} from '@mui/material';
+import {IconButton,Tooltip,InputAdornment} from '@mui/material';
 import { displayPrice } from '../services/displayNumbers';
 import TextField from './EditableField';
 
@@ -105,7 +105,7 @@ export default function Trading({ engine: suppliedEngine, orderPanel }) {
     <Box ref={panelsRef} sx={{...motion, display:'grid',gridTemplateColumns:{xs:'minmax(0,1fr)',lg:`${scannerOpen?`min(${layout.left}px, 23vw)`:'0px'} ${scannerOpen?'10px':'0px'} minmax(0,1fr) ${ticketOpen?'10px':'0px'} ${ticketOpen?`min(${layout.right}px, 32vw)`:'0px'}`},gap:0,alignItems:'stretch',height:{lg:topHeight},minWidth:0}}>
       <Paper aria-hidden={!scannerOpen} inert={!scannerOpen?'':undefined} sx={{...hiddenPanel(scannerOpen),minWidth:0,height:{xs:scannerOpen?panelHeight('scanner'):0,lg:panelHeight('scanner')},overflow:'hidden'}}><Box sx={{ p: 1.5, height: 'calc(100% - 10px)', overflow: 'auto', boxSizing: 'border-box' }}>
         <Typography variant="subtitle1" fontWeight={700}>Mercado / Scanner</Typography>
-        <TextField fullWidth size="small" placeholder="Buscar BTCUSDT" value={search} onChange={e => setSearch(e.target.value)} sx={{ my: 1 }} />
+        <TextField fullWidth size="small" placeholder="Buscar BTCUSDT" InputProps={{endAdornment:search?<InputAdornment position="end"><IconButton size="small" aria-label="Borrar búsqueda" onMouseDown={e=>e.preventDefault()} onClick={e=>{setSearch('');e.currentTarget.closest('.MuiInputBase-root')?.querySelector('input')?.focus();}}>×</IconButton></InputAdornment>:null}} value={search} onChange={e => setSearch(e.target.value)} sx={{ my: 1 }} />
         <ToggleButtonGroup fullWidth exclusive size="small" value={period} onChange={(_, v) => v && setPeriod(v)}>
           <ToggleButton value="1">1h</ToggleButton><ToggleButton value="4">4h</ToggleButton><ToggleButton value="12">12h</ToggleButton><ToggleButton value="24">24h</ToggleButton>
         </ToggleButtonGroup>

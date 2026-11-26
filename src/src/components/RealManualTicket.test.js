@@ -48,10 +48,11 @@ test('manual grid sends the complete strategy with one click',async()=>{
  expect(host.textContent).not.toContain('Entrada confirmada');
 });
 
-test('LIMIT price persists and is dispatched from the manual ticket',async()=>{
+test('single order defaults to market and allows selecting LIMIT afterwards',async()=>{
  localStorage.setItem('fs-real-ticket-v1:entryType',JSON.stringify('LIMIT'));localStorage.setItem('fs-real-ticket-v1:BTCUSDT:limitPrice',JSON.stringify('99.5'));
  const engine={selectedSymbol:'BTCUSDT',positions:[],capabilities:{create:true},queries:{},actions:{executeManual:jest.fn().mockResolvedValue({status:'NEW',executedQty:'0'})}};
- await act(async()=>root.render(<RealManualTicket engine={engine}/>));expect([...host.querySelectorAll('input')].some(i=>i.value==='99.5')).toBe(true);
+ await act(async()=>root.render(<RealManualTicket engine={engine}/>));expect([...host.querySelectorAll('input')].some(i=>i.value==='99.5')).toBe(false);
+ act(()=>Simulate.change(host.querySelectorAll('.MuiSelect-nativeInput')[0],{target:{value:'LIMIT'}}));expect([...host.querySelectorAll('input')].some(i=>i.value==='99.5')).toBe(true);
  await act(async()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='LONG').click());expect(engine.actions.executeManual).toHaveBeenCalledWith(expect.objectContaining({entryType:'LIMIT',limitPrice:'99.5'}));
 });
 
@@ -173,4 +174,9 @@ test('requested leverage stays independent per symbol and is not replaced by con
  await act(async()=>root.render(<RealManualTicket engine={{...engine,selectedSymbol:'ARIAUSDT'}}/>));expect(field().value).toBe('10');expect(host.textContent).toContain('Binance: 6x');
  await act(async()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='LONG').click());expect(field().value).toBe('10');
  await act(async()=>root.render(<RealManualTicket engine={engine}/>));expect(field().value).toBe('20');
+});
+
+test('requested leverage can be cleared and edited without an injected default',async()=>{
+ const engine={selectedSymbol:'BTCUSDT',positions:[],capabilities:{create:true},queries:{symbolSettings:jest.fn().mockResolvedValue({leverage:20,marginType:'CROSSED'})},actions:{}};
+ await act(async()=>root.render(<RealManualTicket engine={engine}/>));const label=[...host.querySelectorAll('label')].find(l=>l.textContent==='Apalancamiento máximo'),input=host.querySelector(`[id="${label.htmlFor}"]`);expect(input.value).toBe('10');act(()=>Simulate.change(input,{target:{value:''}}));expect(input.value).toBe('');act(()=>Simulate.change(input,{target:{value:'8'}}));expect(input.value).toBe('8');
 });

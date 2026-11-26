@@ -1,12 +1,12 @@
 {
   "name": "futurasignals",
-  "version": "1.3.51",
+  "version": "1.3.52",
   "description": "FuturaSignals - alertas y terminal de trading para Binance USD-M Futures",
   "main": "main.js",
   "scripts": {
     "test:audio": "electron scripts/smoke-audio.cjs",
     "test:demo": "node --test binance-demo.test.js demo-orders.test.js demo-risk.test.js demo-diagnostics.test.js demo-protection.test.js demo-workflow.test.js electron-bridge.test.js",
-    "test": "node --test binance-demo.test.js futures-environment.test.js futures-trailing.test.js futures-price-feed.test.js demo-orders.test.js demo-risk.test.js demo-diagnostics.test.js demo-protection.test.js demo-workflow.test.js electron-bridge.test.js dca-plan.test.js dca-state.test.js scripts/release-windows.test.js credential-vault.test.js grid-execution.test.js automatic-trading.test.js automatic-workflow.test.js addition-workflow.test.js futures-user-stream.test.js real-history.test.js native-grid.test.js external-order-edits.test.js operational-store.test.js futures-account-events.test.js chart-executions.test.js news-service.test.js trusted-interface.test.js portability-diagnostics.test.js backtest-engine.test.js backtest-search.test.js backtest-data.test.js backtest-service.test.js backtest-strategies.test.js backtest-indicators.test.js backtest-comparator.test.js backtest-storage.test.js backtest-progress.test.js market-information.test.js telegram.test.js",
+    "test": "node --test binance-demo.test.js futures-environment.test.js futures-trailing.test.js futures-price-feed.test.js demo-orders.test.js demo-risk.test.js demo-diagnostics.test.js demo-protection.test.js demo-workflow.test.js electron-bridge.test.js dca-plan.test.js dca-state.test.js scripts/release-windows.test.js credential-vault.test.js grid-execution.test.js automatic-trading.test.js automatic-workflow.test.js addition-workflow.test.js futures-user-stream.test.js real-history.test.js native-grid.test.js external-order-edits.test.js operational-store.test.js futures-account-events.test.js chart-executions.test.js news-service.test.js trusted-interface.test.js portability-diagnostics.test.js backtest-engine.test.js backtest-search.test.js backtest-data.test.js backtest-service.test.js backtest-strategies.test.js backtest-indicators.test.js backtest-comparator.test.js backtest-storage.test.js backtest-progress.test.js market-information.test.js telegram.test.js notification-features.test.js",
     "start": "electron .",
     "react-start": "cd src && npm start",
     "electron-start": "wait-on -c waitOnConfig.json http://localhost:3000 && electron .",
@@ -31,6 +31,7 @@
     "electron-store": "^8.1.0",
     "fflate": "0.8.3",
     "msedge-tts": "2.1.1",
+    "nodemailer": "^10.6.1",
     "ws": "^8.21.3"
   },
   "build": {
@@ -86,7 +87,10 @@
       "src/src/services/marketSessions.js",
       "telegram-service.js",
       "telegram-ipc.js",
-      "telegram-executions.js"
+      "telegram-executions.js",
+      "email-service.js",
+      "celebration-service.js",
+      "cycle-notifications.js"
     ],
     "win": {
       "target": "portable",

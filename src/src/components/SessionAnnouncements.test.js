@@ -1,0 +1,11 @@
+import React,{act} from 'react';
+import {createRoot} from 'react-dom/client';
+import SessionAnnouncements from './SessionAnnouncements';
+import alertSound from '../services/alertSound';
+let mockSettings;
+jest.mock('../context/NewsContext',()=>({useNews:()=>({settings:mockSettings})}));
+jest.mock('../services/alertSound',()=>({informative:jest.fn().mockResolvedValue()}));
+beforeEach(()=>{jest.useFakeTimers();localStorage.clear();alertSound.informative.mockClear();alertSound.informative.mockResolvedValue();mockSettings={sessionVoice:true,sessionMarkets:['tokyo'],volume:50};global.IS_REACT_ACT_ENVIRONMENT=true;});
+afterEach(()=>jest.useRealTimers());
+test('announces verified opening once, not startup or lunch reopening',()=>{jest.setSystemTime(new Date('2026-11-26T23:59:50Z'));const root=createRoot(document.createElement('div'));act(()=>root.render(<SessionAnnouncements/>));act(()=>jest.advanceTimersByTime(10000));expect(alertSound.informative).toHaveBeenCalledWith('session-tokyo',50);act(()=>jest.advanceTimersByTime(30000));expect(alertSound.informative).toHaveBeenCalledTimes(1);act(()=>root.unmount());jest.setSystemTime(new Date('2026-11-27T03:29:50Z'));const other=createRoot(document.createElement('div'));act(()=>other.render(<SessionAnnouncements/>));act(()=>jest.advanceTimersByTime(10000));expect(alertSound.informative).toHaveBeenCalledTimes(1);act(()=>other.unmount());});
+test('disabled voice never announces and opening already passed is not replayed',()=>{jest.setSystemTime(new Date('2026-11-27T00:00:10Z'));const root=createRoot(document.createElement('div'));act(()=>root.render(<SessionAnnouncements/>));act(()=>jest.advanceTimersByTime(10000));expect(alertSound.informative).not.toHaveBeenCalled();act(()=>root.unmount());});

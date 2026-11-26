@@ -1,3 +1,5 @@
+import CelebrationBridge from './components/CelebrationBridge';
+import SessionAnnouncements from './components/SessionAnnouncements';
 import StartupIntro from './components/StartupIntro';
 import BacktestCompletionVoice from './components/BacktestCompletionVoice';
 import TelegramBridge from './components/TelegramBridge';
@@ -39,9 +41,9 @@ function Workspace() {
   React.useEffect(()=>{window.futuraInformation?.theme(preview||settings.appearanceTheme||'classic').catch(()=>{});},[preview,settings.appearanceTheme]);
   const theme = useMemo(() => createTheme({
     palette: palette(preview||settings.appearanceTheme||'classic',real),
-    shape: { borderRadius: 8 }, typography: { fontFamily: 'Inter, Segoe UI, Roboto, Arial, sans-serif' }
+    shape: { borderRadius: (preview||settings.appearanceTheme)==='terminal'?0:8 }, typography: { fontFamily: (preview||settings.appearanceTheme)==='terminal'?'Consolas, Courier New, monospace':'Inter, Segoe UI, Roboto, Arial, sans-serif' }
   }), [real,preview,settings.appearanceTheme]);
-  return <ThemeProvider theme={theme}><CssBaseline /><HashRouter><NewsProvider><AnnouncementsProvider><VolatilityWatchProvider><TelegramBridge/><BacktestCompletionVoice/><StartupIntro/><Navigation />
+  return <ThemeProvider theme={theme}><CssBaseline /><HashRouter><NewsProvider><AnnouncementsProvider><VolatilityWatchProvider><TelegramBridge/><CelebrationBridge/><SessionAnnouncements/><BacktestCompletionVoice/><StartupIntro/><Navigation />
     <PersistentConfiguration/><main style={{ padding: '3px 12px 12px' }}><Routes>
       <Route path="/" element={real ? <RealWorkspace /> : <Trading />} />
       <Route path="/missed-alerts" element={<MissedAlerts />} />

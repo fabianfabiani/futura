@@ -32,7 +32,7 @@ export default function ActivityPanel({ engine: suppliedEngine }) {
     return [...entries.values()].sort((a,b) => b.timestamp - a.timestamp);
   }, [positions, closedPositions]);
   const price = n => Number(n || 0).toLocaleString('es-AR', { maximumFractionDigits: 8 });
-  const head = tab === 0 ? positionHeaders : tab === 1 ? pendingHeaders : tab === 2 ? ['Fecha', 'Par', 'Tipo', 'Precio', 'Cantidad', 'Importe USDT'] : ['Fecha', 'Par', 'Lado', 'Salida', 'Motivo', 'Cierre %', 'PnL neto'];
+  const head = tab === 0 ? positionHeaders : tab === 1 ? pendingHeaders : tab === 2 ? ['Fecha', 'Par', 'Tipo', 'Precio', 'Cantidad', 'Importe USDT'] : ['Fecha', 'Par', 'Lado', 'Salida', 'Tamaño cerrado (USDT)', 'Motivo', 'Cierre %', 'PnL neto'];
   if (engine.mode === 'REAL') return <RealActivity engine={engine} />;
   return <Paper sx={{ overflow: 'hidden' }}>
     <PositionSummaryBar positions={positions} active={tab===0}><Tabs value={tab} onChange={(_,v) => setTab(v)} variant="scrollable" sx={activityTabsSx}>
@@ -51,7 +51,7 @@ export default function ActivityPanel({ engine: suppliedEngine }) {
           </TableRow>{details(p)}</React.Fragment>)}
         {tab === 2 && executions.map(f => <TableRow key={f.id}>{[new Date(f.timestamp).toLocaleString(),f.symbol,f.kind,displayPrice(f.price),price(f.quantity),displayMoney(f.notional)].map((v,i) => <TableCell key={i}>{v}</TableCell>)}</TableRow>)}
         {tab === 3 && closedPositions.map(p => { const change = closePercent(p); return <React.Fragment key={p.id+'-'+p.closedAt}><TableRow hover onClick={() => setSelectedSymbol(p.symbol)} sx={{ cursor: 'pointer' }}>
-          <TableCell>{new Date(p.closedAt).toLocaleString()}</TableCell><TableCell>{arrow(p)}{p.symbol}</TableCell><TableCell>{p.side}</TableCell><TableCell>{displayPrice(p.exitPrice)}</TableCell><TableCell>{p.closeReason}</TableCell>
+          <TableCell>{new Date(p.closedAt).toLocaleString()}</TableCell><TableCell>{arrow(p)}{p.symbol}</TableCell><TableCell>{p.side}</TableCell><TableCell>{displayPrice(p.exitPrice)}</TableCell><TableCell>{displayMoney(Number(p.exitPrice)*Number(p.quantity))}</TableCell><TableCell>{p.closeReason}</TableCell>
           <TableCell title="Precio efectivo de salida respecto del promedio de entrada, ajustado al lado; sin comisiones ni apalancamiento" sx={{ color: change > 0 ? 'success.main' : change < 0 ? 'error.main' : 'text.secondary' }}>{change === null ? '—' : `${change > 0 ? '+' : ''}${change.toFixed(2)}%`}</TableCell>
           <TableCell sx={{ color: p.pnl > 0 ? 'success.main' : p.pnl < 0 ? 'error.main' : 'text.secondary', fontWeight: 700 }}>{p.pnl > 0 ? '+' : ''}{Number(p.pnl).toFixed(2)}</TableCell>
         </TableRow>{details(p)}</React.Fragment>; })}

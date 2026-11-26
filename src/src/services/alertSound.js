@@ -11,7 +11,7 @@ export class AlertSound {
   constructor() { this.context = null; this.buffers = new Map(); this.nextStart = 0; this.pending = new Set(); }
 
   informative(id,volume=70) {
-    if(!/^volatility-[123]-(long|short)$|^binance-announcement$|^backtest-(found|none)$/.test(id))return Promise.reject(Error('Aviso no permitido.'));
+    if(!/^volatility-[123]-(long|short)$|^binance-announcement$|^backtest-(found|none)$|^session-(tokyo|london|newyork)$/.test(id))return Promise.reject(Error('Aviso no permitido.'));
     if(Number(volume)<=0)return Promise.resolve();
     if((this.voiceCount||0)>=20)return Promise.reject(Error('Cola de avisos llena; el aviso visual permanece disponible.'));
     interruptNews();this.voiceCount=(this.voiceCount||0)+1;
@@ -25,12 +25,12 @@ export class AlertSound {
     });this.voiceQueue=task;this.pending.add(task);const release=()=>{this.pending.delete(task);this.voiceCount--;};task.then(release,release);return task;
   }
 
-  announce(side,symbol,volume=70,voiceStyle='male') {
+  announce(side,symbol,volume=70,voiceStyle='male',backtesting=false) {
     try{this.informationSource?.stop();}catch{}
     interruptNews();
     if((this.voiceCount||0)>=20)return Promise.reject(Error('Hay demasiados avisos de voz pendientes.'));
     this.voiceCount=(this.voiceCount||0)+1;
-    const task=(this.voiceQueue||Promise.resolve()).catch(()=>{}).then(()=>playRobot(this,side,symbol,volume,voiceStyle));
+    const task=(this.voiceQueue||Promise.resolve()).catch(()=>{}).then(()=>playRobot(this,side,symbol,volume,voiceStyle,backtesting));
     this.voiceQueue=task;this.pending.add(task);
     const release=()=>{this.pending.delete(task);this.voiceCount--;};task.then(release,release);
     return task;

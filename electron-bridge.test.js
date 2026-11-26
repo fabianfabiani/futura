@@ -10,7 +10,7 @@ function setup(packaged = false, environment = 'DEMO', windowOptions = {}) {
   const engine = Object.fromEntries(['cancelChartOrder','executeManual','symbolSettings','saveDca', 'cancelDca', 'previewDca', 'moveProtection', 'stopTrailing', 'diagnose', 'preview', 'submit', 'reconcile', 'monitor', 'protect'].map(name => [name, async input => {
     calls.push({ name, input }); return { status: 'TEST' };
   }]));
-  const electron = { app: { isPackaged: packaged, requestSingleInstanceLock: () => true, quit() {},
+  const electron = { app: { isPackaged: packaged, requestSingleInstanceLock: () => true, quit() {},getPath:()=>require('node:os').tmpdir(),
     whenReady: () => ({ then() {} }), on() {} }, BrowserWindow: {},
     ipcMain: { handle: (name, fn) => handlers.set(name, fn) } };
   const mocks = { electron, ws: class {}, 'electron-store': class { constructor(options) { if(!storeName){storeName=options.name;this.data=persisted;}else this.data=new Map(); }
@@ -18,6 +18,7 @@ function setup(packaged = false, environment = 'DEMO', windowOptions = {}) {
     set store(value){this.data.clear();for(const [key,v] of Object.entries(value))this.data.set(key,v);}
     get(key, fallback) { return this.data.has(key) ? this.data.get(key) : fallback; }
     set(key, value) { this.data.set(key, value); } },
+    './celebration-service':{createCelebrations:()=>({cleanup:async()=>{},state:()=>({})})},
     './operational-store':{createOperationalStore:options=>(localStore=require('./operational-store').createOperationalStore(options))},
     './binance-demo': { createFuturesClient: options => { clientOptions = options; return { snapshot: async () => ({}) }; } },
     './demo-orders': { createDemoOrders: () => engine },
@@ -27,7 +28,7 @@ function setup(packaged = false, environment = 'DEMO', windowOptions = {}) {
     FUTURASIGNALS_REAL_API_KEY: 'real-dummy', FUTURASIGNALS_REAL_API_SECRET: 'real-dummy-secret' } };
   Object.assign(electron, windowOptions);
   const context = {
-    require: name => mocks[name] || require(name), __dirname, process: processMock, setTimeout, clearTimeout
+    require: name => mocks[name] || require(name), __dirname, process: processMock, setTimeout, clearTimeout, setImmediate
   };
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, 'main.js'), 'utf8'), context);
   const url = packaged || environment === 'REAL' ? pathToFileURL(path.join(__dirname, 'src', 'build', 'index.html')).href : 'http://localhost:3000/';
@@ -62,7 +63,7 @@ test('renderer failure reloads once, then asks instead of looping or submitting 
 test('IPC rejects foreign origins and subframes for every trading operation', async () => {
   const f = setup();
   for (const [channel,handler] of f.handlers) {
-    if(channel.startsWith('futura-news:')||channel.startsWith('futura-backtest:')||channel.startsWith('futura-information:')||channel.startsWith('futura-telegram:')){await assert.rejects(handler(f.event('https://example.com/'),{}),/Origen/);await assert.rejects(handler(f.event(f.url,true),{}),/Origen/);continue;}
+    if(channel.startsWith('futura-news:')||channel.startsWith('futura-backtest:')||channel.startsWith('futura-information:')||channel.startsWith('futura-telegram:')||channel.startsWith('futura-email:')||channel.startsWith('futura-celebrations:')){await assert.rejects(handler(f.event('https://example.com/'),{}),/Origen/);await assert.rejects(handler(f.event(f.url,true),{}),/Origen/);continue;}
     assert.equal((await handler(f.event('https://example.com/'), {})).ok, false);
     assert.equal((await handler(f.event(f.url, true), {})).ok, false);
   }
@@ -127,7 +128,7 @@ test('REAL uses its own journal and credentials and never accepts dev-server IPC
   assert.equal(config.data.environment, 'REAL');
   assert.equal(Object.keys(config.data).length, 1);
   for (const [channel,handler] of f.handlers) {
-    if(channel.startsWith('futura-news:')||channel.startsWith('futura-backtest:')||channel.startsWith('futura-information:')||channel.startsWith('futura-telegram:')){await assert.rejects(handler(f.event('https://example.com/'),{}),/Origen/);await assert.rejects(handler(f.event(f.url,true),{}),/Origen/);continue;}
+    if(channel.startsWith('futura-news:')||channel.startsWith('futura-backtest:')||channel.startsWith('futura-information:')||channel.startsWith('futura-telegram:')||channel.startsWith('futura-email:')||channel.startsWith('futura-celebrations:')){await assert.rejects(handler(f.event('https://example.com/'),{}),/Origen/);await assert.rejects(handler(f.event(f.url,true),{}),/Origen/);continue;}
     assert.equal((await handler(f.event('http://localhost:3000/'), {})).ok, false);
   }
   delete f.processMock.env.FUTURASIGNALS_REAL_API_KEY;

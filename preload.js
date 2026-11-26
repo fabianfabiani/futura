@@ -50,3 +50,7 @@ contextBridge.exposeInMainWorld('futuraBacktest',Object.freeze(Object.fromEntrie
 contextBridge.exposeInMainWorld('futuraInformation',Object.freeze({...Object.fromEntries(['state','configure','seen','open','theme'].map(method=>[method,input=>ipcRenderer.invoke('futura-information:'+method,input)])),onAnnouncement:callback=>{if(typeof callback!=='function')throw Error('Callback inválido');const listener=(_,event)=>callback(event);ipcRenderer.on('futura-information:announcement',listener);return()=>ipcRenderer.removeListener('futura-information:announcement',listener);}}));
 
 contextBridge.exposeInMainWorld('futuraTelegram',Object.freeze(Object.fromEntries(['state','save','verify','test','discover','publish'].map(method=>[method,input=>ipcRenderer.invoke('futura-telegram:'+method,input)]))));
+
+contextBridge.exposeInMainWorld('futuraEmail',Object.freeze(Object.fromEntries(['state','save','verify','publish'].map(method=>[method,input=>ipcRenderer.invoke('futura-email:'+method,input)]))));
+
+contextBridge.exposeInMainWorld('futuraCelebrations',Object.freeze({...Object.fromEntries(['state','pick','save','url','clip'].map(method=>[method,input=>ipcRenderer.invoke('futura-celebrations:'+method,input)])),onClosed:callback=>{const listen=(_,e)=>callback(e);ipcRenderer.on('futura-celebrations:closed',listen);return()=>ipcRenderer.removeListener('futura-celebrations:closed',listen);}}));

@@ -1,7 +1,7 @@
 import GridPresetList from './GridPresetList';
 import {ticketStyle,ticketCard,ticketTabs} from './OrderTicketStyle';
 import GridDistanceFields from './GridDistanceFields';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useRef } from 'react';
 import { Alert, Box, Button, FormControlLabel, MenuItem, Checkbox, Tabs, Tab, ToggleButton, ToggleButtonGroup, Dialog, DialogTitle, DialogContent, DialogActions, Typography } from '@mui/material';
 import Field from './EditableField';
 import { TicketGrid } from './TerminalPresentation';
@@ -37,7 +37,9 @@ export default function ManualTicket({ symbol, price, position, engine: supplied
   };
   const send = async side => {try{if(settings.entryType==='LIMIT'&&!(Number(limit)>0))throw Error('Ingresá el precio de entrada.');await engine.actions.createOrder(side, symbol, 'MANUAL', { manualSettings: {...settings,maxOpenPositions:trading.settings.maxOpenPositions}, amount: draft.amount, amountUnit: draft.amountUnit,
     ...(limit && settings.entryType === 'LIMIT' ? { limitPrice: Number(limit) } : {}) });}catch(e){setMessage(e.message);}};
-  const selectPanel=v=>{setPanel(v);if(v==='GRID'||v==='SINGLE')update('gridEnabled',v==='GRID');};
+  const gridDraft=useRef(load('fs-manual-grid-draft-v1',null)),singleDraft=useRef(null);
+  const selectPanel=v=>{if(v==='SINGLE'){if(settings.gridEnabled){gridDraft.current=draft;localStorage.setItem('fs-manual-grid-draft-v1',JSON.stringify(draft));}setDraft({...singleDraft.current||draft,amountUnit:'MARGIN',settings:{...(singleDraft.current||draft).settings,entryType:'MARKET',gridEnabled:false}});}else if(v==='GRID'){if(!settings.gridEnabled)singleDraft.current=draft;setDraft({...gridDraft.current||draft,settings:{...(gridDraft.current||draft).settings,gridEnabled:true}});}setPanel(v);};
+  const initialized=useRef(false);useEffect(()=>{if(initialized.current)return;initialized.current=true;if(!draft.settings.gridEnabled)setDraft(old=>({...old,amountUnit:'MARGIN',settings:{...old.settings,entryType:'MARKET'}}));},[draft.settings.gridEnabled]);
   const limitField=settings.entryType==='LIMIT'&&<Field fullWidth size="small" type="number" allowEmpty label="Precio de entrada" value={limit} inputProps={{min:.00000001}} onChange={e=>setLimit(e.target.value)}/>;
   const saveFields=<Box sx={{mt:.75,pt:.75,borderTop:1,borderColor:'divider',display:'flex',alignItems:'flex-end',gap:1}}><Field fullWidth size="small" label="Nombre de plantilla" value={name} onChange={e=>setName(e.target.value)}/><Button sx={{borderRadius:5,minWidth:85}} color="success" variant="contained" disabled={!settings.gridEnabled} onClick={save}>Guardar</Button></Box>;
   return <Box sx={ticketStyle}>

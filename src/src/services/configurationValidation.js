@@ -24,6 +24,6 @@ export function validateConfiguration(input) {
  if(s.slEnabled)number('slPercent','Stop Loss',.00000001);
  if(s.trailingEnabled){number('trailingActivationPercent','Activación trailing',.00000001);number('trailingCallbackPercent','Retroceso trailing',.00000001);}
  number('closeSoundVolume','Volumen cierre',0,100);number('entrySoundVolume','Volumen ejecución',0,100);number('closeSoundChoice','Sonido cierre',1,5,true);
- number('alertVolume','Volumen general de alertas',0,100);if(!['classic','night','emerald'].includes(s.appearanceTheme))throw Error('Tema inválido.');
+ number('alertVolume','Volumen general de alertas',0,100);if(!['classic','night','emerald','obsidian','terminal'].includes(s.appearanceTheme))throw Error('Tema inválido.');
  return s;
 }
