@@ -517,3 +517,10 @@ Esta etapa mantiene fijos los filtros durante la búsqueda; no optimiza todavía
 - Migración única de máximos solicitados superiores a 10x en preferencias y plantillas, manteniendo los valores efectivos de posiciones abiertas y los resultados originales de investigación. Nuevas preferencias parten de 10x.
 - Pausa entre noticias configurable de 0 a 120 segundos; temas Obsidiana naranja y Terminal clásica; limpieza rápida del buscador. Disponible conserva la visibilidad compartida con el ojo de saldo.
 - Pruebas con adaptadores simulados, sin enviar órdenes, correos ni mensajes de Telegram reales. Gmail y el segundo canal requieren completar sus datos en Configuración y GUARDAR. Los videos se configuran por PC.
+
+
+## 1.3.53 — Validación del panel manual
+
+- TP o SL activos y vacíos señalan el campo y abren Protección antes de enviar una entrada; el importe válido no se confunde con un decimal inválido.
+- Se conservan los valores del usuario y las protecciones. Solo 0 explícito desactiva TP/SL. Las adiciones a posiciones existentes mantienen su validación propia.
+- Regresión simulada de entrada única y grid LONG/SHORT: importe 80 USDT, SL vacío rechazado sin envío y SL 60 aceptado con una sola entrada inicial.

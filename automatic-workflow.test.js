@@ -564,3 +564,8 @@ test('independent preflight reads overlap without sending G1 before account vali
  f.client.signed=async(path,...args)=>{if(path.endsWith('/leverageBracket')&&release){assert.equal(f.posts.length,0);overlapped=true;release();release=null;}return signed(path,...args);};
  await f.orders.executeAutomatic(f.config,f.signal,()=>{});assert.equal(overlapped,true);assert.equal(f.posts.filter(p=>p.type==='MARKET').length,1);
 });
+
+for(const grid of [false,true])for(const side of ['BUY','SELL'])test(`INIT manual 80 USDT with ${grid?'seven-order grid':'single order'} ${side} rejects empty SL then accepts 60 without duplicate entry`,async()=>{
+ const f=fixture(true,'INITUSDT');const input={symbol:'INITUSDT',side,entryType:'MARKET',settings:{leverage:10,marginType:'CROSSED'},budget:{unit:'USDT',amount:'80'},protection:{tpEnabled:true,slEnabled:true,tpPercent:'5',slPercent:''},...(grid?{grid:{count:6,stepPercent:'2',factor:'1.8',initialStepPercent:'2.2',distanceMultiplier:'1.2'},maxOpenPositions:5}:{})};
+ await assert.rejects(f.orders.executeManual(input),/Stop Loss.*falta completar/);assert.equal(f.posts.length,0);assert.equal(f.pending(),null);input.protection.slPercent='60';const result=await f.orders.executeManual(input);assert.equal(f.posts.filter(p=>p.type==='MARKET').length,1);assert.equal(f.posts.length,grid?7:1);assert.ok(f.protection.active('INITUSDT').legs.every(l=>l.status==='NEW'));if(grid){assert.equal(result.grid.levels.length,6);assert.ok(result.grid.levels.every(l=>l.status==='PENDING'&&l.exchangeStatus==='NEW'));}
+});

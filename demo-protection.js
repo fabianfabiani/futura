@@ -2,9 +2,9 @@ const { randomUUID } = require('node:crypto');
 const { validateTrailing } = require('./futures-trailing');
 const DONE = new Set(['CANCELED', 'EXPIRED', 'REJECTED', 'FINISHED', 'SKIPPED']);
 const SCALE = 10n ** 36n;
-function decimal(value) {
+function decimal(value, label) {
   const text = String(value);
-  if (!/^\d+(\.\d{1,36})?$/.test(text)) throw Error('Valor decimal inválido.');
+  if (!/^\d+(\.\d{1,36})?$/.test(text)) throw Error(label?`${label}: ${value==null||String(value).trim()===''?'falta completar el valor':'valor decimal inválido'}.`:'Valor decimal inválido.');
   const [whole, fraction = ''] = text.split('.');
   return BigInt(whole) * SCALE + BigInt(fraction.padEnd(36, '0'));
 }
@@ -18,10 +18,10 @@ function validateProtection(input) {
   for (const key of ['tpPercent', 'slPercent']) {
     if(input[key==='tpPercent'?'tpEnabled':'slEnabled']===false)continue;
     if (key === 'tpPercent' && input.tpMode === 'PRICE') {
-      if (decimal(input.tpPrice) <= 0n) throw Error('El TP por precio debe ser positivo.');
+      if (decimal(input.tpPrice,'Precio de Take Profit') <= 0n) throw Error('El TP por precio debe ser positivo.');
       continue;
     }
-    const n = decimal(input[key]);
+    const n = decimal(input[key],key==='tpPercent'?'Take Profit (%)':'Stop Loss (%)');
     if (n <= 0n || n >= 100n * SCALE) throw Error('TP y SL deben ser mayores que 0 y menores que 100%.');
   }
   return { ...(input.maxHours!==undefined?{maxHours:Number(input.maxHours)}:{}), ...(input.tpEnabled===false?{tpEnabled:false}:{}),...(input.slEnabled===false?{slEnabled:false}:{}), ...(input.tpMode === 'PRICE' ? { tpMode: 'PRICE', tpPrice: String(input.tpPrice) } : { tpPercent: String(input.tpPercent) }), slPercent: String(input.slPercent),

@@ -1,3 +1,4 @@
+import {manualProtectionSettings} from '../services/manualProtection';
 import GridPresetList from './GridPresetList';
 import {ticketStyle,ticketCard,ticketTabs} from './OrderTicketStyle';
 import GridDistanceFields from './GridDistanceFields';
@@ -34,8 +35,11 @@ export default function RealManualTicket({ engine, maxOpenPositions = 5 }) {
   useEffect(()=>{if(panel==='SINGLE'&&!withGrid&&previousPanel.current!=='SINGLE'){setEntryType('MARKET');setUnit('USDT');}previousPanel.current=panel;},[panel,withGrid,setEntryType,setUnit]);
   const [settingsError,setSettingsError]=useState('');
   const [effectiveLeverage,setEffectiveLeverage]=useState(null);
+  const [fieldIssue,setFieldIssue]=useState(null);const protectionFields=useRef({});
   const [busy, setBusy] = useState(false), [error, setError] = useState(''), [message, setMessage] = useState('');
   const [presets,setPresets]=useState(loadPresets),[selected,setSelected]=useState(''),[name,setName]=useState('');
+  useEffect(()=>{if(fieldIssue&&panel==='PROTECTION'&&!busy)protectionFields.current[fieldIssue.field]?.focus();},[fieldIssue,panel,busy]);
+  const checkedProtection=()=>{try{return manualProtectionSettings({tpEnabled,slEnabled,tp,sl,trailing,activation,callback});}catch(e){setFieldIssue({field:e.field,message:e.message});setPanel('PROTECTION');throw e;}};
   const mounted = useRef(true), lock = useRef(false);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const readSymbolSettings=engine.queries.symbolSettings;
@@ -54,7 +58,7 @@ export default function RealManualTicket({ engine, maxOpenPositions = 5 }) {
   const change = setter => event => { setter(event.target.value.replace(',', '.'));  };
   async function run(fn) {
     if (lock.current) return;
-    lock.current = true; setBusy(true); setError(''); setMessage('');
+    lock.current = true; setBusy(true); setFieldIssue(null); setError(''); setMessage('');
     const warning=setTimeout(()=>{if(mounted.current)setError('Binance todavía no confirmó el envío. Se está verificando su estado; no se repetirá la orden.');},15000);
     try { await fn(); if(mounted.current)setError(previous=>previous.startsWith('Binance todavía')?'':previous); } catch(e) { if (mounted.current) setError(e.message); }
     finally { clearTimeout(warning); lock.current = false; if (mounted.current) setBusy(false); }
@@ -71,9 +75,10 @@ export default function RealManualTicket({ engine, maxOpenPositions = 5 }) {
     if(entryType==='LIMIT'&&(!Number.isFinite(Number(limitPrice))||Number(limitPrice)<=0))throw Error('Ingresá el precio de la entrada límite.');
     if(position&&withGrid&&entryType==='LIMIT')throw Error('Para reentradas Grid elegí Mercado; Límite está disponible con Orden única.');
     if(position){receipt(await engine.actions.adjustPosition({...position,availableForAdjustment:engine.account?.available},side,{unit,amount},{entryType,limitPrice,...(withGrid?{grid:{count:Number(gridCount),stepPercent:gridStep,factor:gridFactor,...spacing}}:{})}));return;}
+    const protection=checkedProtection();
     let requestedMargin=marginType;if(!requestedMargin&&readSymbolSettings)requestedMargin=(await readSymbolSettings({symbol:engine.selectedSymbol})).marginType;
     const result = await engine.actions.executeManual({ symbol: engine.selectedSymbol, side, entryType, ...(entryType==='LIMIT'?{limitPrice}:{}), ...(requestedMargin?{settings:{leverage:Number(leverage||10),marginType:requestedMargin}}:{}), budget: { unit, amount }, ...(withGrid?{grid:{count:Number(gridCount)-1,stepPercent:gridStep,factor:gridFactor,...spacing},maxOpenPositions:Number(maxOpenPositions)}:{}),
-      protection: { tpEnabled,slEnabled,tpPercent: tp, slPercent: sl, ...(trailing ? { trailing: true, activationPercent: activation, callbackPercent: callback } : {}) } });
+      protection });
     receipt(result);
   });
   const ready = engine.capabilities.create && !busy;
@@ -81,6 +86,7 @@ export default function RealManualTicket({ engine, maxOpenPositions = 5 }) {
   const savePreset = () => {
     if(!withGrid){setMessage('Las plantillas se guardan únicamente para Grid.');return;}
     if(!name.trim()){setMessage('Dale un nombre a la plantilla.');return;}
+    try{checkedProtection();setFieldIssue(null);}catch(e){setError(e.message);return;}
     const next=[...presets.filter(p=>p.name!==name.trim()),{name:name.trim(),values:{entryType,limitPrice,withGrid,gridCount,gridStep,gridFactor,gridInitial,gridMultiplier,unit,amount,tpEnabled,slEnabled,tp,sl,trailing,activation,callback,leverage,marginType}}];
     try { localStorage.setItem('fs-real-manual-presets-v1',JSON.stringify(next));setPresets(next);setSelected(name.trim());setMessage('Plantilla guardada.'); } catch { setError('No se pudo guardar la plantilla.'); }
   };
@@ -113,11 +119,12 @@ export default function RealManualTicket({ engine, maxOpenPositions = 5 }) {
       </Box>
       <Box role="tabpanel" hidden={panel!=='PROTECTION'}>
         <TicketGrid compact>
-          <TextField size="small" label="Take Profit (%)" value={tpEnabled?tp:'0'} disabled={busy} onChange={e=>{const v=e.target.value.replace(',','.');setTp(v);setTpEnabled(v!=='0');}} inputProps={{inputMode:'decimal'}} title="TP fijo. 0 lo desactiva."/>
-          <TextField size="small" label="Stop Loss (%)" value={slEnabled?sl:'0'} disabled={busy} onChange={e=>{const v=e.target.value.replace(',','.');setSl(v);setSlEnabled(v!=='0');}} inputProps={{inputMode:'decimal'}} title="0 desactiva el Stop Loss."/>
+          <TextField size="small" label="Take Profit (%)" inputRef={el=>{protectionFields.current.tp=el;}} error={fieldIssue?.field==='tp'} helperText={fieldIssue?.field==='tp'?fieldIssue.message:undefined} value={tpEnabled?tp:'0'} disabled={busy} onChange={e=>{const v=e.target.value.replace(',','.');setTp(v);setTpEnabled(v!=='0');if(fieldIssue?.field==='tp'){setFieldIssue(null);setError('');}}} inputProps={{inputMode:'decimal'}} title="TP fijo. 0 lo desactiva."/>
+          <TextField size="small" label="Stop Loss (%)" inputRef={el=>{protectionFields.current.sl=el;}} error={fieldIssue?.field==='sl'} helperText={fieldIssue?.field==='sl'?fieldIssue.message:undefined} value={slEnabled?sl:'0'} disabled={busy} onChange={e=>{const v=e.target.value.replace(',','.');setSl(v);setSlEnabled(v!=='0');if(fieldIssue?.field==='sl'){setFieldIssue(null);setError('');}}} inputProps={{inputMode:'decimal'}} title="0 desactiva el Stop Loss."/>
         </TicketGrid>
+        <Typography variant="caption" color="text.secondary">TP y SL: 0 desactiva; vacío queda pendiente de completar.</Typography>
         <FormControlLabel sx={{my:.5}} label="Trailing TP" title={'Activación conservada: '+activation+'%'} control={<Checkbox size="small" checked={trailing} disabled={busy} onChange={e=>setTrailing(e.target.checked)}/>}/>
-        <TextField fullWidth size="small" label="Back (%)" value={callback} disabled={busy||!trailing} onChange={change(setCallback)} inputProps={{inputMode:'decimal'}} title="Retroceso desde el mejor precio. Se conserva la activación de trailing guardada."/>
+        <TextField fullWidth size="small" label="Back (%)" inputRef={el=>{protectionFields.current.callback=el;}} error={fieldIssue?.field==='callback'} helperText={fieldIssue?.field==='callback'?fieldIssue.message:undefined} value={callback} disabled={busy||!trailing} onChange={change(setCallback)} inputProps={{inputMode:'decimal'}} title="Retroceso desde el mejor precio. Se conserva la activación de trailing guardada."/>
 
       </Box>
       <Box role="tabpanel" hidden={panel!=='PRESETS'} sx={{'& > *':{mb:1}}}>
