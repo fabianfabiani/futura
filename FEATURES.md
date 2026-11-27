@@ -524,3 +524,10 @@ Esta etapa mantiene fijos los filtros durante la búsqueda; no optimiza todavía
 - TP o SL activos y vacíos señalan el campo y abren Protección antes de enviar una entrada; el importe válido no se confunde con un decimal inválido.
 - Se conservan los valores del usuario y las protecciones. Solo 0 explícito desactiva TP/SL. Las adiciones a posiciones existentes mantienen su validación propia.
 - Regresión simulada de entrada única y grid LONG/SHORT: importe 80 USDT, SL vacío rechazado sin envío y SL 60 aceptado con una sola entrada inicial.
+
+
+## 1.3.54 — Protección manual compacta
+
+- Activación trailing editable junto al retroceso, conservando el valor guardado.
+- SL manual vacío o 0 permite nuevas entradas sin Stop Loss; valores completos siguen validándose. No cambia protecciones de posiciones existentes.
+- Eliminada la leyenda permanente agregada al panel.

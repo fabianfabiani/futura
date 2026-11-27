@@ -122,9 +122,11 @@ export default function RealManualTicket({ engine, maxOpenPositions = 5 }) {
           <TextField size="small" label="Take Profit (%)" inputRef={el=>{protectionFields.current.tp=el;}} error={fieldIssue?.field==='tp'} helperText={fieldIssue?.field==='tp'?fieldIssue.message:undefined} value={tpEnabled?tp:'0'} disabled={busy} onChange={e=>{const v=e.target.value.replace(',','.');setTp(v);setTpEnabled(v!=='0');if(fieldIssue?.field==='tp'){setFieldIssue(null);setError('');}}} inputProps={{inputMode:'decimal'}} title="TP fijo. 0 lo desactiva."/>
           <TextField size="small" label="Stop Loss (%)" inputRef={el=>{protectionFields.current.sl=el;}} error={fieldIssue?.field==='sl'} helperText={fieldIssue?.field==='sl'?fieldIssue.message:undefined} value={slEnabled?sl:'0'} disabled={busy} onChange={e=>{const v=e.target.value.replace(',','.');setSl(v);setSlEnabled(v!=='0');if(fieldIssue?.field==='sl'){setFieldIssue(null);setError('');}}} inputProps={{inputMode:'decimal'}} title="0 desactiva el Stop Loss."/>
         </TicketGrid>
-        <Typography variant="caption" color="text.secondary">TP y SL: 0 desactiva; vacío queda pendiente de completar.</Typography>
-        <FormControlLabel sx={{my:.5}} label="Trailing TP" title={'Activación conservada: '+activation+'%'} control={<Checkbox size="small" checked={trailing} disabled={busy} onChange={e=>setTrailing(e.target.checked)}/>}/>
-        <TextField fullWidth size="small" label="Back (%)" inputRef={el=>{protectionFields.current.callback=el;}} error={fieldIssue?.field==='callback'} helperText={fieldIssue?.field==='callback'?fieldIssue.message:undefined} value={callback} disabled={busy||!trailing} onChange={change(setCallback)} inputProps={{inputMode:'decimal'}} title="Retroceso desde el mejor precio. Se conserva la activación de trailing guardada."/>
+        <FormControlLabel sx={{my:.5}} label="Trailing TP" control={<Checkbox size="small" checked={trailing} disabled={busy} onChange={e=>setTrailing(e.target.checked)}/>}/>
+        <TicketGrid compact>
+        <TextField size="small" label="Activación trailing (%)" value={activation} disabled={busy||!trailing} onChange={change(setActivation)} inputProps={{inputMode:'decimal'}}/>
+        <TextField size="small" label="Back (%)" inputRef={el=>{protectionFields.current.callback=el;}} error={fieldIssue?.field==='callback'} helperText={fieldIssue?.field==='callback'?fieldIssue.message:undefined} value={callback} disabled={busy||!trailing} onChange={change(setCallback)} inputProps={{inputMode:'decimal'}}/>
+        </TicketGrid>
 
       </Box>
       <Box role="tabpanel" hidden={panel!=='PRESETS'} sx={{'& > *':{mb:1}}}>

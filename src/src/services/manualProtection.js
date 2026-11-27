@@ -9,6 +9,7 @@ export function manualProtectionSettings({tpEnabled,slEnabled,tp,sl,trailing,act
   if(!new RegExp('^\\d+(\\.\\d{1,'+digits+'})?$').test(text)||!(Number(text)>0&&Number(text)<100))fail(field,`${label} debe ser un porcentaje mayor que 0 y menor que 100.`);
   return text;
  };
+ slEnabled=!!slEnabled&&String(sl??'').trim()!==''&&Number(String(sl).replace(',','.'))!==0;
  const protection={tpEnabled,slEnabled,tpPercent:tpEnabled?percent(tp,'tp','Take Profit (%)'):'0',slPercent:slEnabled?percent(sl,'sl','Stop Loss (%)'):'0'};
  if(trailing)Object.assign(protection,{trailing:true,activationPercent:activation,callbackPercent:callback});
  return protection;
