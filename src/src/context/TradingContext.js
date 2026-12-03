@@ -75,7 +75,7 @@ function targetPrices(position, settings) {
 }
 
 export function TradingProvider({ children }) {
-  const { market, alerts, profiles, isAlertEnabled, status = 'connected' } = useMarket();
+  const { settings:alertSettings, market, alerts, profiles, isAlertEnabled, status = 'connected' } = useMarket();
   const [clock, setClock] = useState(Date.now);
   useEffect(() => { const timer = setInterval(() => setClock(Date.now()), 500); return () => clearInterval(timer); }, []);
   const [settings, setSettingsState] = useState(() => { const saved = loadJson(STORAGE_KEY, null); const normalized = normalizeTradingSettings({ ...(saved || DEFAULT_TRADING_SETTINGS), autoByAlerts: false }); return saved ? migrateSizing(normalized) : normalized; });
@@ -219,7 +219,7 @@ export function TradingProvider({ children }) {
       setLastMessage('Se alcanzó el máximo de posiciones abiertas (' + s.maxOpenPositions + ').');
       return false;
     }
-    if (origin === 'ALERT' && !s.slEnabled) { setLastMessage('El automático requiere Stop Loss.'); return false; }
+    if(origin==='ALERT'&&String(alertSettings?.noAutomatic||'').toUpperCase().split(/[\s,;]+/).includes(symbol)){setLastMessage(symbol+' · No automático; disponible para operación manual.');return false;}
     const entryType = options.entryType || s.entryType;
     const entryPrice = entryType === 'LIMIT' ? Number(options.limitPrice ?? tick.price * (1 + s.firstPricePercent / 100)) : tick.price;
     if (!(entryPrice > 0) || !Number.isFinite(entryPrice)) { setLastMessage('Precio de entrada inválido.'); return false; }

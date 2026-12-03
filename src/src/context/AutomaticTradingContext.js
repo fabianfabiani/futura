@@ -13,7 +13,7 @@ export function AutomaticTradingProvider({children}){
  const [noticeSince,setNoticeSince]=useState(()=>Date.now());
  const clearNotice=()=>{setNoticeSince(Date.now());setMessage('');setActivationError('');};
  const token=useRef(null),mounted=useRef(true),arming=useRef(false),generation=useRef(0),queue=useRef([]),processing=useRef(false),seen=useRef(new Set());
- let config,error='';try{config=automaticConfig(settings,market.profiles);}catch(e){error=e.message;}
+ let config,error='';try{config=automaticConfig(settings,market.profiles,market.settings?.noAutomatic);}catch(e){error=e.message;}
  const signature=JSON.stringify(config||error),current=useRef(null);
  current.current={mode:settings.mode,signature,config,scanning:market.scanning,connected:market.status==='connected',account};
  const call=async(method,input)=>{const api=window.binanceDemo;if(!api?.[method])throw Error('Abrí el ejecutable actualizado para usar automático REAL.');const r=await api[method](input);if(!r.ok)throw Error(r.error);return r.data;};

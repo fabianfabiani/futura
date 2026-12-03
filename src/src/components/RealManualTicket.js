@@ -40,6 +40,7 @@ export default function RealManualTicket({ engine, maxOpenPositions = 5 }) {
   const [presets,setPresets]=useState(loadPresets),[selected,setSelected]=useState(''),[name,setName]=useState('');
   useEffect(()=>{if(fieldIssue&&panel==='PROTECTION'&&!busy)protectionFields.current[fieldIssue.field]?.focus();},[fieldIssue,panel,busy]);
   const checkedProtection=()=>{try{return manualProtectionSettings({tpEnabled,slEnabled,tp,sl,trailing,activation,callback});}catch(e){setFieldIssue({field:e.field,message:e.message});setPanel('PROTECTION');throw e;}};
+  useEffect(()=>{if(!message)return;const timer=setTimeout(()=>setMessage(''),3000);return()=>clearTimeout(timer);},[message]);
   const mounted = useRef(true), lock = useRef(false);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const readSymbolSettings=engine.queries.symbolSettings;

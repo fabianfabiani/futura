@@ -65,6 +65,7 @@ export function normalizeTradingSettings(input = {}) {
     tpPercent: positiveNumber(merged.tpPercent, 0.65),
     trailingActivationPercent: positiveNumber(merged.trailingActivationPercent, 0.65),
     trailingCallbackPercent: positiveNumber(merged.trailingCallbackPercent, 0.02),
+    slEnabled: merged.slEnabled!==false&&String(merged.slPercent??'').trim()!==''&&Number(merged.slPercent)!==0,
     slPercent: positiveNumber(merged.slPercent, 3),
     entrySoundVolume: Math.min(100, Math.max(0, Number(merged.entrySoundVolume) || 0)),
     closeSoundVolume: Math.min(100, Math.max(0, Number(merged.closeSoundVolume) || 0)),

@@ -17,8 +17,10 @@ export function configuredPrice(row,position) {
  const value=Number(row.value);
  if(!(value>0)||!Number.isFinite(value)||(row.mode==='PERCENT'&&value>=100))throw Error(row.kind+': indicá un valor válido.');
  const direction=(position.side==='SHORT'?-1:1)*(row.kind==='SL'?-1:1);
- const raw=row.mode==='PERCENT'?position.averagePrice*(1+direction*value/100):value;
- const price=row.mode==='PERCENT'&&row.order?.priceTick?snapPriceToTick(raw,row.order.priceTick,position.side==='LONG'?'SHORT':'LONG'):raw;
+ const quantity=row.order?.closePosition===false&&Number(row.order.quantity)>0?Math.min(Number(position.quantity),Number(row.order.quantity)):Number(position.quantity);
+ if(row.mode==='USDT'&&(row.kind!=='TP'||!(quantity>0)))throw Error('Cantidad de posición inválida para TP USDT.');
+ const raw=row.mode==='USDT'?Number(position.averagePrice)+direction*value/quantity:row.mode==='PERCENT'?position.averagePrice*(1+direction*value/100):value;
+ const price=row.mode!=='PRICE'&&row.order?.priceTick?snapPriceToTick(raw,row.order.priceTick,position.side==='LONG'?'SHORT':'LONG'):raw;
  if(!(price>0))throw Error('Precio inválido.');return fixed(price);
 }
 export function configurationChanges(draft,position) {

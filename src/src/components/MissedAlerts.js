@@ -1,3 +1,4 @@
+import {useTrading} from '../context/TradingContext';
 import React,{useState} from 'react';
 import {Button,Box,Paper,Table,TableBody,TableCell,TableHead,TableRow,Typography} from '@mui/material';
 import {useAutomaticTrading} from '../context/AutomaticTradingContext';
@@ -5,14 +6,16 @@ import {useRealAccount} from '../context/RealAccountContext';
 import {useMarket} from '../context/MarketContext';
 export function latestAutomaticRecord(records=[]){return [...records].sort((a,b)=>(b.at||0)-(a.at||0))[0];}
 export function AutomaticNotice(){
+ const {setSelectedSymbol}=useTrading();
  const a=useAutomaticTrading(),market=useMarket(),real=useRealAccount();
  const latest=latestAutomaticRecord((a.records||[]).filter(r=>r.at>(a.noticeSince||0)));
  const alert=[...(market.alerts||[])].filter(r=>r.timestamp>(a.noticeSince||0)).sort((a,b)=>b.timestamp-a.timestamp)[0];
  let text='';
- if(a.activationError)text='Automático: '+a.activationError;
- else if(alert&&alert.id!==latest?.id&&alert.timestamp>(latest?.at||0))text=`${alert.symbol} · ${a.enabled?'Evaluando alerta…':'Automático desactivado; no se envió una orden por esta alerta.'}`;
- else if(latest&&!(real?.account?.receivedAt>latest.at&&['DONE','REVIEW'].includes(latest.status)&&/Entrada (ejecutada|confirmada)/i.test(latest.message||'')&&!real.account.positions.some(p=>p.symbol===latest.symbol&&Number(p.quantity)!==0))&&['SKIPPED','REVIEW','DONE','PROCESSING'].includes(latest.status))text=`${latest.symbol} · ${latest.status==='REVIEW'?'Revisar: ':''}${latest.message||(latest.status==='DONE'?'Entrada confirmada.':'Procesando entrada…')}`;
- return <Typography role="status" sx={{flex:1,minWidth:240,minHeight:32,display:'flex',alignItems:'center',px:1,whiteSpace:'normal',overflowWrap:'anywhere',color:latest?.status==='DONE'?'success.main':latest?.status==='REVIEW'?'error.main':'warning.main',lineHeight:1.35}}>{text}</Typography>;
+ if(alert&&alert.id!==latest?.id&&alert.timestamp>(latest?.at||0))text=`${alert.type||''} ${alert.symbol} · ${a.enabled?'Evaluando alerta…':'Automático desactivado; no se envió una orden por esta alerta.'}`;
+ else if(latest&&!(real?.account?.receivedAt>latest.at&&['DONE','REVIEW'].includes(latest.status)&&/Entrada (ejecutada|confirmada)/i.test(latest.message||'')&&!real.account.positions.some(p=>p.symbol===latest.symbol&&Number(p.quantity)!==0))&&['SKIPPED','REVIEW','DONE','PROCESSING'].includes(latest.status))text=`${latest.direction||''} ${latest.symbol} · ${latest.status==='REVIEW'?'Revisar: ':''}${latest.message||(latest.status==='DONE'?'Entrada confirmada.':'Procesando entrada…')}`;
+ if(!text&&a.activationError)text='Automático: '+a.activationError;
+ const symbol=alert&&text.includes(alert.symbol)?alert.symbol:latest&&text.includes(latest.symbol)?latest.symbol:null;
+ return <Typography component={symbol?'button':'div'} onClick={()=>{if(symbol)setSelectedSymbol(symbol);}} role="status" sx={{border:0,bgcolor:'transparent',textAlign:'left',cursor:symbol?'pointer':'default',flex:1,minWidth:240,minHeight:32,display:'flex',alignItems:'center',px:1,whiteSpace:'normal',overflowWrap:'anywhere',color:latest?.status==='DONE'?'success.main':latest?.status==='REVIEW'?'error.main':'warning.main',lineHeight:1.35}}>{text}</Typography>;
 }
 export default function MissedAlerts(){
  const {records=[],clearNotice}=useAutomaticTrading();

@@ -21,6 +21,7 @@ test('future navigation is disabled for each period and the selected view surviv
  try{
   await act(async()=>root.render(<StatisticsView rows={[]} mode="SIMULATION"/>));
   for(const label of ['Diario','Semanal','Mensual']){
+   act(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Hoy').click());
    act(()=>[...host.querySelectorAll('button')].find(b=>b.textContent===label).click());
    expect(host.querySelector('[aria-label="Período siguiente"]').disabled).toBe(true);
    act(()=>host.querySelector('[aria-label="Período anterior"]').click());
@@ -42,3 +43,5 @@ test('only table rows without closures disappear, including preservation of zero
  expect(host.querySelectorAll('tbody tr')).toHaveLength(1);expect(host.querySelector('tbody tr').textContent).toContain('0,00 USDT');expect(host.querySelector('svg path')?.getAttribute('d')).toBe(emptyPath);expect(host.textContent).toContain('Mostrando períodos con operaciones cerradas.');
  }finally{act(()=>root.unmount());localStorage.clear();}
 });
+
+test('independent reset preserves historical totals and persists timestamp',async()=>{localStorage.clear();const host=document.createElement('div');let root=createRoot(host);const before=Date.now()-1000,rows=[{id:'old',symbol:'BTCUSDT',closedAt:before,net:10}];try{await act(async()=>root.render(<StatisticsView rows={rows} mode="REAL"/>));act(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Reset contador').click());expect(host.textContent).toContain('10,00 USDT');const at=Number(localStorage.getItem('fs-statistics-reset-REAL'));expect(at).toBeGreaterThan(before);await act(async()=>root.render(<StatisticsView rows={[...rows,{id:'new',symbol:'BTCUSDT',closedAt:at+1,net:3}]} mode="REAL"/>));expect(host.textContent).toContain('Desde mi reset: 3,00 USDT');act(()=>root.unmount());root=createRoot(host);await act(async()=>root.render(<StatisticsView rows={rows} mode="REAL"/>));expect(Number(localStorage.getItem('fs-statistics-reset-REAL'))).toBe(at);}finally{act(()=>root.unmount());localStorage.clear();}});

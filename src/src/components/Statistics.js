@@ -12,6 +12,8 @@ const STATS_KEY='fs-statistics-view';
 function savedView(){try{return JSON.parse(localStorage.getItem(STATS_KEY))||{};}catch{return {};}}
 export function StatisticsView({rows,mode,error='',loading=false}) {
  const [period,setPeriod]=useState(()=>['day','week','month'].includes(savedView().period)?savedView().period:'month'),[date,setDate]=useState(()=>{const d=savedView().date;return /^\d{4}-\d{2}-\d{2}$/.test(d)&&Number.isFinite(Date.parse(d))&&d<=localDate()?d:localDate();}),[symbol,setSymbol]=useState(''),[hover,setHover]=useState(null);
+ const [resetAt,setResetAt]=useState(()=>Number(localStorage.getItem('fs-statistics-reset-'+mode))||0);
+ const resetTotal=useMemo(()=>{const seen=new Set();return rows.reduce((sum,r)=>{const key=`${r.symbol}:${r.id}:${r.closedAt}`;if(seen.has(key)||!resetAt||r.closedAt<resetAt||r.net==null||!Number.isFinite(Number(r.net)))return sum;seen.add(key);return sum+Number(r.net);},0);},[rows,resetAt]);
  const data=useMemo(()=>statistics(rows,date,period,symbol),[rows,date,period,symbol]);
  useEffect(()=>{try{localStorage.setItem(STATS_KEY,JSON.stringify({period,date}));}catch{}},[period,date]);
  const [today,setToday]=useState(localDate());
@@ -32,6 +34,7 @@ export function StatisticsView({rows,mode,error='',loading=false}) {
    <Button aria-label="Período anterior" onClick={()=>shift(-1)}>‹</Button><TextField size="small" type="date" inputProps={{max:today}} label="Fecha" value={date} InputLabelProps={{shrink:true}} onChange={e=>{if(e.target.value&&e.target.value<=localDate()){setDate(e.target.value);setHover(null);}}}/><Button aria-label="Período siguiente" disabled={!canNext} onClick={()=>shift(1)}>›</Button><Button onClick={()=>setDate(localDate())}>Hoy</Button>
    <TextField select SelectProps={{displayEmpty:true}} InputLabelProps={{shrink:true}} size="small" label="Par" value={symbol} onChange={e=>setSymbol(e.target.value)} sx={{minWidth:160}}><MenuItem value="">Todos los pares</MenuItem>{symbols.map(s=><MenuItem key={s} value={s}>{s}</MenuItem>)}</TextField>
   </Box>
+  <Paper sx={{p:1,display:'flex',gap:2,alignItems:'center'}}><Typography>Desde mi reset: <span style={{color:resetTotal<0?'#f6465d':'#0ecb81'}}>{money(resetTotal)}</span></Typography><Button onClick={()=>{const at=Date.now();localStorage.setItem('fs-statistics-reset-'+mode,String(at));setResetAt(at);}}>Reset contador</Button>{resetAt>0&&<Typography variant="caption">{new Date(resetAt).toLocaleString()}</Typography>}</Paper>
   {error&&<Alert severity="warning">{error}</Alert>}
   {rows.some(r=>r.pendingCost)&&<Alert severity="warning">Hay comisiones en otra moneda pendientes de conversión. El resultado USDT mostrado conserva el PnL verificado, pero todavía no descuenta esos costos.</Alert>}
   {data.excluded>0&&<Alert severity="info">{data.excluded} cierres excluidos: resultado neto en USDT no verificable.</Alert>}

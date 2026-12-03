@@ -1,3 +1,5 @@
+const mockSelect=jest.fn();
+jest.mock('../context/TradingContext',()=>({useTrading:()=>({setSelectedSymbol:mockSelect})}));
 import React,{act} from 'react';
 import {createRoot} from 'react-dom/client';
 import MissedAlerts,{AutomaticNotice} from './MissedAlerts';
@@ -33,9 +35,9 @@ test('startup and clear cutoff hide old notices but allow later alerts',()=>{
  try{act(()=>root.render(<AutomaticNotice/>));expect(host.textContent).toBe('');mockMarket.alerts.unshift({id:'new',timestamp:101,symbol:'ETHUSDT'});act(()=>root.render(<AutomaticNotice/>));expect(host.textContent).toContain('ETHUSDT');mockAuto.noticeSince=102;act(()=>root.render(<AutomaticNotice/>));expect(host.textContent).toBe('');}finally{act(()=>root.unmount());}
 });
 
-test('activation rejection takes priority over the generic disabled alert',()=>{
+test('new alert remains visible despite prior activation rejection',()=>{
  const host=document.createElement('div'),root=createRoot(host);mockAuto={activationError:'SL pendiente JCTUSDT',enabled:false,records:[]};mockMarket={alerts:[{id:'new',timestamp:200,symbol:'BTCUSDT'}]};
- try{act(()=>root.render(<AutomaticNotice/>));expect(host.textContent).toContain('SL pendiente JCTUSDT');expect(host.textContent).not.toContain('no se envió');}finally{act(()=>root.unmount());}
+ try{act(()=>root.render(<AutomaticNotice/>));expect(host.textContent).toContain('BTCUSDT');expect(host.textContent).not.toContain('SL pendiente JCTUSDT');}finally{act(()=>root.unmount());}
 });
 
 test('entry warning disappears only after a newer account confirms the symbol is closed, retaining history',()=>{
@@ -50,3 +52,5 @@ test('entry warning disappears only after a newer account confirms the symbol is
 test('queued entries are visible and clearing does not hide their later outcome',()=>{
  localStorage.clear();const host=document.createElement('div'),root=createRoot(host);mockAuto={records:[{id:'queued',symbol:'ETHUSDT',status:'PROCESSING',message:'En cola',at:1}]};act(()=>root.render(<MissedAlerts/>));expect(host.textContent).toContain('En proceso');act(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Limpiar alertas').click());expect(host.textContent).toContain('ETHUSDT');mockAuto.records[0]={...mockAuto.records[0],status:'SKIPPED',message:'Fondos insuficientes'};act(()=>root.render(<MissedAlerts/>));expect(host.textContent).toContain('Fondos insuficientes');act(()=>root.unmount());
 });
+
+test('new LONG signal replaces activation warning and opens its chart',()=>{const host=document.createElement('div'),root=createRoot(host);mockAuto={enabled:false,activationError:'TP y SL inválidos',records:[]};mockMarket={alerts:[{id:'x',symbol:'ETHUSDT',type:'LONG',timestamp:10}]};try{act(()=>root.render(<AutomaticNotice/>));expect(host.textContent).toContain('LONG ETHUSDT');expect(host.textContent).not.toContain('TP y SL');act(()=>host.querySelector('button').click());expect(mockSelect).toHaveBeenCalledWith('ETHUSDT');}finally{act(()=>root.unmount());}});

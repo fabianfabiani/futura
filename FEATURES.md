@@ -531,3 +531,12 @@ Esta etapa mantiene fijos los filtros durante la búsqueda; no optimiza todavía
 - Activación trailing editable junto al retroceso, conservando el valor guardado.
 - SL manual vacío o 0 permite nuevas entradas sin Stop Loss; valores completos siguen validándose. No cambia protecciones de posiciones existentes.
 - Eliminada la leyenda permanente agregada al panel.
+
+
+## 1.3.55 — Operación, avisos y estadísticas
+
+- TP por ganancia bruta USDT sobre la cantidad actual, antes de comisiones/funding, convertido a precio para LONG/SHORT.
+- Contador de estadísticas independiente desde reset, persistente y separado entre REAL/SIM; no elimina historial.
+- Lista global No automático: conserva alertas y operación manual, bloquea entradas automáticas REAL/SIM.
+- SL automático opcional; avisos nuevos con dirección y acceso al gráfico tienen prioridad sobre errores anteriores. Confirmaciones del panel manual desaparecen a los tres segundos.
+- Email registra fecha de señal y demora hasta aceptación por Gmail; aceptación SMTP no significa entrega al buzón destinatario.

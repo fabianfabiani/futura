@@ -7,7 +7,10 @@ function validateAutomaticConfig(input={},requireProfiles=true){
  if(!Number.isInteger(c.maxOpenPositions)||c.maxOpenPositions<1||c.maxOpenPositions>50)throw Error('Máximo de posiciones inválido (1 a 50).');
  if(!Number.isInteger(c.leverage)||c.leverage<1||c.leverage>125||!['CROSSED','ISOLATED'].includes(c.marginType))throw Error('Apalancamiento o margen inválido.');
  if(!c.budget||!['USDT','PERCENT'].includes(c.budget.unit)||!/^\d+(\.\d{1,18})?$/.test(String(c.budget.amount))||Number(c.budget.amount)<=0||c.budget.unit==='PERCENT'&&Number(c.budget.amount)>100)throw Error('Presupuesto automático inválido.');
+ if(c.protection&&(String(c.protection.slPercent??'').trim()===''||Number(c.protection.slPercent)===0))c.protection.slEnabled=false;
  c.protection=validateProtection(c.protection);
+ c.noAutomatic=Array.isArray(c.noAutomatic)?c.noAutomatic:[];
+ if(c.noAutomatic.some(s=>typeof s!=='string'||! /^[\p{L}\p{N}]{1,40}USDT$/u.test(s)))throw Error('Lista No automático inválida.');
  c.reservedSymbols=Array.isArray(c.reservedSymbols)?c.reservedSymbols:[];
  if(c.reservedSymbols.length>100||c.reservedSymbols.some(s=>typeof s!=='string'||!/^[\p{L}\p{N}]{1,40}USDT$/u.test(s)))throw Error('Pares exclusivos inválidos.');
  if(requireProfiles){
@@ -79,6 +82,7 @@ function createAutomaticTrading({client,orders,store,credentialRevision=()=>0,no
    seen.set(a.id,now());const skipped={id:a.id,symbol:a.symbol,profileId:a.profileId,profileName:p?.name||a.profileName,direction:a.type,at:now(),alertAt:a.timestamp,status:'SKIPPED',message:'La configuración cambió después de esta alerta; se esperan señales nuevas.'};save(skipped);return skipped;
   }
   if(!a||typeof a.id!=='string'||a.id.length>220||!/^[\p{L}\p{N}]{1,40}USDT$/u.test(a.symbol)||!Number.isSafeInteger(a.timestamp)||a.timestamp<frozen.armedAt||a.timestamp>now()+1000||!p)throw Error('Alerta antigua o de un perfil no habilitado.');
+  if(frozen.config.noAutomatic.includes(a.symbol))throw Error('Par configurado en No automático; disponible para operación manual.');
   if(p.exclusiveSymbol?p.exclusiveSymbol!==a.symbol:frozen.config.reservedSymbols.includes(a.symbol))throw Error('Este par está reservado para su alerta exclusiva.');
   if(p.exclusiveSymbol&&(a.signalMode!=='CLOSED_WINDOW'||!Number.isSafeInteger(a.closedAt)||a.closedAt%60000!==59999||now()-a.closedAt>15000||a.closedAt>now()+1000))throw Error('La alerta exclusiva requiere una vela cerrada reciente.');
   const change=Number(a.change),price=Number(a.price),volume=Number(a.volume24h);

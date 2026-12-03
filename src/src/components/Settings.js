@@ -47,6 +47,7 @@ export default function Settings() {
       <TextField size="small" label="Lista blanca" value={draft.whitelist} onChange={signal('whitelist')}
         placeholder="BTCUSDT, ETHUSDT, SOLUSDT" helperText="Estos pares omiten precio y volumen mínimos. Los demás pares siguen usando esos filtros. Todos deben cumplir la señal." multiline minRows={2} />
       </Box>
+      <TextField size="small" label="No automático" value={draft.noAutomatic??settings.noAutomatic??''} onChange={signal('noAutomatic')} placeholder="BTCUSDT, ETHUSDT" multiline minRows={2}/>
       {draft.strategy&&<ExclusiveBudget value={draft.strategy.budget} onChange={budget=>setDraft(old=>({...old,strategy:{...old.strategy,budget}}))} research={draft.research?.config}/>}
       {draft.strategy&&<Typography variant="body2">{draft.strategy.leverage}x · CROSS. Órdenes {(draft.strategy.grid?.count||0)+1}, separación {draft.strategy.grid?.stepPercent||'—'}%, factor {draft.strategy.grid?.factor||'—'}. TP {draft.strategy.protection.tpEnabled?draft.strategy.protection.tpPercent+'%':'apagado'} · SL {draft.strategy.protection.slPercent}% · trailing {draft.strategy.protection.activationPercent||'apagado'} / {draft.strategy.protection.callbackPercent||'—'}%{draft.strategy.protection.maxHours!==undefined?` · duración máxima ${draft.strategy.protection.maxHours} h (requiere la app abierta)`:''}. El presupuesto se aplica solo a posiciones nuevas; los demás parámetros conservan la estrategia del candidato.</Typography>}
     </Box>

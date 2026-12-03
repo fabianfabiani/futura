@@ -1,4 +1,4 @@
-import {configurationDraft,configurationChanges,configurationIdentity} from './positionConfiguration';
+import {configurationDraft,configurationChanges,configurationIdentity,configuredPrice} from './positionConfiguration';
 const position={id:'BTC:BOTH',symbol:'BTCUSDT',side:'LONG',quantity:1,averagePrice:100,currentPrice:100,orders:[{id:'tp',type:'TAKE_PROFIT_MARKET',triggerPrice:'103',status:'NEW'}]};
 test('opening configuration does not change orders; only edited fields become commands',()=>{
  const draft=configurationDraft(position,true);expect(configurationChanges(draft,position)).toEqual([]);
@@ -24,3 +24,5 @@ test('SL cannot cross a pending grid level in either price or percentage mode',(
   sl.value=side==='SHORT'?'115':'85';expect(configurationChanges(draft,p)).toHaveLength(1);
  }
 });
+
+test('gross USDT targets use current quantity and direction',()=>{for(const side of ['LONG','SHORT']){const p={...position,side,quantity:2};expect(configuredPrice({kind:'TP',enabled:true,mode:'USDT',value:'20'},p)).toBe(side==='LONG'?'110':'90');expect(configuredPrice({kind:'TP',enabled:true,mode:'USDT',value:'20',order:{closePosition:false,quantity:1}},p)).toBe(side==='LONG'?'120':'80');}expect(()=>configuredPrice({kind:'TP',enabled:true,mode:'USDT',value:'200'},{...position,side:'SHORT'})).toThrow('Precio inválido');});

@@ -40,6 +40,9 @@ export function MarketProvider({ children }) {
     const existing = previous.find(p => p.id === id);
     const number = Math.max(Number(localStorage.getItem('fs-alert-sequence') || 1), ...previous.map(p => Number(p.name.replace(/[^0-9]/g, '')) || 0)) + 1;
     const next = existing ? previous.map(p => p.id === id ? { ...p, ...rule } : p) : [...previous, { ...rule, id: Date.now() + '-' + Math.random(), name: 'Alerta ' + number, enabled: true }];
+    const noAutomatic=String(value.noAutomatic??settingsRef.current.noAutomatic??'').toUpperCase().split(/[\s,;]+/).filter(Boolean);
+    if(noAutomatic.some(s=>! /^[\p{L}\p{N}]{1,40}USDT$/u.test(s)))throw Error('No automático: usá pares completos, por ejemplo BTCUSDT.');
+    setSettings({...settingsRef.current,noAutomatic:[...new Set(noAutomatic)].join(', ')});
     setProfiles(next); if (!existing) localStorage.setItem('fs-alert-sequence', String(number));
     return existing?.id || next[next.length - 1].id;
   };

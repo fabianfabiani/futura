@@ -300,9 +300,9 @@ test('la activación del trailing cancela las reentradas', async () => {
   expect(trading.positions[0].grid.every(o => o.status === 'CANCELED')).toBe(true);
 });
 
-test('rechaza nueva entrada automática sin SL y arranca pausado', async () => {
+test('permite nueva entrada automática sin SL y arranca pausado', async () => {
   await act(async () => { trading.setSettings({ ...trading.settings, slEnabled: false, autoByAlerts: true }); });
-  await act(async () => { expect(trading.openSimulation('LONG','BTCUSDT','ALERT')).toBe(false); });
+  await act(async () => { expect(trading.openSimulation('LONG','BTCUSDT','ALERT')).toBe(true); });
   await act(async () => { root.unmount(); }); root = createRoot(host);
   await renderAt(100);
   expect(trading.settings.autoByAlerts).toBe(false);
@@ -638,3 +638,5 @@ test('exclusive SIM percentage allocates 80 total from 800 once across entry and
  expect(p.usedInitialMargin+p.grid.reduce((n,o)=>n+o.initialMargin,0)).toBeCloseTo(80,5);
  mockMarketState.profiles=[{...mockMarketState.profiles[0],strategy:{...own,budget:{unit:'USDT',amount:'200'}}}];await act(async()=>root.render(<TradingProvider><Probe/></TradingProvider>));expect(JSON.stringify(trading.positions[0].grid)).toBe(plan);
 });
+
+test('No automatico keeps excluded SIM symbols manual',async()=>{mockMarketState={...marketAt(100),settings:{noAutomatic:'BTCUSDT'}};await act(async()=>root.render(<TradingProvider><Probe/></TradingProvider>));await act(async()=>{expect(trading.openSimulation('LONG','BTCUSDT','ALERT')).toBe(false);});await act(async()=>{expect(trading.openSimulation('LONG','BTCUSDT','MANUAL')).toBe(true);});});
