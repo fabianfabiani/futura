@@ -540,3 +540,12 @@ Esta etapa mantiene fijos los filtros durante la búsqueda; no optimiza todavía
 - Lista global No automático: conserva alertas y operación manual, bloquea entradas automáticas REAL/SIM.
 - SL automático opcional; avisos nuevos con dirección y acceso al gráfico tienen prioridad sobre errores anteriores. Confirmaciones del panel manual desaparecen a los tres segundos.
 - Email registra fecha de señal y demora hasta aceptación por Gmail; aceptación SMTP no significa entrega al buzón destinatario.
+
+
+## 1.3.56 — Recuperación de entradas y edición de posición
+
+- Sincroniza selección de alertas con el gráfico REAL.
+- Dalia anuncia los pares No automático con aviso explícito de operación manual y audio local.
+- Entradas a mercado conservan recuperación de protecciones y grid; rechazos temporales definitivos respetan pausa, respuestas desconocidas se concilian sin duplicar envíos.
+- Cierres trailing antiguos solo finalizan al verificar la orden original completamente ejecutada.
+- Configurar posición conserva los valores editados y reintenta como máximo dos veces rechazos previos al envío por posición cambiada, tras actualización. Resultados ambiguos continúan bloqueados.

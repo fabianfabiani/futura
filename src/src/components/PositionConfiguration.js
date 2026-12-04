@@ -5,12 +5,12 @@ import {displayMoney,displayPrice} from '../services/displayNumbers';
 import PairLabel from './PairLabel';
 export default function PositionConfiguration({engine,position,onClose}) {
  const real=engine.mode==='REAL',initial=useRef(position),[draft,setDraft]=useState(()=>configurationDraft(position,real));
- const [busy,setBusy]=useState(false),[error,setError]=useState(''),[reload,setReload]=useState(false),lock=useRef(false);
+ const [busy,setBusy]=useState(false),[error,setError]=useState(''),[reload,setReload]=useState(false),lock=useRef(false),retry=useRef(0),retryPosition=useRef(null),[retryPending,setRetryPending]=useState(false);
  const current=engine.positions.find(p=>p.id===initial.current.id);
  const [offset,setOffset]=useState({x:0,y:0}),drag=useRef(null);
  const changed=!current||configurationIdentity(current)!==configurationIdentity(initial.current);
  let changes=[],invalid='';try{changes=configurationChanges(draft,initial.current);}catch(e){invalid=e.message;}
- useEffect(()=>{if(current&&changed&&!busy&&!reload&&current.side===initial.current.side)reloadData();},[current,changed,busy,reload]); // eslint-disable-line react-hooks/exhaustive-deps
+ useEffect(()=>{if(current&&changed&&!busy&&current.side===initial.current.side)reloadData();},[current,changed,busy,reload]); // eslint-disable-line react-hooks/exhaustive-deps
  function reloadData(){
   if(!current||busy)return;
   const fresh=configurationDraft(current,real),before=configurationDraft(initial.current,real);
@@ -24,14 +24,15 @@ export default function PositionConfiguration({engine,position,onClose}) {
   for(const key of Object.keys(draft.trail))if(draft.trail[key]!==before.trail[key])fresh.trail[key]=draft.trail[key];
   initial.current=current;setDraft(fresh);setReload(false);setError('');
  }
+ useEffect(()=>{if(retryPending&&!busy&&current&&current!==retryPosition.current&&!changed&&!reload){setRetryPending(false);save();}},[retryPending,busy,current,changed,reload]); // eslint-disable-line react-hooks/exhaustive-deps
  const rowChange=(i,fields)=>setDraft(old=>({...old,rows:old.rows.map((row,n)=>n===i?{...row,...fields}:row)}));
  const trailChange=fields=>setDraft(old=>({...old,trail:{...old.trail,...fields}}));
  const disabled=busy||!engine.capabilities.edit;
  async function save(){
   if(lock.current||disabled||changed||reload||invalid||!changes.length)return;
   lock.current=true;setBusy(true);setError('');
-  try{await engine.actions.configurePosition(initial.current,changes);onClose();}
-  catch(e){setError(e.message);setReload(true);engine.refresh?.();}
+  try{await engine.actions.configurePosition(initial.current,changes);retry.current=0;onClose();}
+  catch(e){if(retry.current<2&&/^La posición cambió;( abrí nuevamente Configurar\.| revisá los niveles\.)$|^La posición cambió antes de modificar la protección\.$/.test(e.message)){retry.current++;retryPosition.current=current;setRetryPending(true);engine.refresh?.();}else{setError(e.message);setReload(true);engine.refresh?.();}}
   finally{lock.current=false;setBusy(false);}
  }
  return <Dialog open fullWidth maxWidth="sm" PaperProps={{style:{transform:`translate(${offset.x}px,${offset.y}px)`}}} onClose={()=>{if(!busy)onClose();}} aria-labelledby="position-config-title">
@@ -51,7 +52,7 @@ export default function PositionConfiguration({engine,position,onClose}) {
     {draft.rows.map((row,i)=>{let price;try{price=Number(configuredPrice(row,initial.current));}catch{return null;}const qty=!row.order?.closePosition&&Number(row.order?.quantity)>0?Math.min(position.quantity,Number(row.order.quantity)):position.quantity;const pnl=(price-position.averagePrice)*qty*(position.side==='SHORT'?-1:1);return <span key={i}>{row.kind}: {row.enabled?displayMoney(pnl)+' USDT bruto':'Sin '+row.kind}</span>;})}
     <span>Comisiones de entrada: {position.openCommissionUsdt==null?'—':displayMoney(position.openCommissionUsdt)+' USDT'}</span>
    </Box>
-   {(changed||reload)&&<Alert severity="info" action={<Button disabled={!current||busy} onClick={reloadData}>Actualizar datos</Button>}>La posición o sus órdenes cambiaron o requieren revisión. Actualizá los datos y revisá tus valores antes de guardar.</Alert>}
+   {(!current||reload)&&<Alert severity="info" action={<Button disabled={!current||busy} onClick={reloadData}>Actualizar datos</Button>}>La posición o sus órdenes cambiaron o requieren revisión. Actualizá los datos y revisá tus valores antes de guardar.</Alert>}
    {invalid&&<Alert severity="warning">{invalid}</Alert>}{error&&<Alert severity="error">{error}</Alert>}
   </DialogContent>
   <DialogActions><Button disabled={busy} onClick={onClose}>Cancelar</Button><Button variant="contained" disabled={disabled||changed||reload||!!invalid||!changes.length} onClick={save}>{busy?'Guardando…':'Guardar cambios'}</Button></DialogActions>

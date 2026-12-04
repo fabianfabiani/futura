@@ -100,13 +100,14 @@ function createDemoOrders({ client, journal, protection, trailing, dca, gridStor
     }
     if(['CLOSE','REDUCE','ADD'].includes(entry.action)&&!localRejection&&(order.symbol!==entry.symbol||order.clientOrderId!==entry.id||order.side!==entry.side||order.type!==(entry.entryType||'MARKET')||order.reduceOnly!==(['CLOSE','REDUCE'].includes(entry.action))||decimal(order.origQty)!==decimal(entry.quantity)||decimal(order.executedQty)>decimal(entry.quantity)||!['NEW','PARTIALLY_FILLED',...terminal].includes(order.status)))throw Error('La respuesta no coincide con la reducción registrada.');
     if((entry.autoSignalId||entry.strategyId)&&!localRejection&&(order.symbol!==entry.symbol||order.clientOrderId!==entry.id||order.side!==entry.side||order.type!==(entry.entryType||'MARKET')||decimal(order.origQty)!==decimal(entry.quantity)||decimal(order.executedQty)>decimal(entry.quantity)||!['NEW','PARTIALLY_FILLED',...terminal].includes(order.status)))throw Error('La respuesta no coincide con la entrada automática.');
-    const record = { ...entry, ...(Number.isSafeInteger(order.orderId)?{orderId:order.orderId}:{}), protectionError: undefined, reconciliationPending: false, status: order.status || 'UNKNOWN',
+    const record = { ...entry,...(entry.gridIntent?{confirmedOrder:order}:{}), ...(Number.isSafeInteger(order.orderId)?{orderId:order.orderId}:{}), protectionError: undefined, reconciliationPending: false, status: order.status || 'UNKNOWN',
       executedQty: order.executedQty || '0', workingLimit:entry.entryType==='LIMIT'&&!terminal.has(order.status), updatedAt: Date.now() };
     // Preserve a repair marker across crashes until the retry has completed.
-    if(!entry.reconciliationPending)journal.record?.(record);
+    if(!entry.reconciliationPending)journal.record?.(entry.action==='OPEN'&&entry.protection&&terminal.has(record.status)&&Number(record.executedQty)>0?{...record,reconciliationPending:true,confirmedOrder:order}:record);
     if ((terminal.has(record.status)||entry.entryType==='LIMIT') && !entry.closedDuringLimit && entry.action === 'OPEN' && entry.protection && Number(record.executedQty) > 0) {
       try {
         let group=protection.active(entry.symbol);
+        if(entry.reconciliationPending&&entry.entryType!=='LIMIT'){const position=(await client.snapshot()).positions.find(p=>p.symbol===entry.symbol);if(!position||Math.sign(Number(position.quantity))!==(entry.side==='BUY'?1:-1)||decimal(String(position.quantity).replace(/^-/,''))!==decimal(record.executedQty)||journal.history?.().some(r=>r.symbol===entry.symbol&&r.action==='OPEN'&&r.createdAt>entry.createdAt)||(group&&record.protectionGroupId&&group.id!==record.protectionGroupId))throw Object.assign(Error('El ciclo cambió durante la recuperación; no se modifica otra posición.'),{reviewRequired:true});}
         if(entry.entryType==='LIMIT'){
           const position=(await client.snapshot()).positions.find(p=>p.symbol===entry.symbol);
           if(!position||Math.sign(Number(position.quantity))!==(entry.side==='BUY'?1:-1)||decimal(String(position.quantity).replace(/^-/,''))!==decimal(record.executedQty))throw Error('Ejecución límite pendiente de conciliar con la posición.');
@@ -118,11 +119,12 @@ function createDemoOrders({ client, journal, protection, trailing, dca, gridStor
           }
         }
         if(!group){try{group=await protection.install(entry.symbol,entry.protection);}finally{if(entry.entryType==='LIMIT')record.protectionGroupId=protection.active(entry.symbol)?.id;}}
+        if(entry.reconciliationPending&&entry.entryType!=='LIMIT'&&group.legs.some(l=>l.status!=='NEW'))group=await protection.resume(entry.symbol);
         record.protectionGroupId=group.id;
         if (trailing && entry.protection.trailing && (!record.workingLimit)) trailing.sync(protection.list(), (await client.snapshot()).positions);
       } catch (error) {
         record.protectionError = 'Entrada ejecutada; TP/SL incompletos: ' + error.message;
-        if(entry.entryType==='LIMIT'){record.reconciliationPending=true;record.confirmedOrder=order;}
+        record.reconciliationPending=!error.reviewRequired;record.confirmedOrder=order;
         journal.record?.(record);
       }
     }
@@ -167,7 +169,7 @@ function createDemoOrders({ client, journal, protection, trailing, dca, gridStor
       }
     }
     if (terminal.has(record.status)||entry.entryType==='LIMIT') {
-      if(record.status==='FILLED'&&!entry.closedDuringLimit&&!entry.gridIntentCanceled&&entry.gridIntent&&!entry.gridId&&!record.protectionError){
+      if(record.status==='FILLED'&&!entry.closedDuringLimit&&!entry.gridIntentCanceled&&entry.gridIntent&&(!entry.gridIntent.deferred||entry.reconciliationPending)&&!entry.gridId&&!record.protectionError){
         try {
           if(entry.gridIntent.revision!== (credentialRevision?.()??0))throw Object.assign(Error('Cambió la cuenta del grid pendiente.'),{reviewRequired:true});
           const existing=grid?.list().find(g=>g.sourceEntryId===entry.id);
@@ -532,6 +534,12 @@ function createDemoOrders({ client, journal, protection, trailing, dca, gridStor
     if (!trailing || busy || journal.get()) return;
     busy = true;
     try {
+      for(const row of trailing.list().filter(r=>r.status==='CLOSING'&&r.closeId)){
+        const key='close:'+row.id;if(Date.now()-(timeExitChecks.get(key)||0)<30000)continue;timeExitChecks.set(key,Date.now());
+        try{const order=await client.signed('/fapi/v1/order',{symbol:row.symbol,origClientOrderId:row.closeId});
+          if(order.symbol===row.symbol&&order.clientOrderId===row.closeId&&order.type==='MARKET'&&order.reduceOnly===true&&order.side===(row.direction==='LONG'?'SELL':'BUY')&&order.status==='FILLED'&&decimal(order.origQty)===decimal(String(row.quantity).replace(/^-/,'') )&&decimal(order.executedQty)===decimal(order.origQty))trailing.finishOrder({trailingId:row.id,id:row.closeId,quantity:order.origQty},order);
+        }catch{/* An unknown close is never resent or silently released. */}
+      }
       // Time exits belong to the original protected cycle; grid rebases retain createdAt.
       for(const group of (protection?.list()||[]).filter(g=>!g.closed&&g.settings.maxHours&&Date.now()>=g.createdAt+g.settings.maxHours*3600000)){
         if(Date.now()-(timeExitChecks.get(group.id)||0)<10000)continue;
@@ -692,7 +700,7 @@ function createDemoOrders({ client, journal, protection, trailing, dca, gridStor
       check.timing?.('preparedAt');
       beforeEntry.onSend=()=>check.timing?.('sentAt');
       beforeEntry.onAck=()=>check.timing?.('acknowledgedAt');
-      const gridIntent=signal.manual&&config.grid?{revision:credentialRevision?.()??0,input:{budget:{unit:'USDT',amount:format(decimal(total.budgetCap)-decimal(entryCap))},...config.grid}}:null;
+      const gridIntent=config.grid?{deferred:!signal.manual,revision:credentialRevision?.()??0,input:{budget:{unit:'USDT',amount:format(decimal(total.budgetCap)-decimal(entryCap))},...config.grid}}:null;
       preflight=false;
       const entry=await submit({symbol:signal.symbol,action:'OPEN',entryType:config.entryType||'MARKET',limitPrice:config.limitPrice,side:signal.side,budget:{unit:'USDT',amount:entryCap},quantityCap:sized.quantity,expectedConfig:{leverage:config.leverage,marginType:config.marginType},protection:config.protection,...(gridIntent?{gridIntent}:{}),...(signal.manual?{strategyId:signal.id}:{autoSignalId:signal.id})},false,null,true,beforeEntry);
       if(config.entryType==='LIMIT'&&entry.workingLimit)return {entry,grid:null};
@@ -716,7 +724,7 @@ function createDemoOrders({ client, journal, protection, trailing, dca, gridStor
             while(busy||manualWaiting||background)await new Promise(resolve=>setTimeout(resolve,25));
             busy=true;
           }});
-        }catch(error){throw Error('Entrada ejecutada; grid no activado. Revisá la posición protegida: '+error.message);}
+        }catch(error){if(entry.confirmedOrder&&entry.gridIntent)journal.record?.({...entry,reconciliationPending:true,protectionError:error.message});throw Error('Entrada ejecutada; grid pendiente de recuperación: '+error.message);}
       }
       check.timing?.('gridCompletedAt');
       if(plan?.executionMode==='EXCHANGE'&&!['ACTIVE','FINISHED'].includes(plan.status))throw Error('Entrada confirmada; no se completó el grid en Binance: '+plan.message);

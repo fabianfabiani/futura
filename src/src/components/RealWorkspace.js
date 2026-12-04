@@ -21,6 +21,7 @@ export default function RealWorkspace() {
   const { account, error, busy, refresh, blocked, connection } = useRealAccount();
   const trading = useTrading();
   const [symbol, setSymbol] = useState(trading.selectedSymbol || 'BTCUSDT'), [side, setSide] = useState('');
+  useEffect(()=>{if(trading.selectedSymbol&&trading.selectedSymbol!==symbol){setSymbol(trading.selectedSymbol);setSide('');}},[trading.selectedSymbol]); // eslint-disable-line react-hooks/exhaustive-deps
   const [editError,setEditError]=useState(''),[manageRequest,setManageRequest]=useState(0);
   const [orderPlan,setOrderPlan]=useState(null);
   useEffect(()=>window.binanceDemo?.onOrderPlan?.(data=>setOrderPlan(data?.levels?.length?data:null)),[]);

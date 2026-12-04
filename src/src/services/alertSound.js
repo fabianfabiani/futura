@@ -25,12 +25,12 @@ export class AlertSound {
     });this.voiceQueue=task;this.pending.add(task);const release=()=>{this.pending.delete(task);this.voiceCount--;};task.then(release,release);return task;
   }
 
-  announce(side,symbol,volume=70,voiceStyle='male',backtesting=false) {
+  announce(side,symbol,volume=70,voiceStyle='male',backtesting=false,manual=false) {
     try{this.informationSource?.stop();}catch{}
     interruptNews();
     if((this.voiceCount||0)>=20)return Promise.reject(Error('Hay demasiados avisos de voz pendientes.'));
     this.voiceCount=(this.voiceCount||0)+1;
-    const task=(this.voiceQueue||Promise.resolve()).catch(()=>{}).then(()=>playRobot(this,side,symbol,volume,voiceStyle,backtesting));
+    const task=(this.voiceQueue||Promise.resolve()).catch(()=>{}).then(()=>playRobot(this,side,symbol,volume,voiceStyle,backtesting,manual));
     this.voiceQueue=task;this.pending.add(task);
     const release=()=>{this.pending.delete(task);this.voiceCount--;};task.then(release,release);
     return task;

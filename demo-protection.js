@@ -110,6 +110,7 @@ function createDemoProtection({ client, store }) {
   async function sendPlanned(group) {
     for (const leg of group.legs) {
       if (leg.status !== 'PLANNED') continue;
+      if(leg.retryAt&&Date.now()<leg.retryAt)throw Error('Protección pendiente: esperando la pausa indicada por Binance.');
       if (group.legs.some(l => !['PLANNED', 'NEW'].includes(l.status))) throw Error('Hay protecciones sin confirmar. No se enviarán duplicados.');
       const position = await positionFor(group.symbol);
       if (!samePosition(group, position)) throw Error('La posición cambió. No se enviará la protección pendiente.');
@@ -127,7 +128,8 @@ function createDemoProtection({ client, store }) {
         }
         leg.status = 'NEW'; save(group);
       } catch (error) {
-        leg.status = error.definitiveRejection ? 'REJECTED' : 'UNKNOWN'; save(group);
+        const retryable=error.notDispatched||error.definitiveRejection&&[-1003,-1015,-1021].includes(error.code);
+        leg.status=retryable?'PLANNED':error.definitiveRejection?'REJECTED':'UNKNOWN';if(retryable)leg.retryAt=Number(error.retryAt)||Date.now()+10000;save(group);
         throw Error('Protección sin confirmar. No se repite el envío; consultá el estado.');
       }
     }

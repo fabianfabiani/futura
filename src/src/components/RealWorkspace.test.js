@@ -3,7 +3,8 @@ import { createRoot } from 'react-dom/client';
 import RealWorkspace from './RealWorkspace';
 import { RealAccountProvider } from '../context/RealAccountContext';
 jest.mock('../context/MarketContext', () => ({ useMarket: () => ({ market: {}, history: {}, alerts: [], status: 'connected' }) }));
-jest.mock('../context/TradingContext', () => ({ useTrading: () => ({ settings: { mode: 'REAL' }, markPrices: {} }) }));
+let mockSelectedSymbol;
+jest.mock('../context/TradingContext', () => ({ useTrading: () => ({ selectedSymbol:mockSelectedSymbol,settings: { mode: 'REAL' }, markPrices: {} }) }));
 let mockChartProps;
 jest.mock('./CandleChart', () => props => {mockChartProps=props;return <div data-testid="chart">{props.symbol} {props.position?.averagePrice} {props.readOnly ? 'consulta' : 'operable'}</div>;});
 jest.mock('./BinanceConnection', () => () => <div>Conexión</div>);
@@ -117,3 +118,5 @@ test('red position cross closes that entire position once without selecting anot
  await act(async()=>{const button=host.querySelector('[aria-label="Cerrar completamente ETHUSDT"]');button.click();button.click();});
  expect(window.binanceDemo.submit).toHaveBeenCalledTimes(1);expect(window.binanceDemo.submit).toHaveBeenCalledWith(expect.objectContaining({symbol:'ETHUSDT',action:'CLOSE',expectedPosition:expect.objectContaining({quantity:'-2'})}));expect(mockChartProps.symbol).toBe(chartBefore);
 });
+
+test('external alert selection updates the real chart symbol',async()=>{window.binanceDemo={config:jest.fn().mockResolvedValue({ok:true,data:{environment:'REAL'}}),snapshot:jest.fn().mockResolvedValue({ok:true,data:snapshot}),openOrders:jest.fn().mockResolvedValue({ok:true,data:{orders:[]}})};mockSelectedSymbol='BTCUSDT';await act(async()=>root.render(<RealAccountProvider><RealWorkspace/></RealAccountProvider>));mockSelectedSymbol='MEMEUSDT';await act(async()=>root.render(<RealAccountProvider><RealWorkspace/></RealAccountProvider>));expect(mockChartProps.symbol).toBe('MEMEUSDT');mockSelectedSymbol=undefined;});
