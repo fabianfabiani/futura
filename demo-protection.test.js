@@ -509,3 +509,28 @@ test('explicit trailing configuration can refresh resized position without resen
  const group=await f.protection.trailingSettings({symbol:'BTCUSDT',enabled:true,tpPercent:'1',activationPercent:'1',callbackPercent:'0.1'},pos);
  assert.equal(group.quantity,'2');assert.equal(group.settings.trailing,true);assert.equal(f.requests.filter(r=>r.method==='POST').length,before);
 });
+
+
+test('protection preflight overlaps independent reads but waits for all before sending', async () => {
+  const f=fixture(), original={...f.client}, gates=[], started=[];
+  const hold=(name,value)=>{started.push(name);return new Promise(resolve=>gates.push(()=>resolve(value)));};
+  f.client.signed=(path,params,method='GET')=>method==='GET'&&path.endsWith('/dual')?hold('mode',{dualSidePosition:false}):method==='GET'&&path.endsWith('/openAlgoOrders')?hold('orders',[]):original.signed(path,params,method);
+  f.client.snapshot=async()=>hold('position',await original.snapshot());
+  f.client.exchangeInfo=async()=>hold('contract',await original.exchangeInfo());
+  const task=f.protection.install('BTCUSDT',settings);
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.deepEqual(started.sort(),['contract','mode','orders','position']);
+  assert.equal(f.requests.filter(r=>r.method==='POST').length,0);
+  f.client.snapshot=original.snapshot;f.client.exchangeInfo=original.exchangeInfo;
+  const last=gates.pop();for(const release of gates)release();
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(f.requests.filter(r=>r.method==='POST').length,0);
+  last();await task;
+  assert.equal(f.requests.filter(r=>r.method==='POST').length,2);
+});
+
+test('failed concurrent protection preflight never submits protection orders',async()=>{
+  const f=fixture();f.client.exchangeInfo=async()=>{throw Error('unavailable');};
+  await assert.rejects(f.protection.install('BTCUSDT',settings),/unavailable/);
+  assert.equal(f.requests.filter(r=>r.method==='POST').length,0);
+});

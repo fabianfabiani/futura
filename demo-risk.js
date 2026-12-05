@@ -30,17 +30,19 @@ async function notionalLimit(client, config) {
 }
 async function assessEntry(client, account, contract, quantity, existingQuantity = '0', context = null) {
   const symbol = contract.symbol;
-  const multi = context?.multi || await client.signed('/fapi/v1/multiAssetsMargin');
+  const [multi, configs, commission, mark] = await Promise.all([
+    context?.multi || client.signed('/fapi/v1/multiAssetsMargin'),
+    context ? [context.config] : client.signed('/fapi/v1/symbolConfig', { symbol }),
+    context?.commission || client.signed('/fapi/v1/commissionRate', { symbol }),
+    context?.mark || client.markPrice(symbol)
+  ]);
   if (multi.multiAssetsMargin !== false) throw Error('Las entradas requieren margen de un solo activo.');
-  const configs = context ? [context.config] : await client.signed('/fapi/v1/symbolConfig', { symbol });
   const config = Array.isArray(configs) && configs.find(row => row.symbol === symbol);
   if (!config || !Number.isInteger(config.leverage) || config.leverage < 1 ||
       !['CROSSED', 'ISOLATED'].includes(config.marginType)) throw Error('No se pudo verificar el apalancamiento.');
-  const commission = context?.commission || await client.signed('/fapi/v1/commissionRate', { symbol });
   if (commission.symbol !== symbol) throw Error('Comisión de otro contrato.');
   const feeRate = decimal(commission.takerCommissionRate);
   if (feeRate >= SCALE) throw Error('Comisión inválida.');
-  const mark = context?.mark || await client.markPrice(symbol);
   const price = decimal(mark.markPrice);
   if (!price) throw Error('Precio de marca inválido.');
   const product = price * decimal(quantity);

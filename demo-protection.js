@@ -112,9 +112,8 @@ function createDemoProtection({ client, store }) {
       if (leg.status !== 'PLANNED') continue;
       if(leg.retryAt&&Date.now()<leg.retryAt)throw Error('Protección pendiente: esperando la pausa indicada por Binance.');
       if (group.legs.some(l => !['PLANNED', 'NEW'].includes(l.status))) throw Error('Hay protecciones sin confirmar. No se enviarán duplicados.');
-      const position = await positionFor(group.symbol);
+      const [position, price] = await Promise.all([positionFor(group.symbol), client.markPrice(group.symbol)]);
       if (!samePosition(group, position)) throw Error('La posición cambió. No se enviará la protección pendiente.');
-      const price = await client.markPrice(group.symbol);
       const mark = Number(price.markPrice), trigger = Number(leg.params.triggerPrice);
       const firesAbove = (leg.kind === 'SL') === (group.direction === 'SHORT');
       if (!Number.isFinite(mark) || mark <= 0 || (firesAbove ? mark >= trigger : mark <= trigger)) {
@@ -267,13 +266,15 @@ function createDemoProtection({ client, store }) {
   async function install(symbol, settings) {
     validateProtection(settings);
     if (active(symbol)) throw Error('Este par ya tiene un ciclo de protección. Usá Completar protecciones pendientes.');
-    const mode = await client.signed('/fapi/v1/positionSide/dual');
+    // Independent reads overlap; every validation still completes before any POST.
+    const [mode, existing, position, info] = await Promise.all([
+      client.signed('/fapi/v1/positionSide/dual'), client.signed('/fapi/v1/openAlgoOrders', { symbol }),
+      positionFor(symbol), client.exchangeInfo()
+    ]);
     if (mode.dualSidePosition !== false) throw Error('La protección requiere One-way.');
-    const existing = await client.signed('/fapi/v1/openAlgoOrders', { symbol });
     if (!Array.isArray(existing) || existing.length) throw Error('Ya hay órdenes condicionales en el par; no se reemplazan automáticamente.');
-    const position = await positionFor(symbol);
     if (!position) throw Error('No hay posición para proteger.');
-    const contract = (await client.exchangeInfo()).symbols.find(s => s.symbol === symbol && s.status === 'TRADING' && s.quoteAsset === 'USDT' && s.contractType === 'PERPETUAL');
+    const contract = info.symbols.find(s => s.symbol === symbol && s.status === 'TRADING' && s.quoteAsset === 'USDT' && s.contractType === 'PERPETUAL');
     if (!contract) throw Error('Contrato no disponible.');
     const group = buildProtection(position, settings, contract);
     save(group);

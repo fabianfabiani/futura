@@ -82,3 +82,18 @@ test('grid preflight reuses one read batch while next sizing obtains fresh accou
  await sizeBudget(client,account,contract,{unit:'USDT',amount:'20'});
  assert.equal(calls.filter(p=>p.endsWith('/symbolConfig')).length,2);
 });
+
+
+test('risk reads overlap and all must finish before assessment succeeds',async()=>{
+  const [client,account,contract]=fixture(),original={...client}, releases=[],started=[];
+  const hold=(name,value)=>{started.push(name);return new Promise(resolve=>releases.push(()=>resolve(value)));};
+  client.signed=async(path,...args)=>hold(path,await original.signed(path,...args));
+  client.markPrice=async()=>hold('mark',await original.markPrice());
+  let completed=false;
+  const task=assessEntry(client,account,contract,'1').then(value=>{completed=true;return value;});
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(started.length,4);assert.equal(completed,false);
+  const last=releases.pop();for(const release of releases)release();
+  await new Promise(resolve=>setImmediate(resolve));assert.equal(completed,false);
+  last();assert.equal((await task).leverage,10);
+});

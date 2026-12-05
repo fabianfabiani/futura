@@ -549,3 +549,7 @@ Esta etapa mantiene fijos los filtros durante la búsqueda; no optimiza todavía
 - Entradas a mercado conservan recuperación de protecciones y grid; rechazos temporales definitivos respetan pausa, respuestas desconocidas se concilian sin duplicar envíos.
 - Cierres trailing antiguos solo finalizan al verificar la orden original completamente ejecutada.
 - Configurar posición conserva los valores editados y reintenta como máximo dos veces rechazos previos al envío por posición cambiada, tras actualización. Resultados ambiguos continúan bloqueados.
+
+### 1.3.57 — Menos esperas de red al preparar entradas
+- Consultas independientes de riesgo e instalación de protecciones en paralelo; todas las validaciones terminan antes de enviar órdenes.
+- Se mantienen envíos secuenciales de protecciones, conciliación, límites y pausas de Binance. No garantiza ejecución inmediata durante ráfagas de señales.
