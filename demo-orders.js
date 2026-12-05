@@ -426,6 +426,7 @@ function createDemoOrders({ client, journal, protection, trailing, dca, gridStor
     try {
       account = await client.snapshot();
       await grid?.reconcileClosed(account);
+      reconcileResolvedTrailing(account);
       if (trailing && protection) trailing.sync(protection.list().filter(g=>!journal.history?.().some(r=>r.symbol===g.symbol&&r.workingLimit)), account.positions);
       dca?.observe(account.positions);
     }
@@ -578,10 +579,24 @@ function createDemoOrders({ client, journal, protection, trailing, dca, gridStor
     trailing.update(row.id, { status: 'STOPPED', message: 'Trailing detenido por el usuario. El SL permanece en Binance.' });
     return { message: 'Trailing detenido. El SL permanece en Binance.' };
   }
+  function reconcileResolvedTrailing(account) {
+    if(!trailing||!Array.isArray(account?.positions))return;
+    const binding=credentialBinding?.(),revision=credentialRevision?.()??0;
+    if(!binding?.fingerprint||binding.revision!==revision)return;
+    for(const row of trailing.list().filter(r=>['CLOSING','REVIEW'].includes(r.status)&&r.closeId)){
+      if(account.positions.some(p=>p.symbol===row.symbol&&Number(p.quantity)!==0)||journal.get()?.id===row.closeId)continue;
+      const group=protection?.list().find(g=>g.id===row.id&&g.symbol===row.symbol);
+      if(!group?.closed)continue;
+      const resolved=journal.history?.().find(r=>r.id===row.closeId&&r.trailingId===row.id&&r.symbol===row.symbol&&r.action==='CLOSE'&&r.status==='RECONCILED_FLAT'&&r.historicalOutcome==='UNKNOWN');
+      if(!resolved||resolved.reconciledCredentialFingerprint!==binding.fingerprint||resolved.credentialRevision!==undefined&&resolved.credentialRevision!==revision||Number(resolved.quantity)!==Math.abs(Number(row.quantity))||resolved.side!==(row.direction==='LONG'?'SELL':'BUY'))continue;
+      trailing.update(row.id,{status:'FINISHED',historicalOutcome:'UNKNOWN',reconciledAt:resolved.updatedAt,message:'Ciclo conciliado sin posición ni órdenes pendientes. Resultado del cierre desconocido; no se reenvió.'});
+    }
+  }
   async function reconcileFlat(account, symbol) {
     const stale=(protection?.list()||[]).filter(g=>!g.closed&&(!symbol||g.symbol===symbol)&&!account.positions.some(p=>p.symbol===g.symbol&&Number(p.quantity)!==0));
     for(const g of stale)await protection.monitor(g.symbol);
     if(stale.length)account=await client.snapshot();
+    reconcileResolvedTrailing(account);
     trailing?.sync(protection?.list()||[],account.positions);
     return account;
   }

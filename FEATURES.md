@@ -558,3 +558,7 @@ Esta etapa mantiene fijos los filtros durante la búsqueda; no optimiza todavía
 - Verifica el envío pendiente antes de evaluar otra entrada automática.
 - La conciliación del pendiente precede a modificaciones externas y no cede ante señales o trailing que necesitan resolverlo.
 - Conserva las comprobaciones de identidad, ausencia y respuestas ambiguas; nunca reenvía una orden desconocida.
+
+### 1.3.59 — Finalización de trailing ya conciliado
+- Recupera trailing de cierres RECONCILED_FLAT únicamente con coincidencia de orden, ciclo, cuenta, revisión, dirección y cantidad; exige posición ausente y protección finalizada.
+- Conserva el resultado histórico UNKNOWN y nunca reenvía el cierre. Repara registros existentes al conciliar o monitorizar.

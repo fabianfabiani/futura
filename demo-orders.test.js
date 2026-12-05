@@ -328,3 +328,18 @@ test('automatic preparation queries an uncertain close and preserves the journal
  await assert.rejects(engine.executeAutomatic({}, {symbol:'BTCUSDT'},()=>{}),/UAIUSDT.*offline/);
  assert.equal(calls.length,1);assert.equal(calls[0].method,'GET');assert.equal(calls[0].params.origClientOrderId,'close-pending');
 });
+
+
+test('flat reconciled close finishes only its matching trailing cycle and account',async()=>{
+ for(const obstruction of ['', 'position','group','order','account','revision','quantity','pending']){
+  const row={id:'cycle',symbol:'UAIUSDT',direction:'LONG',quantity:'2981',status:'CLOSING',closeId:'close'};
+  const record={id:'close',trailingId:'cycle',symbol:'UAIUSDT',action:'CLOSE',side:'SELL',quantity:'2981',status:'RECONCILED_FLAT',historicalOutcome:'UNKNOWN',reconciledCredentialFingerprint:'key',credentialRevision:3,updatedAt:123};
+  if(obstruction==='order')record.id='other';if(obstruction==='account')record.reconciledCredentialFingerprint='other';if(obstruction==='revision')record.credentialRevision=2;if(obstruction==='quantity')record.quantity='1';
+  const account={positions:obstruction==='position'?[{symbol:'UAIUSDT',quantity:'1'}]:[]};
+  const engine=createDemoOrders({client:{snapshot:async()=>account},credentialRevision:()=>3,credentialBinding:()=>({fingerprint:'key',revision:3}),journal:{get:()=>obstruction==='pending'?{id:'close'}:null,history:()=>[record]},protection:{list:()=>[{id:obstruction==='group'?'other':'cycle',symbol:'UAIUSDT',closed:true}]},trailing:{list:()=>[row],sync:()=>{},update:(id,fields)=>{assert.equal(id,row.id);Object.assign(row,fields);}}});
+  if(obstruction==='pending')await assert.rejects(engine.reconcileFlat());else await engine.reconcileFlat();
+  assert.equal(row.status,obstruction?'CLOSING':'FINISHED');
+  if(!obstruction){assert.equal(row.historicalOutcome,'UNKNOWN');assert.equal(row.closeId,'close');}
+  assert.equal(record.status,'RECONCILED_FLAT');
+ }
+});
