@@ -553,3 +553,8 @@ Esta etapa mantiene fijos los filtros durante la búsqueda; no optimiza todavía
 ### 1.3.57 — Menos esperas de red al preparar entradas
 - Consultas independientes de riesgo e instalación de protecciones en paralelo; todas las validaciones terminan antes de enviar órdenes.
 - Se mantienen envíos secuenciales de protecciones, conciliación, límites y pausas de Binance. No garantiza ejecución inmediata durante ráfagas de señales.
+
+### 1.3.58 — Prioridad de conciliación de envíos pendientes
+- Verifica el envío pendiente antes de evaluar otra entrada automática.
+- La conciliación del pendiente precede a modificaciones externas y no cede ante señales o trailing que necesitan resolverlo.
+- Conserva las comprobaciones de identidad, ausencia y respuestas ambiguas; nunca reenvía una orden desconocida.

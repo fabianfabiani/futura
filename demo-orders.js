@@ -390,8 +390,8 @@ function createDemoOrders({ client, journal, protection, trailing, dca, gridStor
     if (busy) throw Error('Hay una operación en curso.');
     busy = true;
     try {
-    let warning = (await externalEdits.monitor()).join(' ');
-    if(yieldMaintenance())return null;
+    // Reconcile dispatch uncertainty before yielding to work it blocks.
+    let warning = '';
     if (journal.get()) {
       try {
         const entry = journal.get();
@@ -399,6 +399,8 @@ function createDemoOrders({ client, journal, protection, trailing, dca, gridStor
       }
       catch (error) { warning = error.message; }
     }
+    warning = [warning, ...(await externalEdits.monitor())].filter(Boolean).join(' ');
+    if(yieldMaintenance())return null;
     for(const entry of journal.history?.().filter(r=>r.workingLimit)||[]){
       if(yieldMaintenance())return null;
       try{
@@ -647,11 +649,18 @@ function createDemoOrders({ client, journal, protection, trailing, dca, gridStor
 
   async function executeAutomatic(config, signal, check, previewOnly=false) {
     let preflight=true;
-    if(journal.get())throw Error('Hay una orden pendiente; automático detenido para revisión.');
     if(busy)throw Object.assign(Error('Motor ocupado; alerta omitida sin enviar una orden.'),{automaticSkip:true});
     busy=true;
     try {
       check();
+      const unresolved=journal.get();
+      if(unresolved){
+        try{await reconcileEntry(unresolved);}catch(error){
+          throw Error('Pendiente de verificar '+unresolved.symbol+' ('+unresolved.action+'): '+error.message);
+        }
+        if(journal.get())throw Error('La orden de '+unresolved.symbol+' sigue pendiente de confirmación; no se envió otra entrada.');
+        check();
+      }
       let [raw,pending,contracts]=await Promise.all([client.snapshot(),client.openOrders(),client.exchangeInfo()]);
       raw=await reconcileFlat(raw,signal.symbol);
       if(raw.positions.some(p=>p.symbol===signal.symbol&&Number(p.quantity)!==0))throw Object.assign(Error('Par con posición abierta; alerta omitida.'),{automaticSkip:true});
@@ -819,6 +828,6 @@ function createDemoOrders({ client, journal, protection, trailing, dca, gridStor
         return await (grid?.hasActive(input.symbol)?grid.protectionMove(cancel,()=>protection.configureLeg(cancel)):protection.configureLeg(cancel));
       } finally {busy=false;}
     }), diagnose, runTrailing:()=>maintenance(runTrailing,true), stopTrailing, moveProtection:input=>foreground(()=>moveProtection(input)), previewDca, priceTick: tick => {trailing?.accept(tick);return grid?.accept(tick);}, trailingSymbols: () => trailing?.symbols() || [],
-    submit: input => foreground(()=>submit(input)), preview: input => foreground(()=>submit({ ...input, action: ['REDUCE','ADD'].includes(input.action)?input.action:'OPEN' }, true)), reconcile:()=>foreground(reconcile), monitor:()=>maintenance(monitor), protect:input=>foreground(()=>protect(input)) };
+    submit: input => foreground(()=>submit(input)), preview: input => foreground(()=>submit({ ...input, action: ['REDUCE','ADD'].includes(input.action)?input.action:'OPEN' }, true)), reconcile:()=>foreground(reconcile), monitor:()=>maintenance(monitor,!!journal.get()), protect:input=>foreground(()=>protect(input)) };
 }
 module.exports = { prepareGridWithCooldown, createDemoOrders, validateQuantity, reductionQuantity };

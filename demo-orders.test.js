@@ -309,3 +309,22 @@ test('legacy BIRBUSDT CLOSE archives only fully verified flat exposure, never re
   else{const result=await engine.reconcile();assert.equal(pending,null);assert.equal(result.status,'RECONCILED_FLAT');assert.equal(result.historicalOutcome,'UNKNOWN');assert.equal(result.executedQty,undefined);assert.equal(records[0].status,'UNKNOWN');}
  }
 });
+
+
+test('pending reconciliation runs before maintenance yields to a triggered trailing',async()=>{
+ let pending={id:'pending-entry',symbol:'BTCUSDT',action:'OPEN',quantity:'0.01'},queried=0;
+ const f=fixture();const signed=f.client.signed;
+ f.client.signed=async(...args)=>{if(args[0].endsWith('/order'))queried++;return signed(...args);};
+ const trailing={triggered:()=>[{}]};
+ const engine=createDemoOrders({client:f.client,trailing,journal:{get:()=>pending,set:v=>pending=v}});
+ const result=await engine.monitor();
+ assert.equal(queried,1);assert.equal(pending,null);assert.equal(result,null);
+});
+
+test('automatic preparation queries an uncertain close and preserves the journal on network error',async()=>{
+ const pending={id:'close-pending',symbol:'UAIUSDT',action:'CLOSE'},calls=[];
+ const client={signed:async(path,params,method='GET')=>{calls.push({path,params,method});throw Error('offline');}};
+ const engine=createDemoOrders({client,journal:{get:()=>pending,set:()=>assert.fail('must retain uncertain journal')}});
+ await assert.rejects(engine.executeAutomatic({}, {symbol:'BTCUSDT'},()=>{}),/UAIUSDT.*offline/);
+ assert.equal(calls.length,1);assert.equal(calls[0].method,'GET');assert.equal(calls[0].params.origClientOrderId,'close-pending');
+});
