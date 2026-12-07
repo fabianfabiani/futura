@@ -562,3 +562,10 @@ Esta etapa mantiene fijos los filtros durante la búsqueda; no optimiza todavía
 ### 1.3.59 — Finalización de trailing ya conciliado
 - Recupera trailing de cierres RECONCILED_FLAT únicamente con coincidencia de orden, ciclo, cuenta, revisión, dirección y cantidad; exige posición ausente y protección finalizada.
 - Conserva el resultado histórico UNKNOWN y nunca reenvía el cierre. Repara registros existentes al conciliar o monitorizar.
+
+### 1.3.60 — Iconos y avisos manuales
+- Avisos No automático: lado + par + MANUAL, con grabación local Dalia.
+- PairLabel reutilizable de 20 px: catálogo público de activos Binance, baseAsset Futures, multiplicadores explícitos y respaldo CoinGecko por ID conocido/local/iniciales.
+- Caché persistente asset-icons-v1 en userData, catálogo diario, metadatos de nuevos símbolos limitados, dos tareas de fondo, prioridad de trading y fallbacks sin imágenes rotas.
+- Integración visual en scanner, alertas, gráfico, posiciones, historial, ejecuciones y backtesting, sin cambiar cálculos ni lógica de ejecución.
+- PROMPT-RECONSTRUCCION.md pasa a versionarse con especificación vigente, límites, módulos, persistencia y procedimientos de prueba/recuperación.

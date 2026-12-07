@@ -134,6 +134,7 @@ const userStream=createUserStream({environment:runtime.environment,now:()=>demo.
  const win=mainWindow;
  if(win&&!win.isDestroyed()&&sameInterface(win.webContents.getURL?.(),allowedURL))win.webContents.send('binance-demo:accountChanged',state);
 }});
+require('./asset-icons').registerAssetIcons({ipcMain,app,allowedURL,canRead:()=>!orders.isPriorityBusy()});
 let chartContracts=null;
 let monitorInFlight = null;
 function monitorDemo() {

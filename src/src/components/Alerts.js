@@ -1,3 +1,4 @@
+import PairLabel from './PairLabel';
 import {useVolatilityWatch} from '../context/VolatilityWatchContext';
 import React from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -34,7 +35,7 @@ export default function Alerts() {
         '& td:first-of-type': { borderLeft: '3px solid', borderLeftColor: tone(alert)+'.main' }
       })}>
         <TableCell>{alert.profileName || 'Alerta 1'}</TableCell><TableCell>{new Date(alert.timestamp).toLocaleString()}</TableCell>
-        <TableCell sx={{ fontWeight: 700, color: tone(alert)+'.light' }}>{alert.kind==='INFORMATION_ONLY'?'Informativa · '+(alert.direction==='up'?'Subida':'Bajada'):alert.type}</TableCell><TableCell><Button onClick={() => { setSelectedSymbol(alert.symbol); navigate('/'); }}>{alert.symbol}</Button></TableCell>
+        <TableCell sx={{ fontWeight: 700, color: tone(alert)+'.light' }}>{alert.kind==='INFORMATION_ONLY'?'Informativa · '+(alert.direction==='up'?'Subida':'Bajada'):alert.type}</TableCell><TableCell><Button onClick={() => { setSelectedSymbol(alert.symbol); navigate('/'); }}><PairLabel symbol={alert.symbol}/></Button></TableCell>
         <TableCell>{alert.change.toFixed(2)}%</TableCell>
         <TableCell>{Number.isFinite(alert.volume24h)?alert.volume24h.toLocaleString(undefined, { maximumFractionDigits: 0 })+' USDT':'—'}</TableCell>
       </TableRow>)}

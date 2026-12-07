@@ -1,3 +1,4 @@
+import PairLabel from './PairLabel';
 import {oscillatorDefaults,normalizeOscillators,installOscillatorLines} from '../services/oscillatorLevels';
 import OscillatorSettings from './OscillatorSettings';
 import ChartFrame from './ChartFrame';
@@ -200,7 +201,7 @@ export default function CandleChart(props) {
   return <ChartFrame title={'Operar · '+props.symbol}>{({expanded,control})=><Box sx={{ minWidth: 0,...(expanded?{height:'100%',display:'flex',flexDirection:'column'}:{}) }}>
     <Box sx={{ flexShrink:0, display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap', minHeight: 38, '& > *': { flexShrink: 0 } }}>
       {control}
-      {props.showSymbol && <Typography variant="h6" fontWeight={800} sx={{ mr: 1 }}>{props.symbol}</Typography>}
+      {props.showSymbol && <Typography variant="h6" fontWeight={800} sx={{ mr: 1 }}><PairLabel symbol={props.symbol}/></Typography>}
       <TextField select size="small" label="Temporalidad" value={prefs.interval} onChange={e => change('interval', e.target.value)} sx={{ minWidth: 85, '& .MuiSelect-select': { py: .5, fontSize: 12 } }}>
         {INTERVALS.map(interval => <MenuItem key={interval} value={interval}>{interval === '1M' ? '1 mes' : interval}</MenuItem>)}
       </TextField>

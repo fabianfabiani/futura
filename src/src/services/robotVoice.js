@@ -22,7 +22,7 @@ export async function playRobot(player,side,symbol,volume,voiceStyle='male',back
     return player.buffers.get(key);
   }));
   if(backtesting&&!manual){const key='information:backtest-alert';if(!player.buffers.has(key)){const response=await fetch((process.env.PUBLIC_URL||'.')+'/sounds/information/backtest-alert.mp3');if(!response.ok)throw Error('Voz de backtesting no disponible.');player.buffers.set(key,await player.context.decodeAudioData(await response.arrayBuffer()));}buffers.unshift(player.buffers.get(key));}
-  if(manual){for(const [id,first] of [['manual-alert',true],['manual-action',false]]){const key='information:'+id;if(!player.buffers.has(key)){const response=await fetch((process.env.PUBLIC_URL||'.')+'/sounds/information/'+id+'.mp3');if(!response.ok)throw Error('Voz manual no disponible.');player.buffers.set(key,await player.context.decodeAudioData(await response.arrayBuffer()));}if(first)buffers.unshift(player.buffers.get(key));else buffers.push(player.buffers.get(key));}}
+  if(manual){for(const [id,first] of [['manual-short',false]]){const key='information:'+id;if(!player.buffers.has(key)){const response=await fetch((process.env.PUBLIC_URL||'.')+'/sounds/information/'+id+'.mp3');if(!response.ok)throw Error('Voz manual no disponible.');player.buffers.set(key,await player.context.decodeAudioData(await response.arrayBuffer()));}if(first)buffers.unshift(player.buffers.get(key));else buffers.push(player.buffers.get(key));}}
   const ctx=player.context,gain=ctx.createGain();
   gain.gain.value=Math.max(0,Math.min(100,Number(volume)||0))/100;
   gain.connect(ctx.destination);

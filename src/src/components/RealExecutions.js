@@ -1,3 +1,4 @@
+import PairLabel from './PairLabel';
 import React,{useEffect,useState} from 'react';
 import {Alert,Box,Table,TableHead,TableBody,TableCell,TableRow,Typography} from '@mui/material';
 import {displayPrice,displayMoney} from '../services/displayNumbers';
@@ -24,7 +25,7 @@ export default function RealExecutions({symbol,readExecutions}) {
   {error&&<Alert severity="warning">{error}{visible?' · Datos anteriores; no se actualizaron.':''}</Alert>}
   {visible?.limitReached&&<Alert severity="info">Se alcanzó el límite de 1.000 ejecuciones. Esta lista puede estar incompleta.</Alert>}
   <Table stickyHeader size="small"><TableHead><TableRow>{['Fecha','Par','Compra / venta','Precio','Cantidad','Comisión','Resultado realizado (USDT)','Orden'].map(t=><TableCell key={t}>{t}</TableCell>)}</TableRow></TableHead><TableBody>
-   {visible?.executions.map(e=><TableRow key={e.id}><TableCell>{new Date(e.time).toLocaleString('es-AR')}</TableCell><TableCell>{e.symbol}</TableCell><TableCell sx={{color:e.side==='BUY'?'success.main':'error.main'}}>{e.side==='BUY'?'Compra':'Venta'}</TableCell><TableCell>{displayPrice(e.price)}</TableCell><TableCell>{Number(e.quantity).toLocaleString('es-AR',{maximumFractionDigits:8})}</TableCell><TableCell>{displayMoney(e.commission)} {e.commissionAsset}</TableCell><TableCell sx={{color:Number(e.realizedPnl)<0?'error.main':Number(e.realizedPnl)>0?'success.main':'text.secondary'}}>{displayMoney(e.realizedPnl)}</TableCell><TableCell>{e.orderId}</TableCell></TableRow>)}
+   {visible?.executions.map(e=><TableRow key={e.id}><TableCell>{new Date(e.time).toLocaleString('es-AR')}</TableCell><TableCell><PairLabel symbol={e.symbol}/></TableCell><TableCell sx={{color:e.side==='BUY'?'success.main':'error.main'}}>{e.side==='BUY'?'Compra':'Venta'}</TableCell><TableCell>{displayPrice(e.price)}</TableCell><TableCell>{Number(e.quantity).toLocaleString('es-AR',{maximumFractionDigits:8})}</TableCell><TableCell>{displayMoney(e.commission)} {e.commissionAsset}</TableCell><TableCell sx={{color:Number(e.realizedPnl)<0?'error.main':Number(e.realizedPnl)>0?'success.main':'text.secondary'}}>{displayMoney(e.realizedPnl)}</TableCell><TableCell>{e.orderId}</TableCell></TableRow>)}
   </TableBody></Table>
   {visible&&!visible.executions.length&&<Typography variant="caption" sx={{p:1}}>Sin ejecuciones para este par en el período consultado.</Typography>}
  </Box>;

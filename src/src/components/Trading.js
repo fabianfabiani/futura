@@ -1,3 +1,4 @@
+import PairLabel from './PairLabel';
 import SensitiveAmount,{BalanceEye} from './BalanceVisibility';
 import {IconButton,Tooltip,InputAdornment} from '@mui/material';
 import { displayPrice } from '../services/displayNumbers';
@@ -115,14 +116,14 @@ export default function Trading({ engine: suppliedEngine, orderPanel }) {
             bgcolor: row.symbol === selectedSymbol ? alpha(theme.palette.info.main, .12) : 'transparent',
             '&:hover': { bgcolor: alpha(theme.palette.info.main, .08) }
           })}>
-            <Box sx={{ minWidth: 0 }}><Typography variant="body2" fontWeight={700} noWrap title={row.symbol}>{row.symbol}</Typography><Typography variant="caption" color="text.secondary">{formatPrice(row.price)}</Typography></Box>
+            <Box sx={{ minWidth: 0 }}><Typography variant="body2" fontWeight={700} noWrap title={row.symbol}><PairLabel symbol={row.symbol}/></Typography><Typography variant="caption" color="text.secondary">{formatPrice(row.price)}</Typography></Box>
             <Typography variant="body2" fontWeight={800} color={row.displayChange >= 0 ? 'success.main' : 'error.main'}>{row.displayChange >= 0 ? '+' : ''}{row.displayChange.toFixed(2)}%</Typography>
           </Box>)}
         </Box>
         <Divider sx={{ my: 1 }} />
         <Typography variant="caption" color="text.secondary">Últimas alertas</Typography>
         {alerts.slice(0, 3).map(a => <Box key={a.id} onClick={() => setSelectedSymbol(a.symbol)} sx={{ display: 'flex', justifyContent: 'space-between', py: .4, cursor: 'pointer' }}>
-          <Typography variant="caption">{a.symbol}</Typography><Typography variant="caption" color={a.type === 'LONG' ? 'success.main' : 'error.main'} fontWeight={700}>{a.type}</Typography>
+          <Typography variant="caption"><PairLabel symbol={a.symbol}/></Typography><Typography variant="caption" color={a.type === 'LONG' ? 'success.main' : 'error.main'} fontWeight={700}>{a.type}</Typography>
         </Box>)}
       </Box>{panelGrip('scanner', 'Altura del mercado', 240)}</Paper>
       <Box sx={{...hiddenPanel(scannerOpen),overflow:'hidden', display: { xs: 'none', lg: 'block' }, height: topHeight }}><ResizeGrip horizontal label="Ancho del mercado" value={layout.left} min={180} max={320} onChange={resize('left')} /></Box>

@@ -19,7 +19,6 @@ readability-delivery-verification.json
 optimization-benchmark.json
 parity-preview.*
 CONTINUAR_AQUI.md
-PROMPT-RECONSTRUCCION.md
 native-grid-verification.json
 *.pem
 *.key

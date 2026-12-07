@@ -63,7 +63,7 @@ test('renderer failure reloads once, then asks instead of looping or submitting 
 test('IPC rejects foreign origins and subframes for every trading operation', async () => {
   const f = setup();
   for (const [channel,handler] of f.handlers) {
-    if(channel.startsWith('futura-news:')||channel.startsWith('futura-backtest:')||channel.startsWith('futura-information:')||channel.startsWith('futura-telegram:')||channel.startsWith('futura-email:')||channel.startsWith('futura-celebrations:')){await assert.rejects(handler(f.event('https://example.com/'),{}),/Origen/);await assert.rejects(handler(f.event(f.url,true),{}),/Origen/);continue;}
+    if(channel.startsWith('futura-icons:')||channel.startsWith('futura-news:')||channel.startsWith('futura-backtest:')||channel.startsWith('futura-information:')||channel.startsWith('futura-telegram:')||channel.startsWith('futura-email:')||channel.startsWith('futura-celebrations:')){await assert.rejects(handler(f.event('https://example.com/'),{}),/Origen/);await assert.rejects(handler(f.event(f.url,true),{}),/Origen/);continue;}
     assert.equal((await handler(f.event('https://example.com/'), {})).ok, false);
     assert.equal((await handler(f.event(f.url, true), {})).ok, false);
   }
@@ -128,7 +128,7 @@ test('REAL uses its own journal and credentials and never accepts dev-server IPC
   assert.equal(config.data.environment, 'REAL');
   assert.equal(Object.keys(config.data).length, 1);
   for (const [channel,handler] of f.handlers) {
-    if(channel.startsWith('futura-news:')||channel.startsWith('futura-backtest:')||channel.startsWith('futura-information:')||channel.startsWith('futura-telegram:')||channel.startsWith('futura-email:')||channel.startsWith('futura-celebrations:')){await assert.rejects(handler(f.event('https://example.com/'),{}),/Origen/);await assert.rejects(handler(f.event(f.url,true),{}),/Origen/);continue;}
+    if(channel.startsWith('futura-icons:')||channel.startsWith('futura-news:')||channel.startsWith('futura-backtest:')||channel.startsWith('futura-information:')||channel.startsWith('futura-telegram:')||channel.startsWith('futura-email:')||channel.startsWith('futura-celebrations:')){await assert.rejects(handler(f.event('https://example.com/'),{}),/Origen/);await assert.rejects(handler(f.event(f.url,true),{}),/Origen/);continue;}
     assert.equal((await handler(f.event('http://localhost:3000/'), {})).ok, false);
   }
   delete f.processMock.env.FUTURASIGNALS_REAL_API_KEY;

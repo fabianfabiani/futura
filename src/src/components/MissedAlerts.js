@@ -1,3 +1,4 @@
+import PairLabel from './PairLabel';
 import {useTrading} from '../context/TradingContext';
 import React,{useState} from 'react';
 import {Button,Box,Paper,Table,TableBody,TableCell,TableHead,TableRow,Typography} from '@mui/material';
@@ -25,7 +26,7 @@ export default function MissedAlerts(){
  return <Paper sx={{p:2}}><Typography variant="h5" sx={{mb:1}}>Alertas no ejecutadas</Typography>
  <Button onClick={clear} >Limpiar alertas</Button>
  <Typography variant="body2" color="text.secondary" sx={{mb:2}}>Registro del automático REAL · últimos 500 intentos visibles; diagnóstico conservado durante 10 días. En proceso muestra las señales en cola o en preparación. Omitida significa que no se envió la entrada. Revisar puede incluir una entrada ejecutada con un problema posterior.</Typography>
- <Box sx={{overflowX:'auto'}}><Table size="small"><TableHead><TableRow>{['Fecha y hora','Par','Perfil','Dirección','Estado','Motivo'].map(h=><TableCell key={h}>{h}</TableCell>)}</TableRow></TableHead><TableBody>{rows.map(r=><TableRow key={r.id}><TableCell sx={{whiteSpace:'nowrap'}}>{new Date(r.at).toLocaleString('es-AR')}</TableCell><TableCell>{r.symbol}</TableCell><TableCell>{r.profileName||'—'}</TableCell><TableCell>{r.direction||'—'}</TableCell><TableCell sx={{color:r.status==='REVIEW'?'error.main':'warning.main'}}>{r.status==='REVIEW'?'Revisar':r.status==='PROCESSING'?'En proceso':'Omitida'}</TableCell><TableCell>{r.message}</TableCell></TableRow>)}</TableBody></Table></Box>
+ <Box sx={{overflowX:'auto'}}><Table size="small"><TableHead><TableRow>{['Fecha y hora','Par','Perfil','Dirección','Estado','Motivo'].map(h=><TableCell key={h}>{h}</TableCell>)}</TableRow></TableHead><TableBody>{rows.map(r=><TableRow key={r.id}><TableCell sx={{whiteSpace:'nowrap'}}>{new Date(r.at).toLocaleString('es-AR')}</TableCell><TableCell><PairLabel symbol={r.symbol}/></TableCell><TableCell>{r.profileName||'—'}</TableCell><TableCell>{r.direction||'—'}</TableCell><TableCell sx={{color:r.status==='REVIEW'?'error.main':'warning.main'}}>{r.status==='REVIEW'?'Revisar':r.status==='PROCESSING'?'En proceso':'Omitida'}</TableCell><TableCell>{r.message}</TableCell></TableRow>)}</TableBody></Table></Box>
  {!rows.length&&<Typography sx={{mt:2}} color="text.secondary">No hay alertas omitidas ni pendientes de revisión en el registro disponible.</Typography>}
  </Paper>;
 }

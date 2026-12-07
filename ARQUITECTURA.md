@@ -1,3 +1,5 @@
+> Especificación vigente y guía detallada de reconstrucción (07/12/2026): [PROMPT-RECONSTRUCCION.md](PROMPT-RECONSTRUCCION.md). Los apartados antiguos siguientes son históricos.
+
 # FuturaSignals: tecnología y guía de mantenimiento
 
 ### Corrección de TP externo y aportes (1.3.41)

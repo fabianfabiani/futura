@@ -1,0 +1,10 @@
+import React from 'react';
+import {createRoot} from 'react-dom/client';
+import {act} from 'react-dom/test-utils';
+import PairLabel from './PairLabel';
+let host,root;
+beforeEach(()=>{host=document.createElement('div');document.body.appendChild(host);root=createRoot(host);});
+afterEach(()=>{act(()=>root.unmount());host.remove();delete window.futuraIcons;});
+test('remote failure falls back to local icon then initials without broken image',async()=>{window.futuraIcons={get:jest.fn(async()=>({src:'data:image/png;base64,AAAA',baseAsset:'BTC'}))};await act(async()=>{root.render(<PairLabel symbol="BTCUSDT"/>);});expect(host.textContent).toBe('BTCUSDT');expect(host.querySelector('img').src).toContain('data:image/png');act(()=>host.querySelector('img').dispatchEvent(new Event('error')));expect(host.querySelector('img').src).toContain('/btc.svg');act(()=>host.querySelector('img').dispatchEvent(new Event('error')));expect(host.querySelector('img')).toBeNull();expect(host.textContent).toContain('BTCUSDT');});
+test('missing assets and unavailable desktop bridge keep exact symbol and initial circle',async()=>{await act(async()=>root.render(<PairLabel symbol="123NEWUSDT"/>));expect(host.querySelector('img')).toBeNull();expect(host.textContent).toBe('12123NEWUSDT');});
+test('old asynchronous response cannot replace newly selected symbol',async()=>{let done;window.futuraIcons={get:jest.fn(symbol=>symbol==='OLDUSDT'?new Promise(resolve=>{done=resolve;}):Promise.resolve(null))};await act(async()=>root.render(<PairLabel symbol="OLDUSDT"/>));await act(async()=>root.render(<PairLabel symbol="NEWUSDT"/>));await act(async()=>done({src:'data:image/png;base64,AAAA'}));expect(host.querySelector('img')).toBeNull();expect(host.textContent).toContain('NEWUSDT');});

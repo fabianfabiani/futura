@@ -1,3 +1,5 @@
+> Especificación vigente y guía detallada de reconstrucción (07/12/2026): [PROMPT-RECONSTRUCCION.md](PROMPT-RECONSTRUCCION.md). Los apartados antiguos siguientes son históricos.
+
 # FuturaSignals · estado actual
 
 Las funciones vigentes están en [FEATURES.md](FEATURES.md). La actualización del 19/10/2026 amplía texto y barras de posiciones, restaura el porcentaje de progreso, actualiza liquidación sin esperar órdenes, añade sonido de entrada REAL confirmada, organiza las pantallas de configuración y anima Escaneando en ambos sentidos. Ayuda explica la diferencia entre activación del trailing y cierre.

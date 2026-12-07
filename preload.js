@@ -54,3 +54,5 @@ contextBridge.exposeInMainWorld('futuraTelegram',Object.freeze(Object.fromEntrie
 contextBridge.exposeInMainWorld('futuraEmail',Object.freeze(Object.fromEntries(['state','save','verify','publish'].map(method=>[method,input=>ipcRenderer.invoke('futura-email:'+method,input)]))));
 
 contextBridge.exposeInMainWorld('futuraCelebrations',Object.freeze({...Object.fromEntries(['state','pick','save','url','clip'].map(method=>[method,input=>ipcRenderer.invoke('futura-celebrations:'+method,input)])),onClosed:callback=>{const listen=(_,e)=>callback(e);ipcRenderer.on('futura-celebrations:closed',listen);return()=>ipcRenderer.removeListener('futura-celebrations:closed',listen);}}));
+
+contextBridge.exposeInMainWorld('futuraIcons',Object.freeze({get:symbol=>ipcRenderer.invoke('futura-icons:get',symbol)}));
