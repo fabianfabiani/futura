@@ -14,3 +14,14 @@ test('symbol filter and empty periods never mix results',()=>{
  const rows=[row('a','2026-10-15T12:00:00',4),row('b','2026-10-15T13:00:00',-9,'ETHUSDT')];
  expect(statistics(rows,'2026-10-15','month','ETHUSDT').total).toBe(-9);expect(statistics(rows,'2026-09-15','month').count).toBe(0);
 });
+
+
+test('completed operations deduplicate fills and exclude partial closes across day week and month',()=>{
+ const {closedOperationStats}=require('./tradingStatistics');
+ const a=row('a','2026-10-15T10:00:00',-2),partial={...row('part','2026-10-14T10:00:00',5),parentPositionId:'a',closeReason:'PARCIAL'};
+ const rows=[a,a,partial,partial,{...row('fill','2026-10-15T10:00:00',4),realized:true},row('b','2026-10-12T12:00:00',-3),row('c','2026-10-01T12:00:00',1),row('d','2026-10-16T12:00:00',2,'ETHUSDT')];
+ expect(closedOperationStats(rows,'2026-10-15','day')).toMatchObject({count:1,wins:1,winRate:100});
+ expect(closedOperationStats(rows,'2026-10-15','week','BTCUSDT')).toMatchObject({count:2,wins:1,losses:1,winRate:50});
+ expect(closedOperationStats(rows,'2026-10-15','month').count).toBe(4);
+ expect(closedOperationStats(rows,'2026-09-15','month').winRate).toBeNull();
+});

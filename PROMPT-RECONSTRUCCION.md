@@ -182,3 +182,8 @@ Un prompt no recupera claves, contratos eliminados, fills ya fuera de retención
 ## Orden recomendado si se reconstruye desde cero
 
 Primero persistencia, modelos y pruebas; después cliente público y UI solo lectura; luego SIM, gráfico y alertas; después cliente autenticado solo lectura y conciliación; posteriormente órdenes manuales y protecciones con exchange simulado; luego grids y automático; finalmente investigación, noticias, canales y elementos visuales. No habilitar todas las funciones reales de golpe. Comparar cada etapa contra las invariantes anteriores y casos de regresión incluidos en el repositorio.
+
+### 1.3.61 — Estadísticas por período
+- Rentabilidad sobre capital actual: resultado realizado neto del día/semana/mes dividido por wallet USDT REAL o saldo SIM actual; sin denominador válido se muestra —. No confundir con retorno sobre capital inicial histórico.
+- Operaciones cerradas cuenta ciclos completos, sin duplicar fills, reentradas ni reducciones parciales. Conserva curva y métricas existentes.
+- Regresión de elegibilidad: precio mínimo y volumen se aplican conjuntamente; bajar precio no agrega pares que no superen volumen.

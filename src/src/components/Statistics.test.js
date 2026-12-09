@@ -45,3 +45,24 @@ test('only table rows without closures disappear, including preservation of zero
 });
 
 test('independent reset preserves historical totals and persists timestamp',async()=>{localStorage.clear();const host=document.createElement('div');let root=createRoot(host);const before=Date.now()-1000,rows=[{id:'old',symbol:'BTCUSDT',closedAt:before,net:10}];try{await act(async()=>root.render(<StatisticsView rows={rows} mode="REAL"/>));act(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Reset contador').click());expect(host.textContent).toContain('10,00 USDT');const at=Number(localStorage.getItem('fs-statistics-reset-REAL'));expect(at).toBeGreaterThan(before);await act(async()=>root.render(<StatisticsView rows={[...rows,{id:'new',symbol:'BTCUSDT',closedAt:at+1,net:3}]} mode="REAL"/>));expect(host.textContent).toContain('Desde mi reset: 3,00 USDT');act(()=>root.unmount());root=createRoot(host);await act(async()=>root.render(<StatisticsView rows={rows} mode="REAL"/>));expect(Number(localStorage.getItem('fs-statistics-reset-REAL'))).toBe(at);}finally{act(()=>root.unmount());localStorage.clear();}});
+
+ test('period return uses current capital and counts complete cycles, not execution fills',async()=>{
+ localStorage.clear();localStorage.setItem('fs-statistics-view',JSON.stringify({period:'day'}));
+ const host=document.createElement('div'),root=createRoot(host),at=Date.now();
+ const rows=[{id:'fill1',symbol:'BTCUSDT',closedAt:at,net:30,realized:true},{id:'fill2',symbol:'BTCUSDT',closedAt:at,net:20,realized:true}];
+ const cycles=[{id:'cycle',symbol:'BTCUSDT',closedAt:at,net:50}];
+ try{
+  await act(async()=>root.render(<StatisticsView mode="REAL" rows={rows} cycles={cycles} capital="1000"/>));
+  for(const label of ['Diario','Semanal','Mensual']){
+   act(()=>[...host.querySelectorAll('button')].find(b=>b.textContent===label).click());
+   const summary=host.querySelector('[aria-label="Resumen del período"]');
+   expect(summary.textContent).toContain('5,00%');expect(summary.textContent).toContain('Operaciones cerradas1');
+  }
+  await act(async()=>root.render(<StatisticsView mode="REAL" rows={[{...rows[0],net:-20}]} cycles={cycles} capital={1000}/>));
+  expect(host.querySelector('[aria-label="Resumen del período"]').textContent).toContain('-2,00%');
+  for(const capital of [0,null,-1,NaN]){
+   await act(async()=>root.render(<StatisticsView mode="REAL" rows={rows} cycles={cycles} capital={capital}/>));
+   expect(host.querySelector('[aria-label="Resumen del período"]').textContent).toContain('actual—');
+  }
+ }finally{act(()=>root.unmount());localStorage.clear();}
+});

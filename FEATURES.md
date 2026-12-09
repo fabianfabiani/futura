@@ -569,3 +569,8 @@ Esta etapa mantiene fijos los filtros durante la búsqueda; no optimiza todavía
 - Caché persistente asset-icons-v1 en userData, catálogo diario, metadatos de nuevos símbolos limitados, dos tareas de fondo, prioridad de trading y fallbacks sin imágenes rotas.
 - Integración visual en scanner, alertas, gráfico, posiciones, historial, ejecuciones y backtesting, sin cambiar cálculos ni lógica de ejecución.
 - PROMPT-RECONSTRUCCION.md pasa a versionarse con especificación vigente, límites, módulos, persistencia y procedimientos de prueba/recuperación.
+
+### 1.3.61 — Estadísticas por período
+- Rentabilidad sobre capital actual: resultado realizado neto del día/semana/mes dividido por wallet USDT REAL o saldo SIM actual; sin denominador válido se muestra —. No confundir con retorno sobre capital inicial histórico.
+- Operaciones cerradas cuenta ciclos completos, sin duplicar fills, reentradas ni reducciones parciales. Conserva curva y métricas existentes.
+- Regresión de elegibilidad: precio mínimo y volumen se aplican conjuntamente; bajar precio no agrega pares que no superen volumen.

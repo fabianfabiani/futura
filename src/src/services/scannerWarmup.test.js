@@ -25,3 +25,13 @@ test('limited history stays visible, keeps live signals and throttles the queued
 test('never more than two preload requests at a time; paused tick is not used as live confirmation',async()=>{
  const resolves=[];const f=fixture();f.load.mockImplementation(()=>new Promise(r=>resolves.push(r)));for(let i=0;i<5;i++)f.tick(104,200e6,'PAIR'+i);f.scanner.start();expect(f.load).toHaveBeenCalledTimes(2);f.advance(16000);resolves[0]([{price:100,startedAt:40*60000}]);await settle();expect(f.emit).not.toHaveBeenCalled();expect(f.load).toHaveBeenCalledTimes(3);f.scanner.dispose();
 });
+
+
+test('lowering minimum price changes eligibility only when volume and profile routing also permit it',()=>{
+ let rules=[{...rule,minPrice:.02,minVolume:100e6}];const scanner=createAlertScanner({rules:()=>rules,load:async()=>[],emit:()=>{}});
+ scanner.accept({symbol:'NEWUSDT',price:.015,volume24h:99e6,timestamp:Date.now()});
+ expect(scanner.snapshot().eligible).toBe(0);rules=[{...rules[0],minPrice:.01}];scanner.refresh();expect(scanner.snapshot().eligible).toBe(0);
+ scanner.accept({symbol:'NEWUSDT',price:.015,volume24h:100e6,timestamp:Date.now()});expect(scanner.snapshot().eligible).toBe(1);
+ rules=[{...rules[0],minPrice:.02}];scanner.refresh();expect(scanner.snapshot().eligible).toBe(0);
+ scanner.dispose();
+});

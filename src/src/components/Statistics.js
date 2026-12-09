@@ -4,17 +4,19 @@ import {Alert,Box,Button,MenuItem,Paper,Table,TableBody,TableCell,TableHead,Tabl
 import {useTrading} from '../context/TradingContext';
 import {useRealAccount} from '../context/RealAccountContext';
 import {createRealTradingActions} from '../services/realTradingActions';
-import {statistics,localDate,periodBounds} from '../services/tradingStatistics';
+import {statistics,localDate,periodBounds,closedOperationStats} from '../services/tradingStatistics';
 import {displayMoney} from '../services/displayNumbers';
 const reader=createRealTradingActions({bridge:()=>window.binanceDemo,isActive:()=>true});
 const money=n=>displayMoney(n)+' USDT';
 const STATS_KEY='fs-statistics-view';
 function savedView(){try{return JSON.parse(localStorage.getItem(STATS_KEY))||{};}catch{return {};}}
-export function StatisticsView({rows,mode,error='',loading=false}) {
+export function StatisticsView({rows,cycles=rows,mode,error='',loading=false,capital=null}) {
  const [period,setPeriod]=useState(()=>['day','week','month'].includes(savedView().period)?savedView().period:'month'),[date,setDate]=useState(()=>{const d=savedView().date;return /^\d{4}-\d{2}-\d{2}$/.test(d)&&Number.isFinite(Date.parse(d))&&d<=localDate()?d:localDate();}),[symbol,setSymbol]=useState(''),[hover,setHover]=useState(null);
  const [resetAt,setResetAt]=useState(()=>Number(localStorage.getItem('fs-statistics-reset-'+mode))||0);
  const resetTotal=useMemo(()=>{const seen=new Set();return rows.reduce((sum,r)=>{const key=`${r.symbol}:${r.id}:${r.closedAt}`;if(seen.has(key)||!resetAt||r.closedAt<resetAt||r.net==null||!Number.isFinite(Number(r.net)))return sum;seen.add(key);return sum+Number(r.net);},0);},[rows,resetAt]);
  const data=useMemo(()=>statistics(rows,date,period,symbol),[rows,date,period,symbol]);
+ const profitability=capital!=null&&Number.isFinite(Number(capital))&&Number(capital)>0?100*data.total/Number(capital):null;
+ const operations=useMemo(()=>closedOperationStats(cycles,date,period,symbol),[cycles,date,period,symbol]);
  useEffect(()=>{try{localStorage.setItem(STATS_KEY,JSON.stringify({period,date}));}catch{}},[period,date]);
  const [today,setToday]=useState(localDate());
  useEffect(()=>{const timer=setInterval(()=>setToday(localDate()),30000);return()=>clearInterval(timer);},[]);
@@ -35,6 +37,7 @@ export function StatisticsView({rows,mode,error='',loading=false}) {
    <TextField select SelectProps={{displayEmpty:true}} InputLabelProps={{shrink:true}} size="small" label="Par" value={symbol} onChange={e=>setSymbol(e.target.value)} sx={{minWidth:160}}><MenuItem value="">Todos los pares</MenuItem>{symbols.map(s=><MenuItem key={s} value={s}>{s}</MenuItem>)}</TextField>
   </Box>
   <Paper sx={{p:1,display:'flex',gap:2,alignItems:'center'}}><Typography>Desde mi reset: <span style={{color:resetTotal<0?'#f6465d':'#0ecb81'}}>{money(resetTotal)}</span></Typography><Button onClick={()=>{const at=Date.now();localStorage.setItem('fs-statistics-reset-'+mode,String(at));setResetAt(at);}}>Reset contador</Button>{resetAt>0&&<Typography variant="caption">{new Date(resetAt).toLocaleString()}</Typography>}</Paper>
+  <Paper aria-label="Resumen del período" sx={{p:1.5,display:'flex',gap:3,alignItems:'center',flexWrap:'wrap'}}><Box><Typography variant="caption">Resultado neto · {({day:'día',week:'semana',month:'mes'})[period]} seleccionado</Typography><Typography sx={{fontSize:24,fontWeight:700,color:data.total>0?'success.main':data.total<0?'error.main':'text.secondary'}}>{money(data.total)}</Typography></Box><Box><Typography variant="caption">Operaciones cerradas</Typography><Typography sx={{fontSize:24,fontWeight:700}}>{operations.count}</Typography></Box><Box><Typography variant="caption">Rentabilidad sobre capital actual</Typography><Typography sx={{fontSize:24,fontWeight:700,color:profitability>0?'success.main':profitability<0?'error.main':'text.secondary'}}>{profitability==null?'—':displayMoney(profitability)+'%'}</Typography></Box><Typography variant="caption" color="text.secondary">Cada ciclo completo cuenta una vez. Reentradas y cierres parciales no suman operaciones. Rentabilidad = resultado neto del período ÷ saldo actual × 100. No usa el margen disponible ni el PnL flotante.</Typography></Paper>
   {error&&<Alert severity="warning">{error}</Alert>}
   {rows.some(r=>r.pendingCost)&&<Alert severity="warning">Hay comisiones en otra moneda pendientes de conversión. El resultado USDT mostrado conserva el PnL verificado, pero todavía no descuenta esos costos.</Alert>}
   {data.excluded>0&&<Alert severity="info">{data.excluded} cierres excluidos: resultado neto en USDT no verificable.</Alert>}
@@ -55,7 +58,7 @@ export function StatisticsView({rows,mode,error='',loading=false}) {
  </Box>;
 }
 export default function Statistics(){
- const {settings,closedPositions=[]}=useTrading();const {account}=useRealAccount();
+ const {settings,closedPositions=[],simulationBalance}=useTrading();const {account}=useRealAccount();
  const [data,setData]=useState(null),[error,setError]=useState(''),[loading,setLoading]=useState(false);
  const real=settings.mode==='REAL',connected=!!account;
  useEffect(()=>{setData(null);setError('');if(!real||!connected)return;let active=true,timer,running=false,again=false;
@@ -64,5 +67,5 @@ export default function Statistics(){
  const off=window.binanceDemo?.onAccountChanged?.(event=>{if(event.environment==='REAL'&&event.historyUpdated){if(running)again=true;else schedule(100);}});
  load();return()=>{active=false;clearTimeout(timer);off?.();};},[real,connected]);
  const rows=real?(connected?data?.realized??data?.cycles??[]:[]):closedPositions.filter(p=>p.closeReason!=='SIN_ENTRADA').map(p=>({...p,net:p.pnl,fees:{USDT:Number(p.entryFees||0)+Number(p.closingFee||0)}}));
- return <StatisticsView key={settings.mode} rows={rows} mode={settings.mode} error={error||(data?.limitReached?'Histórico incompleto: se muestran únicamente resultados verificados disponibles.':'')|| (real&&!connected?'Esperando la cuenta vinculada para consultar el historial.':'')} loading={loading}/>;
+ return <StatisticsView key={settings.mode} rows={rows} cycles={real?(connected?data?.cycles??[]:[]):rows} mode={settings.mode} capital={real?account?.assets?.find(a=>a.asset==='USDT')?.walletBalance:simulationBalance} error={error||(data?.limitReached?'Histórico incompleto: se muestran únicamente resultados verificados disponibles.':'')|| (real&&!connected?'Esperando la cuenta vinculada para consultar el historial.':'')} loading={loading}/>;
 }
