@@ -138,3 +138,28 @@ test('Save dismisses configuration and draws TP before the exchange responds',as
  expect(mockChartProps.position.pendingConfiguration[0]).toMatchObject({kind:'TP',price:'1960'});
  mockSelectedSymbol=undefined;
 });
+
+test('acknowledged TP stays visible as unconfirmed until open orders contain the replacement',async()=>{
+ mockSelectedSymbol='ETHUSDT';
+ let orders=[];
+ window.binanceDemo={
+  config:jest.fn().mockResolvedValue({ok:true,data:{environment:'REAL'}}),
+  snapshot:jest.fn(async()=>({ok:true,data:{...snapshot,receivedAt:Date.now()}})),
+  openOrders:jest.fn(async()=>({ok:true,data:{orders}})),
+  protect:jest.fn().mockResolvedValue({ok:true,data:{change:{phase:'CONFIRMED'}}})
+ };
+ try{
+  await act(async()=>root.render(<RealAccountProvider><RealWorkspace/></RealAccountProvider>));
+  act(()=>host.querySelector('[aria-label="Configurar ETHUSDT"]').click());
+  act(()=>document.querySelectorAll('[role="dialog"] input[type="checkbox"]')[1].click());
+  await act(async()=>[...document.querySelectorAll('button')].find(b=>b.textContent==='Guardar cambios').click());
+  for(let i=0;i<25;i++)await act(async()=>jest.advanceTimersByTime(3000));
+  expect(mockChartProps.position.configurationFailure).toMatch(/Binance no confirmó/);
+  expect(mockChartProps.position.pendingConfiguration[0].price).toBe('1960');
+  expect(window.binanceDemo.protect).toHaveBeenCalledTimes(1);
+  orders=[{symbol:'ETHUSDT',positionSide:'BOTH',type:'TAKE_PROFIT_MARKET',triggerPrice:'1960',status:'NEW',id:'tp1',clientAlgoId:'fresh'}];
+  for(let i=0;i<8;i++)await act(async()=>jest.advanceTimersByTime(3000));
+  expect(mockChartProps.position.configurationFailure).toBeUndefined();
+  expect(mockChartProps.position.orders[0].clientAlgoId).toBe('fresh');
+ }finally{mockSelectedSymbol=undefined;}
+});

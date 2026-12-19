@@ -8,7 +8,7 @@ export function reflected(position, change) {
   }
   const orders=position.orders.filter(o=>protectionKind(o)===change.kind);
   if(!change.enabled)return !orders.some(o=>o.clientAlgoId===change.order?.clientAlgoId);
-  return orders.some(o=>Number(o.triggerPrice||o.price)===Number(change.price)
+  return orders.some(o=>(!o.status||o.status==='NEW') && (!change.confirmedId||change.confirmedId===o.clientAlgoId) && Number(o.triggerPrice||o.price)===Number(change.price)
     && (!change.order || o.clientAlgoId===change.order.clientAlgoId ||
       !orders.some(old=>old.clientAlgoId===change.order.clientAlgoId)));
 }
@@ -23,32 +23,36 @@ export async function applyConfiguration(position,changes,{read,send,refresh,wai
       throw Error('La posición cambió. Revisá sus protecciones.');
     return p;
   };
-  for(const change of changes){
-    for(let attempt=0;;attempt++){
-      const p=current();
-      try {await send(p,[change]);break;}
-      catch(error){
-        const before=/^(Hay una operación en curso|Primero verificá la operación en curso|Hay una reentrada enviada pendiente|Hay una protección en ejecución o pendiente|Hay una protección pendiente de confirmar|Hay un cambio de nivel pendiente)/.test(error.message);
-        if(before){
-          if(attempt>=24)throw Error('No se pudo aplicar '+change.kind+'. Revisá las órdenes activas.');
-          await wait(3000);
-          continue;
+  for(const requested of changes){
+    let change=requested;
+    try {
+      for(let attempt=0;;attempt++){
+        const p=current();
+        try {
+          const result=await send(p,[change]);
+          if(result?.confirmedId)change={...change,...result};
+          break;
+        } catch(error){
+          const before=/^(Hay una operación en curso|Hay una operación pendiente\.|Primero verificá la operación en curso|Hay una reentrada enviada pendiente|Hay una protección en ejecución o pendiente|Hay una protección pendiente de confirmar|Hay un cambio de nivel pendiente)/.test(error.message);
+          if(before){
+            if(attempt>=24)throw Error('No se pudo aplicar '+change.kind+'.');
+            await wait(3000);
+            continue;
+          }
+          if(!/pendiente|sin confirmar|no está confirmado|no se confirmó|confirmación verificable/i.test(error.message))throw error;
+          break;
         }
-        if(!/pendiente|sin confirmar|no está confirmado|no se confirmó|confirmación verificable/i.test(error.message))throw error;
-        for(let i=0;i<24;i++){
-          refresh();
-          await wait(3000);
-          if(reflected(current(),change))break;
-          if(i===23)throw Error('No se pudo verificar '+change.kind+'. Revisá las órdenes activas.');
-        }
-        break;
       }
+      // An acknowledgement is not an active order. Wait for the actual
+      // replacement before removing the preview or disabling trailing.
+      for(let i=0;!reflected(current(),change);i++){
+        if(i>=24)throw Error('Binance no confirmó '+change.kind+' entre las órdenes activas.');
+        if(i%3===0)refresh();
+        await wait(3000);
+      }
+    } catch(error){
+      error.configurationChange=change;
+      throw error;
     }
-  }
-  // Keep the preview through the next account refresh, including tick rounding.
-  for(let i=0;i<10;i++){
-    if(changes.every(c=>reflected(current(),c)))break;
-    if(i%4===0)refresh();
-    await wait(600);
   }
 }

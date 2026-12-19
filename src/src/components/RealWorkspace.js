@@ -2,7 +2,7 @@ import React, { useEffect, useState, useRef, useMemo } from 'react';
 import { Alert, Box } from '@mui/material';
 
 
-import {applyConfiguration} from '../services/backgroundConfiguration';
+import {applyConfiguration,reflected} from '../services/backgroundConfiguration';
 import Trading from './Trading';
 import { useTrading } from '../context/TradingContext';
 import { useRealAccount } from '../context/RealAccountContext';
@@ -46,22 +46,46 @@ export default function RealWorkspace() {
   engine.actions.configurePosition=(position,changes)=>{
     const id=position.id;
     setEditError('');
-    setPlans(old=>({...old,[id]:changes}));
+    const plan={position,changes};
+    setPlans(old=>({...old,[id]:plan}));
     const job=(queues.current.get(id)||Promise.resolve()).then(()=>applyConfiguration(position,changes,{
       read:key=>mounted.current&&livePositions.current.find(p=>p.id===key),
       send:commands.configurePosition,refresh,wait:ms=>new Promise(resolve=>setTimeout(resolve,ms))
     })).catch(error=>{
-      if(mounted.current)setEditError(position.symbol+' · '+error.message);
+      if(mounted.current)setPlans(old=>old[id]===plan?{...old,[id]:{
+        position,changes:[error.configurationChange],failure:error.message
+      }}:old);
     }).finally(()=>{
       if(queues.current.get(id)===job)queues.current.delete(id);
       if(mounted.current){
-        setPlans(old=>old[id]===changes?{...old,[id]:undefined}:old);
+        setPlans(old=>old[id]===plan?{...old,[id]:undefined}:old);
         refresh();
       }
     });
     queues.current.set(id,job);
   };
-  engine.positions=engine.positions.map(p=>plans[p.id]?{...p,pendingConfiguration:plans[p.id]}:p);
+  useEffect(()=>{
+    const obsolete=Object.keys(plans).filter(id=>{
+      const plan=plans[id];
+      if(!plan?.failure)return false;
+      const p=livePositions.current.find(item=>item.id===id);
+      return !p||p.side!==plan.position.side||p.exchangeIdentity.updateTime!==plan.position.exchangeIdentity.updateTime
+        ||plan.changes.every(c=>reflected(p,c));
+    });
+    if(obsolete.length)setPlans(old=>{
+      const next={...old};
+      for(const id of obsolete)if(old[id]===plans[id])delete next[id];
+      return next;
+    });
+  },[account,plans]);
+  engine.positions=engine.positions.map(p=>{
+    const plan=plans[p.id];
+    if(!plan||plan.position.side!==p.side||p.exchangeIdentity.updateTime!==plan.position.exchangeIdentity.updateTime)return p;
+    const pendingConfiguration=plan.changes.filter(c=>!reflected(p,c));
+    return {...p,pendingConfiguration,configurationFailure:plan.failure,
+      protectionIssue:plan.failure&&pendingConfiguration.length?
+        pendingConfiguration[0].kind+' sin confirmar · '+plan.failure:p.protectionIssue};
+  });
   engine.orderPlan=orderPlan;
   engine.actions.closePosition=async value=>{
     const position=typeof value==='string'?engine.positions.find(p=>p.id===value):value;

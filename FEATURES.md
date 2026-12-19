@@ -577,3 +577,6 @@ Esta etapa mantiene fijos los filtros durante la búsqueda; no optimiza todavía
 
 ## 1.3.62 — Configuración de posiciones REAL
 Guardar cierra el editor y procesa las protecciones en segundo plano. Los niveles pendientes del gráfico son una vista previa. Las órdenes activas se verifican con Binance. Si se pierde la confirmación de un envío, se consulta su estado sin repetirlo.
+
+## 1.3.63 — Verificación del TP
+Al cambiar una protección externa desde Configurar se comprueba la posición y el precio de referencia antes de cancelar. El gráfico distingue el nivel solicitado de las órdenes activas. Si falta confirmación, el nivel queda marcado en rojo mientras siga abierta la misma posición en la pantalla REAL. Al pasar a TP fijo, el trailing se desactiva solo después de comprobar el TP en las órdenes abiertas.

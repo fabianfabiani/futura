@@ -23,7 +23,7 @@ export function createRealTradingActions({ bridge, isActive, isReady, onChanged,
   return {
     configurePosition:(position,changes)=>locked(async()=>{
       ready();if(!position?.exchangeIdentity||!Array.isArray(changes))throw Error('Posición inválida.');
-      let done=0;
+      let done=0,confirmation;
       try{
         for(const change of changes){
           const {kind,order,enabled,price,percent,activationPercent,callbackPercent}=change;
@@ -35,8 +35,14 @@ export function createRealTradingActions({ bridge, isActive, isReady, onChanged,
             result=await call(enabled?'moveProtection':'cancelChartOrder',{...input,...(enabled?{price}:{})});
           }else result=await call('protect',{...base,configure:'LEG',kind,enabled,price,percent,clientAlgoId:order?.clientAlgoId,expectedTriggerPrice:order?.triggerPrice});
           if(enabled&&result?.change?.phase!=='CONFIRMED')throw Error('Cambio pendiente de confirmar.');
+          if(enabled&&kind!=='TRAILING'){
+            const leg=result?.legs?.find(l=>l.kind===kind&&l.status==='NEW');
+            const confirmedId=leg?.params?.clientAlgoId||result?.change?.clientAlgoId;
+            if(confirmedId)confirmation={confirmedId,price:leg?.params?.triggerPrice??price};
+          }
           done++;
         }
+        return confirmation;
       }catch(e){throw Error((done?'Se aplicaron '+done+' cambios. ':'')+e.message);}
       finally{onChanged();}
     }),

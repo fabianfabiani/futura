@@ -156,6 +156,7 @@ function createFuturesClient({ environment = 'DEMO', fetchImpl = globalThis.fetc
     return {positions:rows.filter(p=>Number(p.positionAmt)!==0).map(p=>({symbol:p.symbol,positionSide:p.positionSide,quantity:p.positionAmt,entryPrice:p.entryPrice,updateTime:p.updateTime}))};
   }
   return { environment, serverNow, signed, openOrders, executions, historyPositions, acceptUserEvent:observations.accept, observedOrder:observations.get, userStream: method => { if(!['POST','PUT'].includes(method))throw Error('Operación de flujo inválida.'); const {apiKey}=getCredentials(); return request('/fapi/v1/listenKey',{'X-MBX-APIKEY':apiKey},method); }, validateCredentials: () => { getCredentials(); return true; }, exchangeInfo,
+    contractPrice: symbol => request('/fapi/v2/ticker/price?' + new URLSearchParams({ symbol })),
     markPrice: symbol => request('/fapi/v1/premiumIndex?' + new URLSearchParams({ symbol })), snapshot() {
     if (!pending) pending = load().finally(() => { pending = null; });
     return pending;

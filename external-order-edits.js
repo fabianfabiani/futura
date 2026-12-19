@@ -49,13 +49,17 @@ function createExternalEdits({client,store,credentialRevision=()=>0,now=Date.now
   if(r.phase==='READY'){
    if(await position(r.symbol)!==r.position){r.phase='FAILED';save(r);throw Error('La posición cambió; no se recrea la orden anterior.');}
    r.phase='SENDING';save(r);
-   try{await client.signed('/fapi/v1/algoOrder',r.params,'POST');}catch(e){r.phase=e.definitiveRejection?'FAILED':'UNKNOWN';save(r);throw e;}
+   try{await client.signed('/fapi/v1/algoOrder',r.params,'POST');}catch(e){r.phase=e.definitiveRejection?'FAILED':'UNKNOWN';
+    r.failureCode=e.code??'UNKNOWN';r.httpStatus=e.httpStatus??null;save(r);
+    if(!e.definitiveRejection)throw Error('Reemplazo pendiente de verificar. '+e.message);
+    throw e;}
   }
   if(['SENDING','UNKNOWN'].includes(r.phase)){
    let o;try{o=await client.signed('/fapi/v1/algoOrder',{clientAlgoId:r.params.clientAlgoId});}catch(error){return reconcileAbsent(r,error);}
    if(o.symbol!==r.symbol||o.clientAlgoId!==r.params.clientAlgoId||(o.orderType||o.type)!==r.params.type||o.side!==r.params.side||o.positionSide!==r.params.positionSide||o.workingType!==r.params.workingType||truth(o.closePosition)!==truth(r.params.closePosition)||(!truth(r.params.closePosition)&&truth(o.reduceOnly)!==truth(r.params.reduceOnly))||(['STOP','TAKE_PROFIT'].includes(r.params.type)&&(decimal(o.price)!==decimal(r.params.price)||o.timeInForce!==r.params.timeInForce))||decimal(o.triggerPrice)!==decimal(r.params.triggerPrice)||(!truth(r.params.closePosition)&&decimal(o.quantity)!==decimal(r.params.quantity)))throw Error('La nueva orden no tiene confirmación verificable.');
    if(!['NEW','FINISHED','TRIGGERED','CANCELED','EXPIRED','REJECTED'].includes(o.algoStatus))throw Error('La nueva orden requiere revisión.');
-   r.phase='CONFIRMED';r.confirmedStatus=o.algoStatus;save(r);
+   r.phase=o.algoStatus==='NEW'?'CONFIRMED':'FAILED';r.confirmedStatus=o.algoStatus;save(r);
+   if(r.phase==='FAILED')throw Error('El reemplazo no está activo en Binance ('+o.algoStatus+').');
   }
   return r;
  }
@@ -74,9 +78,27 @@ function createExternalEdits({client,store,credentialRevision=()=>0,now=Date.now
    if(!f||!p||!decimal(f.tickSize)||p%decimal(f.tickSize)||p<decimal(f.minPrice)||(decimal(f.maxPrice)>0n&&p>decimal(f.maxPrice)))throw Error('Precio fuera del paso o rango del contrato.');
    if(truth(o.closePosition))params.closePosition='true';else{if(decimal(o.quantity)<=0n)throw Error('Cantidad no verificable.');params.quantity=String(o.quantity);params.reduceOnly=truth(o.reduceOnly)?'true':'false';}
    if(['STOP','TAKE_PROFIT'].includes(type)){if(decimal(o.price)<=0n)throw Error('Precio límite no verificable.');params.price=String(o.price);params.timeInForce=o.timeInForce||'GTC';}
-   for(const k of ['priceProtect','selfTradePreventionMode','goodTillDate'])if(o[k]!==undefined&&o[k]!==null)params[k]=String(o[k]);
+   // Query responses also contain defaults which are not valid order inputs.
+   if(truth(o.priceProtect))params.priceProtect='true';
+   if(params.timeInForce==='GTD'){
+    if(!(Number(o.goodTillDate)>now()+600000))throw Error('Vencimiento GTD demasiado próximo.');
+    params.goodTillDate=String(o.goodTillDate);
+   }
+   if(o.selfTradePreventionMode&&o.selfTradePreventionMode!=='NONE'&&['GTC','GTD','IOC'].includes(params.timeInForce))
+    params.selfTradePreventionMode=o.selfTradePreventionMode;
+   // Validate against the trigger source before canceling a live protection.
+   if(input.expectedPosition){
+    const quote=params.workingType==='MARK_PRICE'?await client.markPrice(o.symbol):await client.contractPrice(o.symbol);
+    const reference=decimal(params.workingType==='MARK_PRICE'?quote.markPrice:quote.price);
+    const above=type.startsWith('STOP')===(o.side==='BUY');
+    if(!reference||(above?p<=reference:p>=reference))throw Error('El precio ya alcanzó el nivel solicitado. Se conserva la orden anterior.');
+   }
   }
-  const r={id:randomUUID(),symbol:o.symbol,oldId:o.clientAlgoId,params,cancel,position:await position(o.symbol),revision:credentialRevision(),phase:'CANCELING',createdAt:now()};save(r);
+  const r={id:randomUUID(),symbol:o.symbol,oldId:o.clientAlgoId,params,cancel,position:await position(o.symbol),revision:credentialRevision(),phase:'CANCELING',createdAt:now()};if(input.expectedPosition){
+   const e=input.expectedPosition;
+   if(r.position!==JSON.stringify([e.quantity,e.entryPrice,e.updateTime]))throw Error('La posición cambió antes de modificar la protección.');
+  }
+  save(r);
   try{await client.signed('/fapi/v1/algoOrder',{clientAlgoId:o.clientAlgoId},'DELETE');}catch(e){if(e.definitiveRejection){r.phase='FAILED';save(r);}throw e;}
   await advance(r);return {change:{phase:r.phase,clientAlgoId:r.params?.clientAlgoId}};
  }

@@ -3,9 +3,9 @@ import {chartLevels} from '../components/ChartOrders';
 const order={id:'1',clientAlgoId:'old',type:'TAKE_PROFIT_MARKET',triggerPrice:'98'};
 const position={id:'A',side:'SHORT',quantity:1,averagePrice:100,exchangeIdentity:{updateTime:1},orders:[order],trailingState:{status:'WAITING'}};
 const changes=[{kind:'TP',enabled:true,price:'97',order},{kind:'TRAILING',enabled:false}];
-test('preview replaces old TP without offering a cancel action',()=>{
+test('preview keeps old TP without offering a cancel action',()=>{
  const levels=chartLevels({...position,pendingConfiguration:changes});
- expect(levels.some(l=>l.price===98)).toBe(false);
+ expect(levels.some(l=>l.price===98)).toBe(true);
  expect(levels.find(l=>l.price===97)).toMatchObject({kind:'PREVIEW',label:'TP · pendiente'});
 });
 test('delayed confirmation advances to trailing without replaying TP',async()=>{
@@ -19,4 +19,23 @@ test('position change stops queued writes',async()=>{
  const send=jest.fn();
  await expect(applyConfiguration(position,changes,{send,read:()=>({...position,quantity:2})})).rejects.toThrow(/cambió/);
  expect(send).not.toHaveBeenCalled();
+});
+
+test('missing TP after acknowledgement does not disable trailing or silently succeed',async()=>{
+ const send=jest.fn().mockResolvedValue({confirmedId:'new',price:'97'});
+ const wait=jest.fn();
+ await expect(applyConfiguration(position,changes,{send,read:()=>position,wait,refresh:jest.fn()}))
+   .rejects.toMatchObject({configurationChange:{kind:'TP',price:'97'}});
+ expect(send).toHaveBeenCalledTimes(1);
+ const levels=chartLevels({...position,pendingConfiguration:[changes[0]],configurationFailure:'missing'});
+ expect(levels.find(l=>l.price===97)).toMatchObject({label:'TP · sin confirmar',kind:'PREVIEW'});
+ expect(levels.some(l=>l.price===98)).toBe(true);
+});
+test('delayed rounded TP requires matching live id before stopping trailing',async()=>{
+ let latest=position,ticks=0;
+ const send=jest.fn().mockResolvedValueOnce({confirmedId:'replacement',price:'97.1'})
+  .mockImplementation(async()=>{expect(ticks).toBe(5);latest={...latest,trailingState:null};});
+ const wait=async()=>{ticks++;latest={...latest,orders:[{...order,status:'NEW',triggerPrice:'97.1',clientAlgoId:ticks<5?'other':'replacement'}]};};
+ await applyConfiguration(position,changes,{send,read:()=>latest,wait,refresh:jest.fn()});
+ expect(send).toHaveBeenCalledTimes(2);
 });

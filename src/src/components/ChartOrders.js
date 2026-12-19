@@ -6,19 +6,19 @@ import { targetPnl, distancePercent } from '../services/orderDetails';
 export function chartLevels(position) {
   if (!position) return [];
   const changes=position.pendingConfiguration||[];
-  const replacing=o=>changes.some(c=>c.order&&c.order.id===o.id);
+  const failed=!!position.configurationFailure;
   return [
     ...changes.filter(c=>c.enabled).map((c,i)=>({
-      id:'config:'+i,kind:'PREVIEW',label:(c.kind==='TRAILING'?'TRAIL':c.kind)+' · pendiente',
+      id:'config:'+i,kind:'PREVIEW',label:(c.kind==='TRAILING'?'TRAIL':c.kind)+(failed?' · sin confirmar':' · pendiente'),
       price:c.kind==='TRAILING'?position.averagePrice*(1+(position.side==='SHORT'?-1:1)*Number(c.activationPercent)/100):Number(c.price),
-      color:'#ffb74d'
+      color:failed?'#ef5350':'#ffb74d'
     })),
     ...(position.provisionalLevels||[]).filter(l=>!(position.grid||[]).some(g=>'G'+g.index===l.label)&&!(l.label==='G1'&&position.averagePrice>0)&&!(position.orders||[]).some(o=>l.label==='TP'?/TAKE_PROFIT/.test(o.type):l.label==='SL'&&/STOP/.test(o.type))).map(l=>({id:'preview:'+l.label,kind:'PREVIEW',label:l.label+' · previsto',price:Number(l.price),quantity:Number(l.quantity)||null,color:l.label==='G1'?'#42a5f5':'#ffb74d',editable:false})),
     { id: 'POSITION', kind: 'POSITION', label: 'PROM', price: position.averagePrice, color: '#42a5f5', quantity: position.quantity },
     { id: 'LIQ', kind: 'LIQ', label: 'LIQ', price: position.liquidationPrice, color: '#b3a044' },
     { id: 'TP', kind: 'TP', label: 'TP', price: position.tpPrice, color: '#0ecb81' },
     { id: 'SL', kind: 'SL', label: 'SL', price: position.slPrice, color: '#f6465d' },
-    ...(position.orders || []).filter(o=>!replacing(o)).map(o => ({ id: o.id, clientAlgoId:o.clientAlgoId, kind: o.editableProtection || 'ORDER', editable: !!o.editableProtection && Number(o.priceTick)>0, tickSize:o.priceTick, label: /TAKE_PROFIT/.test(o.type) ? 'TP' : /STOP/.test(o.type) ? 'SL' : o.type, price: Number(o.triggerPrice) || Number(o.price), quantity: Number(o.quantity), color: '#ffb74d' })),
+    ...(position.orders || []).map(o => ({ id: o.id, clientAlgoId:o.clientAlgoId, kind: o.editableProtection || 'ORDER', editable: !!o.editableProtection && Number(o.priceTick)>0, tickSize:o.priceTick, label: /TAKE_PROFIT/.test(o.type) ? 'TP' : /STOP/.test(o.type) ? 'SL' : o.type, price: Number(o.triggerPrice) || Number(o.price), quantity: Number(o.quantity), color: '#ffb74d' })),
     ...(position.trailingState?.status==='WAITING'&&!changes.some(c=>c.kind==='TRAILING')?[{
       id:'TRAIL-WAIT',kind:'TRAIL',label:'TRAIL · activación',color:'#bb86fc',
       price:position.averagePrice*(1+(position.side==='SHORT'?-1:1)*Number(position.trailingState.activationPercent??position.trailingState.tpPercent)/100)

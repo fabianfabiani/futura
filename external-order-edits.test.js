@@ -4,7 +4,7 @@ function fixture(extra={}){
  let data=[],positions=[{symbol:'BTCUSDT',quantity:'-2',entryPrice:'100',updateTime:1}],revision=1;
  const old={symbol:'BTCUSDT',clientAlgoId:'external',orderType:'STOP_MARKET',side:'BUY',positionSide:'BOTH',quantity:'0.7',triggerPrice:'110',reduceOnly:true,workingType:'MARK_PRICE',algoStatus:'NEW',...extra};
  const algos=new Map([['external',old]]),calls=[],state={clock:100000};
- const client={snapshot:async()=>({positions}),exchangeInfo:async()=>({symbols:[{symbol:'BTCUSDT',status:'TRADING',filters:[{filterType:'PRICE_FILTER',tickSize:'0.1',minPrice:'0.1',maxPrice:'100000'}]}]}),signed:async(path,p,method='GET')=>{
+ const client={contractPrice:async()=>({price:state.contractPrice}),markPrice:async()=>({markPrice:state.markPrice}),snapshot:async()=>({positions}),exchangeInfo:async()=>({symbols:[{symbol:'BTCUSDT',status:'TRADING',filters:[{filterType:'PRICE_FILTER',tickSize:'0.1',minPrice:'0.1',maxPrice:'100000'}]}]}),signed:async(path,p,method='GET')=>{
   calls.push({method,p:structuredClone(p)});
   if(method==='DELETE'){if(state.deleteRejected)throw Object.assign(Error('rate limit'),{definitiveRejection:true});if(state.deleteTimeout)throw Error('timeout');old.algoStatus='CANCELED';if(state.afterCancel)state.afterCancel();return {};}
   if(method==='POST'){const row={...p,orderType:p.type,algoStatus:'NEW'};algos.set(p.clientAlgoId,row);if(state.badQuantity)row.quantity='99';if(state.closeImpliesReduce)row.reduceOnly=true;if(state.postTimeout)throw Error('timeout');return row;}
@@ -67,4 +67,32 @@ test('explicit rejected cancellation releases the edit lock without replacing th
  assert.equal(f.engine.pending(),false);assert.equal(f.old.algoStatus,'NEW');
  await f.engine.monitor();assert.equal(f.calls.filter(c=>c.method==='DELETE').length,1);
  assert.equal(f.calls.filter(c=>c.method==='POST').length,0);
+});
+
+const expectedPosition={quantity:'-2',entryPrice:'100',updateTime:1};
+test('SHORT external TP uses contract price and omits irrelevant Binance response fields',async()=>{
+ const f=fixture({orderType:'TAKE_PROFIT_MARKET',closePosition:true,quantity:'0',workingType:'CONTRACT_PRICE',
+  priceProtect:false,selfTradePreventionMode:'NONE',goodTillDate:0});
+ f.state.contractPrice='100';f.state.markPrice='92';
+ const result=await f.engine.edit({...f.input,price:'97',expectedPosition});
+ const post=f.calls.find(c=>c.method==='POST').p;
+ assert.equal(result.change.phase,'CONFIRMED');
+ assert.equal(post.triggerPrice,'97');assert.equal(post.closePosition,'true');
+ for(const key of ['reduceOnly','quantity','selfTradePreventionMode','goodTillDate','priceProtect'])assert.ok(!(key in post));
+});
+test('already reached external TP or stale position never cancels an active order',async()=>{
+ for(const workingType of ['CONTRACT_PRICE','MARK_PRICE']){
+  const f=fixture({orderType:'TAKE_PROFIT_MARKET',closePosition:true,workingType});
+  f.state.contractPrice=f.state.markPrice='96';
+  await assert.rejects(f.engine.edit({...f.input,price:'97',expectedPosition}),/alcanzó/);
+  f.state.contractPrice=f.state.markPrice='100';f.change();
+  await assert.rejects(f.engine.edit({...f.input,price:'97',expectedPosition}),/cambió/);
+  assert.equal(f.calls.some(c=>c.method!=='GET'),false);
+ }
+});
+test('rejected replacement is never reported as an active order',async()=>{
+ const f=fixture();f.state.postTimeout=true;
+ await assert.rejects(f.engine.edit(f.input),/pendiente/);
+ const [r]=f.store.get();f.algos.get(r.params.clientAlgoId).algoStatus='REJECTED';
+ await f.engine.monitor();assert.equal(f.store.get()[0].phase,'FAILED');
 });
