@@ -140,7 +140,13 @@ function createDemoProtection({ client, store }) {
   // entry quantity. A DCA fill may legitimately have changed the average.
   async function refreshForEdit(group,position) {
     if(!position||!Number(position.quantity)||(Number(position.quantity)>0?'LONG':'SHORT')!==group.direction)throw Error('La posición finalizó o cambió de lado.');
-    if(group.change&&!['CONFIRMED','FAILED'].includes(group.change.phase))throw Error('Hay una modificación pendiente de confirmar.');
+    if(group.change&&!['CONFIRMED','FAILED'].includes(group.change.phase)){
+      try {await advanceMove(group);}
+      catch(error){
+        // Only this previous change was processed. The new edit has not been sent.
+        if(group.change.phase!=='FAILED')throw Error('Hay un cambio de nivel pendiente de verificar.');
+      }
+    }
     for(const leg of group.legs){
       await query(group,leg);
       if(!['NEW',...DONE].includes(leg.status))throw Error('Hay una protección en ejecución o pendiente de confirmar.');
@@ -151,7 +157,14 @@ function createDemoProtection({ client, store }) {
   }
   async function validateMove(group, params) {
     const [position,info,markData]=await Promise.all([positionFor(group.symbol),client.exchangeInfo(),client.markPrice(group.symbol)]);
-    if (!samePosition(group, position) || String(group.positionVersion)!==String(position.updateTime)) await refreshForEdit(group,position);
+    if (!samePosition(group, position) || String(group.positionVersion)!==String(position.updateTime)) {
+      // Never resume a canceled replacement on a different position.
+      if(group.change?.phase==='PLANNED'){
+        if(!group.gridRebase||group.gridRebase.done)group.change.phase='FAILED';
+        throw Error('La posición cambió tras la cancelación. Revisá la protección.');
+      }
+      await refreshForEdit(group,position);
+    }
     const contract = info.symbols.find(s => s.symbol === group.symbol && s.status === 'TRADING');
     const filter = contract?.filters.find(f => f.filterType === 'PRICE_FILTER');
     if (!filter) throw Error('Faltan reglas de precio.');
@@ -179,6 +192,13 @@ function createDemoProtection({ client, store }) {
     if (change.phase === 'CANCELING') {
       await query(group, old);
       if (old.status !== 'CANCELED') {
+        if(old.status==='NEW'){
+          change.firstStillOpen ??= Date.now();
+          if(Date.now()-change.firstStillOpen>=60000){
+            change.phase='FAILED';change.error='La orden anterior sigue activa. No se envió un reemplazo.';
+          }
+          save(group);
+        }
         if (DONE.has(old.status)) { change.phase = 'FAILED'; change.error = 'La orden anterior finalizó; no se crea otra.'; save(group); }
         throw Error('Cancelación anterior sin confirmar. No se envía otra protección.');
       }
@@ -187,7 +207,9 @@ function createDemoProtection({ client, store }) {
     if (change.phase === 'PLANNED') {
       // Revalidate after cancellation; never resurrect a closed or changed position.
       try { await validateMove(group, change.params); }
-      catch (error) { change.error = 'Nivel anterior cancelado. ' + error.message; save(group); throw Error(change.error); }
+      catch (error) {
+        if(/^(Nivel fuera del rango|El nuevo nivel ya está alcanzado)/.test(error.message))change.phase='FAILED';
+        change.error = 'Nivel anterior cancelado. ' + error.message; save(group); throw Error(change.error); }
       change.phase = 'SENDING'; change.submittedAt=Date.now(); save(group);
       try {
         const result = await client.signed('/fapi/v1/algoOrder', change.params, 'POST');
@@ -232,6 +254,7 @@ function createDemoProtection({ client, store }) {
       }
       group.retired = [...(group.retired || []), { ...old }].slice(-100);
       old.params = change.params; old.status = 'NEW';
+      if(change.fixedTP)Object.assign(group.settings,{tpMode:'PRICE',tpPrice:change.params.triggerPrice});
       change.phase = 'CONFIRMED'; change.error = ''; group.message = 'Cambio de nivel confirmado por Binance.'; save(group);
     }
   }
@@ -248,7 +271,7 @@ function createDemoProtection({ client, store }) {
     if (old.status !== 'NEW' && !(old.status === 'CANCELED' && group.change?.phase === 'FAILED')) throw Error('La protección no está activa para moverla.');
     const params = { ...old.params, triggerPrice: format(decimal(input.price)), clientAlgoId: 'fs-' + randomUUID().replace(/-/g, '') };
     await validateMove(group, params);
-    group.change = { oldId: old.params.clientAlgoId, oldPrice: old.params.triggerPrice, kind: old.kind, params,
+    group.change = { oldId: old.params.clientAlgoId, oldPrice: old.params.triggerPrice, kind: old.kind, params, fixedTP:old.kind==='TP'&&input.fixedTP===true,
       phase: old.status === 'CANCELED' ? 'PLANNED' : 'CANCELING', error: '' }; save(group);
     if (old.status === 'NEW') {
       old.status = 'CANCELING'; save(group);
@@ -290,7 +313,7 @@ function createDemoProtection({ client, store }) {
     const prior=group?.legs.find(l=>l.kind===input.kind&&!DONE.has(l.status));
     if(prior){
       if(prior.params.clientAlgoId!==input.clientAlgoId)throw Error('La orden cambió; abrí nuevamente Configurar.');
-      if(input.enabled)return move({...input,price:input.price});
+      if(input.enabled)return move({...input,fixedTP:input.kind==='TP'&&input.percent===undefined});
       group=await cancelLeg(input);
       group.retired=[...(group.retired||[]),...group.legs.filter(l=>l.params.clientAlgoId===input.clientAlgoId)].slice(-100);
       group.legs=group.legs.filter(l=>l.params.clientAlgoId!==input.clientAlgoId);
@@ -316,7 +339,8 @@ function createDemoProtection({ client, store }) {
     group.settings[input.kind==='TP'?'tpEnabled':'slEnabled']=true;
     const distance=decimal(price)>decimal(position.entryPrice)?decimal(price)-decimal(position.entryPrice):decimal(position.entryPrice)-decimal(price);
     group.settings[input.kind==='TP'?'tpPercent':'slPercent']=format(distance*100n*SCALE/decimal(position.entryPrice));
-    if(input.kind==='TP'&&group.settings.tpMode==='PRICE')group.settings.tpPrice=price;
+    if(input.kind==='TP'&&input.percent===undefined)Object.assign(group.settings,{tpMode:'PRICE',tpPrice:price});
+    else if(input.kind==='TP'){delete group.settings.tpMode;delete group.settings.tpPrice;}
     save(group);
     await sendPlanned(group);return {...group,change:{phase:'CONFIRMED'}};
   }
@@ -329,7 +353,9 @@ function createDemoProtection({ client, store }) {
       if(!contract)throw Error('Contrato no disponible.');
       group=buildProtection(position,{tpEnabled:false,slEnabled:false,tpPercent:'1',slPercent:'3'},contract);
     }
-    await refreshForEdit(group,position);
+    // Stopping the local watcher does not replace any exchange order.
+    if(input.enabled)await refreshForEdit(group,position);
+    else if(group.direction!==(Number(position.quantity)>0?'LONG':'SHORT'))throw Error('La posición cambió de lado.');
     group.settings={...group.settings,trailing:input.enabled,...settings};save(group);return group;
   }
   async function cancelLeg(input) {

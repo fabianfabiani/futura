@@ -2,6 +2,7 @@ import React, { useEffect, useState, useRef, useMemo } from 'react';
 import { Alert, Box } from '@mui/material';
 
 
+import {applyConfiguration} from '../services/backgroundConfiguration';
 import Trading from './Trading';
 import { useTrading } from '../context/TradingContext';
 import { useRealAccount } from '../context/RealAccountContext';
@@ -38,6 +39,29 @@ export default function RealWorkspace() {
   const engine = realAdapter({ account, symbol, selectSymbol: value => { setSymbol(value); trading.setSelectedSymbol?.(value); setSide(''); }, positionId: side,
     selectPosition: p => { setSymbol(p.symbol); trading.setSelectedSymbol?.(p.symbol); setSide(p.id); },
     commands, readExecutions, blocked, connection, error: error ? error + (account ? ' · Datos anteriores; esperando actualización.' : '') : '', refresh: () => refresh(), busy });
+  const livePositions=useRef([]);
+  livePositions.current=engine.positions;
+  const [plans,setPlans]=useState({});
+  const queues=useRef(new Map());
+  engine.actions.configurePosition=(position,changes)=>{
+    const id=position.id;
+    setEditError('');
+    setPlans(old=>({...old,[id]:changes}));
+    const job=(queues.current.get(id)||Promise.resolve()).then(()=>applyConfiguration(position,changes,{
+      read:key=>mounted.current&&livePositions.current.find(p=>p.id===key),
+      send:commands.configurePosition,refresh,wait:ms=>new Promise(resolve=>setTimeout(resolve,ms))
+    })).catch(error=>{
+      if(mounted.current)setEditError(position.symbol+' · '+error.message);
+    }).finally(()=>{
+      if(queues.current.get(id)===job)queues.current.delete(id);
+      if(mounted.current){
+        setPlans(old=>old[id]===changes?{...old,[id]:undefined}:old);
+        refresh();
+      }
+    });
+    queues.current.set(id,job);
+  };
+  engine.positions=engine.positions.map(p=>plans[p.id]?{...p,pendingConfiguration:plans[p.id]}:p);
   engine.orderPlan=orderPlan;
   engine.actions.closePosition=async value=>{
     const position=typeof value==='string'?engine.positions.find(p=>p.id===value):value;

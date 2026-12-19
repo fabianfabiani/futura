@@ -534,3 +534,33 @@ test('failed concurrent protection preflight never submits protection orders',as
   await assert.rejects(f.protection.install('BTCUSDT',settings),/unavailable/);
   assert.equal(f.requests.filter(r=>r.method==='POST').length,0);
 });
+
+test('stale replacement after cancellation unlocks fresh fixed TP without replay',async()=>{
+  const f=fixture({short:true});
+  await f.protection.install('BTCUSDT',settings);
+  const original=f.client.signed;
+  const position={...(await f.client.snapshot()).positions[0],updateTime:2};
+  f.client.signed=async(...args)=>{
+    const response=await original(...args);
+    if(args[2]==='DELETE')f.positions([position]);
+    return response;
+  };
+  await assert.rejects(f.protection.move(moveInput(f,'TP','98')),/tras la cancelación/);
+  assert.equal(f.store.get()[0].change.phase,'FAILED');
+  await f.protection.monitor();
+  assert.equal(f.requests.filter(r=>r.method==='POST').length,2);
+  await f.protection.configureLeg({symbol:'BTCUSDT',expectedPosition:position,kind:'TP',enabled:true,price:'97'});
+  const group=f.protection.active('BTCUSDT');
+  assert.equal(group.settings.tpMode,'PRICE');
+  assert.equal(group.settings.tpPrice,'97');
+  assert.equal(f.requests.filter(r=>r.method==='POST').length,3);
+});
+test('stopping trailing preserves unresolved exchange replacement without sending orders',async()=>{
+  const f=fixture();await f.protection.install('BTCUSDT',settings);
+  const [group]=f.store.get();group.settings.trailing=true;group.change={phase:'UNKNOWN'};f.store.set([group]);
+  const count=f.requests.length;
+  await f.protection.trailingSettings({symbol:'BTCUSDT',enabled:false},(await f.client.snapshot()).positions[0]);
+  assert.equal(f.requests.length,count);
+  assert.equal(f.store.get()[0].settings.trailing,false);
+  assert.equal(f.store.get()[0].change.phase,'UNKNOWN');
+});

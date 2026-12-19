@@ -120,3 +120,21 @@ test('red position cross closes that entire position once without selecting anot
 });
 
 test('external alert selection updates the real chart symbol',async()=>{window.binanceDemo={config:jest.fn().mockResolvedValue({ok:true,data:{environment:'REAL'}}),snapshot:jest.fn().mockResolvedValue({ok:true,data:snapshot}),openOrders:jest.fn().mockResolvedValue({ok:true,data:{orders:[]}})};mockSelectedSymbol='BTCUSDT';await act(async()=>root.render(<RealAccountProvider><RealWorkspace/></RealAccountProvider>));mockSelectedSymbol='MEMEUSDT';await act(async()=>root.render(<RealAccountProvider><RealWorkspace/></RealAccountProvider>));expect(mockChartProps.symbol).toBe('MEMEUSDT');mockSelectedSymbol=undefined;});
+
+test('Save dismisses configuration and draws TP before the exchange responds',async()=>{
+ mockSelectedSymbol='ETHUSDT';
+ window.binanceDemo={
+  config:jest.fn().mockResolvedValue({ok:true,data:{environment:'REAL'}}),
+  snapshot:jest.fn().mockResolvedValue({ok:true,data:{...snapshot,receivedAt:Date.now()}}),
+  openOrders:jest.fn().mockResolvedValue({ok:true,data:{orders:[]}}),
+  protect:jest.fn(()=>new Promise(()=>{}))
+ };
+ await act(async()=>root.render(<RealAccountProvider><RealWorkspace/></RealAccountProvider>));
+ act(()=>host.querySelector('[aria-label="Configurar ETHUSDT"]').click());
+ act(()=>document.querySelectorAll('[role="dialog"] input[type="checkbox"]')[1].click());
+ await act(async()=>[...document.querySelectorAll('button')].find(b=>b.textContent==='Guardar cambios').click());
+ expect(document.querySelector('[role="dialog"]')).toBeNull();
+ expect(window.binanceDemo.protect).toHaveBeenCalledTimes(1);
+ expect(mockChartProps.position.pendingConfiguration[0]).toMatchObject({kind:'TP',price:'1960'});
+ mockSelectedSymbol=undefined;
+});

@@ -277,7 +277,8 @@ function createGridExecution({client,store,protection,trailing,validateQuantity,
      const sl=slEnabled?n(input.kind==='SL'?input.price:slLeg.params.triggerPrice):0n,tp=tpEnabled?n(input.kind==='TP'?input.price:tpLeg.params.triggerPrice):0n;
      const slDistance=long?entry-sl:sl-entry,tpDistance=long?tp-entry:entry-tp;
      if((slEnabled&&slDistance<=0n)||(tpEnabled&&tpDistance<=0n))throw Error('Con reentradas pendientes, TP y SL deben quedar a lados opuestos del promedio.');
-     settings.set(r.id,validateProtection({...r.protectionSettings,...g.settings,slEnabled,tpEnabled,slPercent:slEnabled?text(slDistance*100n*S/entry):'1',...(g.settings.tpMode==='PRICE'?{tpPrice:text(tp)}:{tpPercent:tpEnabled?text(tpDistance*100n*S/entry):'1'})}));
+     const fixedTP=input.kind==='TP'&&input.configure==='LEG'&&input.enabled&&input.percent===undefined;
+     settings.set(r.id,validateProtection({...r.protectionSettings,...g.settings,slEnabled,tpEnabled,slPercent:slEnabled?text(slDistance*100n*S/entry):'1',...(fixedTP||g.settings.tpMode==='PRICE'?{tpMode:'PRICE',tpPrice:text(tp)}:{tpPercent:tpEnabled?text(tpDistance*100n*S/entry):'1'})}));
    }
    let result;
    try { result=await apply(); }

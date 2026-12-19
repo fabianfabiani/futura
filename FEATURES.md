@@ -574,3 +574,6 @@ Esta etapa mantiene fijos los filtros durante la búsqueda; no optimiza todavía
 - Rentabilidad sobre capital actual: resultado realizado neto del día/semana/mes dividido por wallet USDT REAL o saldo SIM actual; sin denominador válido se muestra —. No confundir con retorno sobre capital inicial histórico.
 - Operaciones cerradas cuenta ciclos completos, sin duplicar fills, reentradas ni reducciones parciales. Conserva curva y métricas existentes.
 - Regresión de elegibilidad: precio mínimo y volumen se aplican conjuntamente; bajar precio no agrega pares que no superen volumen.
+
+## 1.3.62 — Configuración de posiciones REAL
+Guardar cierra el editor y procesa las protecciones en segundo plano. Los niveles pendientes del gráfico son una vista previa. Las órdenes activas se verifican con Binance. Si se pierde la confirmación de un envío, se consulta su estado sin repetirlo.
