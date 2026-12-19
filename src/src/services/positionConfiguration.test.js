@@ -26,3 +26,20 @@ test('SL cannot cross a pending grid level in either price or percentage mode',(
 });
 
 test('gross USDT targets use current quantity and direction',()=>{for(const side of ['LONG','SHORT']){const p={...position,side,quantity:2};expect(configuredPrice({kind:'TP',enabled:true,mode:'USDT',value:'20'},p)).toBe(side==='LONG'?'110':'90');expect(configuredPrice({kind:'TP',enabled:true,mode:'USDT',value:'20',order:{closePosition:false,quantity:1}},p)).toBe(side==='LONG'?'120':'80');}expect(()=>configuredPrice({kind:'TP',enabled:true,mode:'USDT',value:'200'},{...position,side:'SHORT'})).toThrow('Precio inválido');});
+
+test('USDT TP on a position without orders uses contract step even on first edit',()=>{
+ for(const [side,expected] of [['SHORT','0.10307'],['LONG','0.11693']]){
+  const p={...position,side,orders:[],quantity:3612,averagePrice:0.11,priceTick:'0.0000100'};
+  const d=configurationDraft(p,true);
+  Object.assign(d.rows[1],{enabled:true,mode:'USDT',value:'25'});
+  expect(configurationChanges(d,p)[0].price).toBe(expected);
+  d.rows[1].mode='PRICE';d.rows[1].value='0.103071';
+  expect(()=>configurationChanges(d,p)).toThrow(/múltiplo/);
+ }
+});
+test('percent math does not add an extra tick to an exact decimal target',()=>{
+ const p={...position,averagePrice:0.1,priceTick:'0.00001',orders:[]};
+ const d=configurationDraft(p,true);
+ d.rows.forEach(r=>{r.enabled=true;r.value='10';});
+ expect(configurationChanges(d,p).map(c=>c.price)).toEqual(['0.09','0.11']);
+});

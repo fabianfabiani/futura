@@ -39,3 +39,15 @@ test('delayed rounded TP requires matching live id before stopping trailing',asy
  await applyConfiguration(position,changes,{send,read:()=>latest,wait,refresh:jest.fn()});
  expect(send).toHaveBeenCalledTimes(2);
 });
+
+test('a competing foreground read is retried before dispatch; new marks do not reset confirmation',async()=>{
+ let latest=position;
+ const send=jest.fn().mockRejectedValueOnce(Error('Ya hay una solicitud de envío o consulta en curso.'))
+  .mockResolvedValueOnce({confirmedId:'live',price:'97'})
+  .mockImplementation(async()=>{latest={...latest,trailingState:null};});
+ let tick=0;
+ const wait=async()=>{latest={...latest,currentPrice:99+0.1*(++tick)};
+  if(tick===4)latest.orders=[{...order,status:'NEW',clientAlgoId:'live',triggerPrice:'97'}];};
+ await applyConfiguration(position,changes,{send,read:()=>latest,wait,refresh:jest.fn()});
+ expect(send.mock.calls.map(c=>c[1][0].kind)).toEqual(['TP','TP','TRAILING']);
+});

@@ -580,3 +580,6 @@ Guardar cierra el editor y procesa las protecciones en segundo plano. Los nivele
 
 ## 1.3.63 — Verificación del TP
 Al cambiar una protección externa desde Configurar se comprueba la posición y el precio de referencia antes de cancelar. El gráfico distingue el nivel solicitado de las órdenes activas. Si falta confirmación, el nivel queda marcado en rojo mientras siga abierta la misma posición en la pantalla REAL. Al pasar a TP fijo, el trailing se desactiva solo después de comprobar el TP en las órdenes abiertas.
+
+## 1.3.64 — Primer TP y confirmación de protecciones
+El editor utiliza el paso de precio del contrato incluso si todavía no hay órdenes. Muestra el precio calculado para objetivos en USDT o porcentaje y valida los precios manuales. Si la lista de Binance tarda en incluir un TP o SL reciente, la app consulta su identificador sin volver a enviarlo. Los cambios de cotización no invalidan el ajuste. Se conservan hasta 20 diagnósticos locales de errores de configuración con fecha, categoría y códigos, sin claves ni importes.

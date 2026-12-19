@@ -203,3 +203,29 @@ test('concurrent identical reads coalesce, mutations invalidate and are never co
  await Promise.all([client.signed('/fapi/v1/leverage',{symbol:'BTCUSDT',leverage:10},'POST'),client.signed('/fapi/v1/leverage',{symbol:'BTCUSDT',leverage:10},'POST')]);assert.equal(writes,2);
  const c=client.signed('/fapi/v1/leverageBracket',{symbol:'BTCUSDT'});await new Promise(r=>setImmediate(r));assert.equal(reads,2);finish.forEach(f=>f());await Promise.all([a,b,c]);
 });
+
+for(const type of ['TAKE_PROFIT_MARKET','STOP_MARKET'])test('delayed '+type+' listing uses verified id without replay',async()=>{
+ const intent={symbol:'TESTUSDT',type,side:'BUY',positionSide:'BOTH',triggerPrice:'0.10307',clientAlgoId:'test-new'};
+ const active={...intent,algoId:123,algoStatus:'NEW',closePosition:true};
+ let posts=0,reads=0,row=active,listed=[];
+ const client=createDemoClient({credentials,fetchImpl:async(url,opt)=>{
+   const u=new URL(url);
+   if(u.pathname.endsWith('/time'))return response({serverTime:1000});
+   if(u.pathname.endsWith('/openOrders'))return response([]);
+   if(u.pathname.endsWith('/openAlgoOrders'))return response(listed);
+   assert.equal(u.pathname,'/fapi/v1/algoOrder');
+   assert.equal(u.searchParams.get('clientAlgoId'),intent.clientAlgoId);
+   if(opt.method==='POST'){posts++;return response(active);}
+   reads++;return response(row);
+ }});
+ await client.signed('/fapi/v1/algoOrder',intent,'POST');
+ const poll=async()=> (await client.openOrders({verifyRecent:true})).orders;
+ assert.equal((await client.openOrders()).orders.length,0);
+ for(const invalid of [{symbol:'OTHERUSDT'},{triggerPrice:'1'},{clientAlgoId:'other'},{side:'SELL'}]){
+   row={...active,...invalid};assert.equal((await poll()).length,0);
+ }
+ row=active;assert.equal((await poll())[0].id,'algo:123');
+ listed=[active];assert.equal((await poll()).length,1);
+ listed=[];assert.equal((await poll()).length,0);
+ assert.equal(posts,1);assert.equal(reads,5);
+});

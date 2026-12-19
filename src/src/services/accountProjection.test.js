@@ -40,3 +40,9 @@ test('a changed position clears stale liquidation; matching fresh risk restores 
  const fresh=account();fresh.positions[0]={...interim,liquidationPrice:'30',positionInitialMargin:'20'};delete fresh.positions[0].riskPending;
  const restored=projection.apply(fresh).positions[0];expect(restored.liquidationPrice).toBe('30');expect(restored.riskPending).toBeUndefined();
 });
+
+test('equivalent streaming decimals preserve the REST identity used by protection edits',()=>{
+ const p=createAccountProjection();
+ p.accept({eventTime:20,transactionTime:19,positions:[{symbol:'BTCUSDT',positionSide:'BOTH',quantity:'1.0000',entryPrice:'100.00'}]});
+ expect(p.apply(account()).positions[0]).toMatchObject({quantity:'1',entryPrice:'100',updateTime:10});
+});

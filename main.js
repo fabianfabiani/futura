@@ -135,6 +135,23 @@ const userStream=createUserStream({environment:runtime.environment,now:()=>demo.
  if(win&&!win.isDestroyed()&&sameInterface(win.webContents.getURL?.(),allowedURL))win.webContents.send('binance-demo:accountChanged',state);
 }});
 require('./asset-icons').registerAssetIcons({ipcMain,app,allowedURL,canRead:()=>!orders.isPriorityBusy()});
+// Retain a bounded local diagnostic when a configuration stops before
+// a protection journal entry exists. Do not log keys, URLs or payloads.
+function noteConfigFailure(channel,input,error){
+ if(!['protect','moveProtection','cancelChartOrder'].includes(channel)||!input?.expectedPosition)return;
+ try{
+  const category=[
+   [/paso|rango|decimal/i,'PRICE_FILTER'],[/alcanz/i,'TRIGGER_PRICE'],
+   [/posición cambió|posición se está actualizando/i,'POSITION_CHANGED'],
+   [/en curso/i,'BUSY'],[/pendiente/i,'PENDING'],[/ya existe/i,'EXISTING_ORDER'],
+   [/grid|reentrada/i,'GRID'],[/trailing/i,'TRAILING']
+  ].find(([test])=>test.test(error.message))?.[1]||'OTHER';
+  const store=new Store({name:runtime.journalName+'-configuration-status'});
+  const record={at:Date.now(),channel,category,kind:['SL','TP','ALGO'].includes(input.kind)?input.kind:'OTHER',
+   code:Number.isInteger(error.code)?error.code:null,httpStatus:Number.isInteger(error.httpStatus)?error.httpStatus:null};
+  store.set('failures',[record,...store.get('failures',[]).slice(0,19)]);
+ }catch{} // Diagnostics cannot affect command execution.
+}
 let chartContracts=null;
 let monitorInFlight = null;
 function monitorDemo() {
@@ -151,10 +168,14 @@ for (const [channel, handler] of [['credentialStatus', () => vault.status()], ['
   return { positions: account.positions, orders: pending.orders };
  }));
 }], ['cancelChartOrder',input=>orders.cancelChartOrder(input)], ['closedHistory',async input=>{const data=input?.symbol?await historyCache.get(input):historyCache.getAll({limit:input?.limit,offset:input?.offset,view:input?.view,symbols:[...accountSymbols,...orderStore.get('history',[]).filter(r=>Date.now()-r.createdAt<300000).map(r=>r.symbol)],force:input?.force===true,environment:runtime.environment});return require('./real-history').historyPage(data,input); }], ['executeManual',input=>orders.executeManual(input)], ['symbolSettings',input=>orders.symbolSettings(input)], ['userStreamState',()=>userStream.status()], ['previewStrategy',input=>orders.previewStrategy(input)], ['submitStrategy',input=>orders.submitStrategy(input)], ['automaticUpdate',input=>automatic.update(input)], ['automaticArm',input=>automatic.arm(input)], ['automaticStop',()=>automatic.stop()], ['automaticState',()=>automatic.state()], ['automaticPulse',input=>automatic.pulse(input)], ['automaticSignal',input=>automatic.signal(input)], ['gridState', () => orders.gridState()], ['previewGrid', input => orders.previewGrid(input)], ['activateGrid', input => orders.activateGrid(input)], ['controlGrid', input => orders.controlGrid(input)], ['executions', input => chartExecutions.read(input)], ['openOrders', async () => {
- const result = await demo.openOrders();
- if(!chartContracts||Date.now()-chartContracts.at>3600000)chartContracts={at:Date.now(),data:await demo.exchangeInfo()};
+ const result = await demo.openOrders({verifyRecent:true});
+ if(!chartContracts||Date.now()-chartContracts.at>60000){
+  const data=await demo.exchangeInfo();
+  const priceTicks=Object.fromEntries(data.symbols.map(c=>[c.symbol,c.filters?.find(f=>f.filterType==='PRICE_FILTER')?.tickSize]));
+  chartContracts={at:Date.now(),data,priceTicks};
+ }
  const contracts=chartContracts.data;
- return { ...result, orders: result.orders.map(order => {
+ return { ...result, priceTicks:chartContracts.priceTicks, orders: result.orders.map(order => {
   const group = protection.active(order.symbol);
   const kind=order.type==='TAKE_PROFIT_MARKET'?'TP':order.type==='STOP_MARKET'?'SL':null;
   const gridOwned=orders.gridState().some(g=>!['CANCELED','FINISHED'].includes(g.status)&&g.levels.some(l=>l.clientOrderId===order.clientOrderId));
@@ -171,7 +192,7 @@ for (const [channel, handler] of [['credentialStatus', () => vault.status()], ['
    return { ok: false, error: 'Origen no autorizado.' };
   }
   try { const data=await (['saveCredentials','monitor'].includes(channel) ? handler(input) : credentialGate.run(() => handler(input)));if(['submit','executeManual','cancelChartOrder','reconcile'].includes(channel)){historyCache.invalidate(input?.symbol?[input.symbol]:undefined);scheduleHistory();}return {ok:true,data}; }
-  catch (error) { return { ok: false, error: error.message, code: error.code, httpStatus: error.httpStatus }; }
+  catch (error) { noteConfigFailure(channel,input,error);return { ok: false, error: error.message, code: error.code, httpStatus: error.httpStatus }; }
  });
 }
 ipcMain.handle('binance-demo:snapshot', async event => {

@@ -1,4 +1,4 @@
-import {snapPriceToTick} from './contractRules';
+import {protectionPrice} from './contractRules';
 const fixed=n=>Number(n).toLocaleString('en-US',{useGrouping:false,maximumFractionDigits:18});
 export const protectionKind=order=>/TAKE_PROFIT/.test(order.type)?'TP':/^STOP/.test(order.type)?'SL':null;
 export function configurationDraft(position,real) {
@@ -19,8 +19,11 @@ export function configuredPrice(row,position) {
  const direction=(position.side==='SHORT'?-1:1)*(row.kind==='SL'?-1:1);
  const quantity=row.order?.closePosition===false&&Number(row.order.quantity)>0?Math.min(Number(position.quantity),Number(row.order.quantity)):Number(position.quantity);
  if(row.mode==='USDT'&&(row.kind!=='TP'||!(quantity>0)))throw Error('Cantidad de posición inválida para TP USDT.');
- const raw=row.mode==='USDT'?Number(position.averagePrice)+direction*value/quantity:row.mode==='PERCENT'?position.averagePrice*(1+direction*value/100):value;
- const price=row.mode!=='PRICE'&&row.order?.priceTick?snapPriceToTick(raw,row.order.priceTick,position.side==='LONG'?'SHORT':'LONG'):raw;
+ const tickSize=position.priceTick||row.order?.priceTick;
+ if(tickSize)return protectionPrice({entry:position.exchangeIdentity?.entryPrice??position.averagePrice,
+  quantity,mode:row.mode,value:fixed(value),kind:row.kind,side:position.side,tickSize});
+ const price=row.mode==='USDT'?Number(position.averagePrice)+direction*value/quantity:row.mode==='PERCENT'?position.averagePrice*(1+direction*value/100):value;
+
  if(!(price>0))throw Error('Precio inválido.');return fixed(price);
 }
 export function configurationChanges(draft,position) {
@@ -37,4 +40,4 @@ export function configurationChanges(draft,position) {
  }
  return changes;
 }
-export const configurationIdentity=p=>JSON.stringify([p.id,p.quantity,p.averagePrice,p.exchangeIdentity,p.tpPrice,p.slPrice,(p.orders||[]).filter(protectionKind).map(o=>[o.id,o.triggerPrice,o.price,o.status,o.quantity,o.side,o.workingType]).sort()]);
+export const configurationIdentity=p=>JSON.stringify([p.id,p.quantity,p.averagePrice,p.priceTick,p.exchangeIdentity,p.tpPrice,p.slPrice,(p.orders||[]).filter(protectionKind).map(o=>[o.id,o.triggerPrice,o.price,o.status,o.quantity,o.side,o.workingType]).sort()]);

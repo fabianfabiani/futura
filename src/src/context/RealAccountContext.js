@@ -59,7 +59,7 @@ export function RealAccountProvider({ children }) {
           if(response.ok&&data?.environment==='REAL'&&Array.isArray(data.positions)&&Array.isArray(data.assets)&&!stopped&&startedRevision===revision){
             const projected=projection.current.apply({...data,openOrders:[],grids:[]});
             if(startedEpoch===streamEpoch)entrySounds.current.reconcile(projected.positions,resyncAt);
-            setAccount(old=>projection.current.apply({...data,openOrders:old?.openOrders||[],grids:old?.grids||[]}));
+            setAccount(old=>projection.current.apply({...data,priceTicks:old?.priceTicks,openOrders:old?.openOrders||[],grids:old?.grids||[]}));
           }
           return response;
         });
@@ -77,7 +77,7 @@ export function RealAccountProvider({ children }) {
           if(previous.current)for(const key of previous.current)if(!keys.has(key))sound.current?.(false,key.split(':')[0]);
           previous.current = keys;
           if(gridsValid&&startedGridRevision===gridRevision.current)gridSounds.current.observe(projected.grids);
-          setAccount(old=>projection.current.apply({ ...data, openOrders: ordersValid?orders.data.orders:(old?.openOrders||[]), grids: gridsValid&&startedGridRevision===gridRevision.current?grids.data:(old?.grids||[]) }));
+          setAccount(old=>projection.current.apply({ ...data, priceTicks:(ordersValid&&orders.data.priceTicks)||old?.priceTicks, openOrders: ordersValid?orders.data.orders:(old?.openOrders||[]), grids: gridsValid&&startedGridRevision===gridRevision.current?grids.data:(old?.grids||[]) }));
           lastSuccess=Date.now();setConnection('CONNECTED');
           const secondary=!ordersValid?failure(orders):!gridsValid?failure(grids):null;
           setBlocked(!!secondary&&!transient(secondary));if(secondary&&!transient(secondary))setConnection('BLOCKED');setError(secondary?.message||'');

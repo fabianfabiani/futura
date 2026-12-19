@@ -27,7 +27,9 @@ export function createAccountProjection(now=Date.now) {
     if(Number(old?.updateTime)>transactionTime)continue;
     if(!Number(v.quantity)){if(i>=0)positions.splice(i,1);continue;}
     const same=old&&Number(old.quantity)===Number(v.quantity)&&Number(old.entryPrice)===Number(v.entryPrice);
+    // Keep the REST representation used by the engine for the same position.
     const next={...old,...v,updateTime:same?old.updateTime:transactionTime};
+    if(same){next.quantity=old.quantity;next.entryPrice=old.entryPrice;}
     if(!same){delete next.openCommissionUsdt;delete next.positionInitialMargin;delete next.liquidationPrice;delete next.maintMargin;next.riskPending=true;}
     else if(next.liquidationPrice!=null)delete next.riskPending;
     if(!(Number(next.markPrice)>0))next.markPrice=v.entryPrice;

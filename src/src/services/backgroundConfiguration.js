@@ -28,14 +28,15 @@ export async function applyConfiguration(position,changes,{read,send,refresh,wai
     try {
       for(let attempt=0;;attempt++){
         const p=current();
+        if(attempt>0&&reflected(p,change))break;
         try {
           const result=await send(p,[change]);
           if(result?.confirmedId)change={...change,...result};
           break;
         } catch(error){
-          const before=/^(Hay una operación en curso|Hay una operación pendiente\.|Primero verificá la operación en curso|Hay una reentrada enviada pendiente|Hay una protección en ejecución o pendiente|Hay una protección pendiente de confirmar|Hay un cambio de nivel pendiente)/.test(error.message);
+          const before=/^(Ya hay una solicitud de envío o consulta en curso|Hay una operación en curso|Hay una operación pendiente\.|Primero verificá la operación en curso|Hay una reentrada enviada pendiente|Hay una protección en ejecución o pendiente|Hay una protección pendiente de confirmar|Hay un cambio de nivel pendiente)/.test(error.message);
           if(before){
-            if(attempt>=24)throw Error('No se pudo aplicar '+change.kind+'.');
+            if(attempt>=24)throw Error('El motor sigue ocupado. No se envió '+change.kind+'.');
             await wait(3000);
             continue;
           }

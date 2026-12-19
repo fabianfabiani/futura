@@ -65,7 +65,18 @@ function createFuturesClient({ environment = 'DEMO', fetchImpl = globalThis.fetc
     if (!pair.apiKey || !pair.secret) throw Object.assign(new Error(`Faltan ${runtime.keyVariable} y ${runtime.secretVariable}. Reiniciá Electron después de configurarlas.`), { code: 'MISSING_CREDENTIALS' });
     return pair;
   }
+  // A successful write can precede visibility in openAlgoOrders. Keep only
+  // identifiers for bounded read-back, never a cached assertion of protection.
+  const recentProtections=new Map();
   function signed(path,values={},method='GET') {
+    if(path==='/fapi/v1/algoOrder'&&values.clientAlgoId){
+      if(method==='DELETE')recentProtections.delete(values.clientAlgoId);
+      if(method==='POST'&&['STOP','STOP_MARKET','TAKE_PROFIT','TAKE_PROFIT_MARKET'].includes(values.type)){
+        if(recentProtections.size>=64)recentProtections.delete(recentProtections.keys().next().value);
+        const {symbol,type,side,triggerPrice,positionSide,clientAlgoId}=values;
+        recentProtections.set(clientAlgoId,{symbol,type,side,triggerPrice,positionSide,until:now()+120000});
+      }
+    }
     if(method!=='GET'){mutationEpoch++;signedReads.clear();return signedRequest(path,values,method);}
     const key=mutationEpoch+':'+path+':'+JSON.stringify(values)+':'+getCredentials().apiKey;
     if(!signedReads.has(key)){const task=signedRequest(path,values,method).finally(()=>{if(signedReads.get(key)===task)signedReads.delete(key);});signedReads.set(key,task);}
@@ -108,7 +119,29 @@ function createFuturesClient({ environment = 'DEMO', fetchImpl = globalThis.fetc
         marginType: configs.find(c => c.symbol === p.symbol)?.marginType,
         updateTime: p.updateTime, unrealizedProfit: p.unRealizedProfit })) };
   }
-  async function openOrders() {
+  async function verifyMissing(conditional){
+    const rows=[...conditional],lookups=[];
+    for(const [clientAlgoId,wanted] of recentProtections){
+      if(now()>=wanted.until||rows.some(o=>o.symbol===wanted.symbol&&o.clientAlgoId===clientAlgoId)){
+        recentProtections.delete(clientAlgoId);continue;
+      }
+      if(lookups.length>=4)continue;
+      lookups.push((async()=>{
+        let order;
+        try{order=await signed('/fapi/v1/algoOrder',{clientAlgoId});}
+        catch{return;} // A missing/late response is not proof of acceptance.
+        if(recentProtections.get(clientAlgoId)!==wanted||order?.clientAlgoId!==clientAlgoId||
+          order.symbol!==wanted.symbol||order.algoId==null||order.side!==wanted.side||
+          order.positionSide!==wanted.positionSide||(order.orderType||order.type)!==wanted.type||
+          Number(order.triggerPrice)!==Number(wanted.triggerPrice))return;
+        if(order.algoStatus==='NEW')rows.push(order);
+        else if(['CANCELED','EXPIRED','TRIGGERED','FINISHED','REJECTED'].includes(order.algoStatus))recentProtections.delete(clientAlgoId);
+      })());
+    }
+    await Promise.all(lookups);
+    return rows;
+  }
+  async function openOrders({verifyRecent=false}={}) {
     const [normal,conditional] = await Promise.all([signed('/fapi/v1/openOrders'),signed('/fapi/v1/openAlgoOrders')]);
     if (!Array.isArray(normal) || !Array.isArray(conditional)) throw Error('Respuesta de órdenes pendientes inválida.');
     const project = (o, algo) => {
@@ -119,7 +152,8 @@ function createFuturesClient({ environment = 'DEMO', fetchImpl = globalThis.fetc
         price: o.price, triggerPrice: o.triggerPrice || o.stopPrice, quantity: algo ? o.quantity : o.origQty,
         ...(algo?{}:{clientOrderId:o.clientOrderId}), clientAlgoId: algo ? o.clientAlgoId : undefined, filled: algo ? null : o.executedQty, closePosition: o.closePosition === true || o.closePosition === 'true', reduceOnly: o.reduceOnly === true || o.reduceOnly === 'true', workingType: o.workingType };
     };
-    return { receivedAt: now(), orders: [...normal.map(o => project(o, false)), ...conditional.map(o => project(o, true))] };
+    const algos=verifyRecent?await verifyMissing(conditional):conditional;
+    return { receivedAt: now(), orders: [...normal.map(o => project(o, false)), ...algos.map(o => project(o, true))] };
   }
   async function executions(input) {
     const symbol = input?.symbol;

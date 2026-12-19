@@ -84,3 +84,25 @@ export function snapPriceToTick(price,tickSize,side){
  const result=side==='LONG'?down(decimal(price),tick):up(decimal(price),tick);
  if(result<=BigInt(0))throw Error('Precio inválido.');return Number(text(result));
 }
+
+
+// Calculate in whole ticks. Dividing USDT by quantity as a float before
+// rounding can turn an exact limit into the adjacent tick.
+export function protectionPrice({entry,quantity,mode,value,kind,side,tickSize}){
+ const tick=decimal(tickSize);
+ if(tick<=BigInt(0))throw Error('Paso de precio no disponible.');
+ const amount=decimal(value);
+ if(mode==='PRICE'){
+  if(amount%tick)throw Error(kind+': usá un múltiplo de '+text(tick)+'.');
+  return text(amount);
+ }
+ const base=decimal(entry),long=side==='LONG';
+ const divisor=mode==='USDT'?decimal(quantity):decimal(100);
+ const distance=amount*(mode==='USDT'?SCALE:base);
+ const total=base*divisor+((kind==='TP')===long?distance:-distance);
+ if(divisor<=BigInt(0)||total<=BigInt(0))throw Error('Precio inválido.');
+ const unit=divisor*tick;
+ const ticks=long?(total+unit-BigInt(1))/unit:total/unit;
+ if(ticks<=BigInt(0))throw Error('Precio inválido.');
+ return text(ticks*tick);
+}
