@@ -3,7 +3,7 @@
 ## Copiar a otra computadora
 Copiá únicamente FuturaSignals.exe al pendrive. En la otra computadora, copiá el archivo a una carpeta local y abrilo con doble clic. No requiere Node.js ni instalación. Cerrá la versión anterior antes de abrir la nueva para evitar que Windows enfoque la instancia que ya estaba abierta.
 
-El ejecutable transporta el programa, no las claves ni la configuración del usuario. La aplicación guarda sus datos en el perfil de Windows. En otra computadora, ingresá las claves en REAL → Config. operaciones → Conexión Binance; los campos permanecen visibles. Las claves se protegen con el cifrado del usuario de Windows. No copies manualmente archivos privados para trasladar credenciales.
+El ejecutable transporta el programa, no las claves ni la configuración del usuario. La aplicación guarda sus datos en el perfil de Windows. En otra computadora, ingresá las claves en Configuración → Conexión y diagnóstico → Conexión Binance y pulsá GUARDAR. Si ya existen claves en esa PC, marcá Reemplazar la clave anterior. La renovación con ciclos activos requiere la misma cuenta verificada y permisos de lectura y Futuros. Las claves se protegen con el cifrado del usuario de Windows. No copies manualmente archivos privados para trasladar credenciales.
 
 ## Si no conecta
 Usá Diagnóstico del portable y Copiar informe. Comprueba comunicación interna, ruta, lectura/escritura, cifrado, red pública Binance y reloj. No contiene claves, rutas personales ni datos de cuenta y no envía operaciones. El diagnóstico de conexión a la cuenta es independiente y usa las claves guardadas. La lectura exitosa de una cuenta no garantiza permiso para enviar órdenes.

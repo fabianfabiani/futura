@@ -35,7 +35,9 @@ function createFuturesClient({ environment = 'DEMO', fetchImpl = globalThis.fetc
     if (now() < blockedUntil) throw Object.assign(new Error('Pausa por límite de Binance. Intentá más tarde.'), { code: 'RATE_LIMIT', definitiveRejection: true, notDispatched: true, retryAt: blockedUntil });
     let response;
     try {
-      response = await fetchImpl(runtime.restURL + path, { method, headers,
+      const identityRead=method==='GET'&&environment==='REAL'&&
+        (path.startsWith('/api/v3/account?')||path.startsWith('/sapi/v1/account/apiRestrictions?'));
+      response = await fetchImpl((identityRead?'https://api.binance.com':runtime.restURL) + path, { method, headers,
         redirect: 'error', signal: AbortSignal.timeout(10000) });
     } catch { throw Object.assign(new Error(`No se pudo conectar con Binance ${environment} (red o tiempo agotado).`), { code: 'NETWORK' }); }
     if (response.status === 429 || response.status === 418) {
@@ -189,7 +191,20 @@ function createFuturesClient({ environment = 'DEMO', fetchImpl = globalThis.fetc
     if(!Array.isArray(rows)||rows.some(p=>p.symbol!==symbol||!['BOTH','LONG','SHORT'].includes(p.positionSide)||typeof p.positionAmt!=='string'||!/^[-]?\d+(\.\d+)?$/.test(p.positionAmt)||typeof p.entryPrice!=='string'||!/^\d+(\.\d+)?$/.test(p.entryPrice)||!Number.isFinite(Number(p.positionAmt))||!Number.isFinite(Number(p.entryPrice))||!Number.isSafeInteger(p.updateTime)))throw Error('Posición de historial inválida.');
     return {positions:rows.filter(p=>Number(p.positionAmt)!==0).map(p=>({symbol:p.symbol,positionSide:p.positionSide,quantity:p.positionAmt,entryPrice:p.entryPrice,updateTime:p.updateTime}))};
   }
-  return { environment, serverNow, signed, openOrders, executions, historyPositions, acceptUserEvent:observations.accept, observedOrder:observations.get, userStream: method => { if(!['POST','PUT'].includes(method))throw Error('Operación de flujo inválida.'); const {apiKey}=getCredentials(); return request('/fapi/v1/listenKey',{'X-MBX-APIKEY':apiKey},method); }, validateCredentials: () => { getCredentials(); return true; }, exchangeInfo,
+  return { environment, serverNow, signed, openOrders,
+    accountIdentity:async()=>{
+      if(environment!=='REAL')throw Error('Identidad disponible únicamente en REAL.');
+      const {uid}=await signed('/api/v3/account',{omitZeroBalances:'true'});
+      return {uid};
+    },
+    futuresAllowed:async()=>{
+      if(environment!=='REAL')return false;
+      const permissions=await signed('/sapi/v1/account/apiRestrictions');
+      return permissions?.enableReading===true&&permissions?.enableFutures===true;
+    },
+    mutationVersion:()=>mutationEpoch,
+    resetCredentialState(){recentProtections.clear();signedReads.clear();mutationEpoch++;pending=null;},
+    executions, historyPositions, acceptUserEvent:observations.accept, observedOrder:observations.get, userStream: method => { if(!['POST','PUT'].includes(method))throw Error('Operación de flujo inválida.'); const {apiKey}=getCredentials(); return request('/fapi/v1/listenKey',{'X-MBX-APIKEY':apiKey},method); }, validateCredentials: () => { getCredentials(); return true; }, exchangeInfo,
     contractPrice: symbol => request('/fapi/v2/ticker/price?' + new URLSearchParams({ symbol })),
     markPrice: symbol => request('/fapi/v1/premiumIndex?' + new URLSearchParams({ symbol })), snapshot() {
     if (!pending) pending = load().finally(() => { pending = null; });

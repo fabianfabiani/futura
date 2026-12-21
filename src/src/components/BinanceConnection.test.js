@@ -35,3 +35,37 @@ test('verification is available under connection diagnostics without submitting 
  window.binanceDemo={credentialStatus:jest.fn().mockResolvedValue({ok:true,data:{saved:true,protectedStorage:true,environment:'REAL'}}),saveCredentials:jest.fn(),reconcile:jest.fn().mockResolvedValue({ok:true,data:null})};
  await act(async()=>root.render(<BinanceConnection/>));await act(async()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Verificar última orden').click());expect(window.binanceDemo.reconcile).toHaveBeenCalledTimes(1);expect(window.binanceDemo.saveCredentials).not.toHaveBeenCalled();
 });
+
+function connectionWithClosure(){
+ const recovery={issues:[{symbol:'UAIUSDT',kind:'Trailing',status:'CLOSING'}],canIsolate:true,recent:[]};
+ window.binanceDemo={
+  credentialStatus:jest.fn().mockResolvedValue({ok:true,data:{saved:true,protectedStorage:true,environment:'REAL',recovery}}),
+  reviewClosures:jest.fn().mockResolvedValue({ok:true,data:{issues:[],canIsolate:false,recent:[{symbol:'UAIUSDT',at:10000,outcome:'UNKNOWN'}]}}),
+  saveCredentials:jest.fn().mockResolvedValue({ok:true,data:{replaced:true,sameAccount:true,recovery}}),
+  reconcile:jest.fn()
+ };
+}
+test('review displays unknown outcomes without submitting orders or saving credentials',async()=>{
+ connectionWithClosure();
+ await act(async()=>root.render(<BinanceConnection/>));
+ expect(host.textContent).toContain('UAIUSDT · Trailing · Verificando cierre');
+ await act(async()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Revisar cierres').click());
+ expect(host.textContent).toContain('Resultado histórico desconocido');
+ expect(host.textContent).not.toContain('Cierre ejecutado');
+ expect(window.binanceDemo.saveCredentials).not.toHaveBeenCalled();
+ expect(window.binanceDemo.reconcile).not.toHaveBeenCalled();
+});
+test.each([true,false])('isolation is optional and never preselected, enabled=%s',async isolate=>{
+ connectionWithClosure();
+ const commitRef={current:null},onConnected=jest.fn();
+ await act(async()=>root.render(<BinanceConnection commitRef={commitRef} onConnected={onConnected}/>));
+ act(()=>{fill('API Key','test-key');fill('API Secret','test-secret');host.querySelector('input[type=checkbox]').click();});
+ const option=host.querySelectorAll('input[type=checkbox]')[1];
+ expect(option.checked).toBe(false);
+ if(isolate)act(()=>option.click());
+ await act(async()=>commitRef.current());
+ expect(window.binanceDemo.saveCredentials.mock.calls[0][0].isolate).toBe(isolate?true:undefined);
+ expect(host.textContent).toContain('API renovada en esta PC');
+ expect(onConnected).toHaveBeenCalledWith(expect.objectContaining({sameAccount:true}));
+ expect([...host.querySelectorAll('input[type=password]')].every(input=>!input.value)).toBe(true);
+});

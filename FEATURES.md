@@ -586,3 +586,9 @@ El editor utiliza el paso de precio del contrato incluso si todavía no hay órd
 
 ## 1.3.65 — Trailing en el gráfico
 La línea TRAIL aparece únicamente cuando el motor ya sigue el precio y el stop protege una ganancia estimada. El umbral de activación permanece en Configurar. Guardar un ajuste pendiente no dibuja una línea de activación.
+
+## 1.3.66 — Recuperación de cierres y renovación de API
+
+- Configuración → Conexión y diagnóstico muestra los ciclos pendientes y las últimas revisiones. La app revisa cierres antiguos en segundo plano, incluso si ya falta el registro de entrada. Dos lecturas coincidentes permiten finalizar un ciclo sin exposición. Si falta el comprobante, el resultado queda como desconocido.
+- GUARDAR verifica las claves de forma independiente y espera a que concluyan las consultas activas. Si Binance confirma la misma cuenta y los permisos necesarios, se conservan las operaciones y el historial local. El cambio de cuenta separa los registros y bloquea el traspaso de actividad pendiente.
+- Las claves se configuran y cifran en cada PC. Si ya no hay acceso a la API anterior, se pueden archivar cierres antiguos aislados tras comprobar la cuenta en Binance y confirmarlo expresamente.

@@ -20,6 +20,7 @@ contextBridge.exposeInMainWorld('binanceDemo', Object.freeze({
   previewGrid: input => ipcRenderer.invoke('binance-demo:previewGrid', input),
   activateGrid: input => ipcRenderer.invoke('binance-demo:activateGrid', input),
   controlGrid: input => ipcRenderer.invoke('binance-demo:controlGrid', input),
+  reviewClosures: () => ipcRenderer.invoke('binance-demo:reviewClosures'),
   credentialStatus: () => ipcRenderer.invoke('binance-demo:credentialStatus'),
   saveCredentials: input => ipcRenderer.invoke('binance-demo:saveCredentials', input),
   config: () => ipcRenderer.invoke('binance-demo:config'),

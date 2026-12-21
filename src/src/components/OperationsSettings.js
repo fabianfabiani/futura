@@ -23,7 +23,7 @@ const cells={display:'grid',gridTemplateColumns:{xs:'repeat(2,minmax(0,1fr))',md
 const card={p:2,border:'1px solid',borderColor:'primary.dark',borderRadius:2,minWidth:0,bgcolor:'background.paper'};
 export default function OperationsSettings({active=true}){
  const {settings:storedSettings,setSettings,testEntrySound,playCloseSound}=useTrading();
- const {account,error:accountError,reset}=useRealAccount();const news=useNews();
+ const {account,error:accountError,reset,refresh}=useRealAccount();const news=useNews();
  const [draft,setDraft]=useState(()=>migrateSizing(storedSettings)),[newsDraft,setNewsDraft]=useState(()=>news?.settings);
  const base=useRef({settings:migrateSizing(storedSettings),news:news?.settings});
  const [section,setSection]=useState('Estrategia'),[saved,setSaved]=useState(0),[error,setError]=useState(''),[saving,setSaving]=useState(false),[soundMessage,setSoundMessage]=useState('');
@@ -123,7 +123,7 @@ export default function OperationsSettings({active=true}){
  <Box className="config-section" hidden={section!=='Fuentes'}><Paper sx={card}><CelebrationSettings commitRef={celebrationSave} onDirty={setCelebrationDirty}/></Paper></Box>
  <Box className="config-section" hidden={section!=='Email'}><Paper sx={card}><EmailSettings commitRef={emailSave} onDirty={setEmailDirty} active={active&&section==='Email'}/></Paper></Box>
  <Box className="config-section" hidden={section!=='Telegram'}><Paper sx={card}><TelegramSettings commitRef={telegramSave} onDirty={setTelegramDirty} active={active&&section==='Telegram'}/></Paper></Box>
- <Box className="config-section" hidden={section!=='Conexión y diagnóstico'}><Paper sx={card}><Typography variant="h6">Conexión Binance</Typography><BinanceConnection onConnected={reset} commitRef={credentialSave} onDirty={setCredentialsDirty} discardToken={discardToken}/></Paper></Box>
+ <Box className="config-section" hidden={section!=='Conexión y diagnóstico'}><Paper sx={card}><Typography variant="h6">Conexión Binance</Typography><BinanceConnection visible={active&&section==='Conexión y diagnóstico'} onConnected={result=>result?.sameAccount?refresh?.():reset?.()} commitRef={credentialSave} onDirty={setCredentialsDirty} discardToken={discardToken}/></Paper></Box>
  <Box className="config-section" hidden={section!=='Almacenamiento'}><Paper sx={card}><BacktestStorage commitRef={storageSave} onDirty={setStorageDirty} active={active&&section==='Almacenamiento'}/></Paper></Box>
  <Box className="config-section" hidden={section!=='Apariencia'}><Paper sx={card}><Typography variant="h6">Apariencia</Typography><TextField select label="Tema" value={settings.appearanceTheme||'classic'} onChange={numeric('appearanceTheme')}>{Object.entries(THEMES).map(([key,t])=><MenuItem key={key} value={key}>{t.name}</MenuItem>)}</TextField><Typography variant="caption">Vista previa. GUARDAR conserva el tema.</Typography><Button onClick={()=>{if(window.confirm('¿Restablecer la distribución de Operar? No cambia órdenes ni estrategias.')){localStorage.removeItem('fs-workspace-layout');window.dispatchEvent(new Event('futura-reset-layout'));}}}>Restablecer distribución de Operar</Button><Typography variant="body2" color="text.secondary">Las transiciones respetan la preferencia de movimiento reducido de Windows.</Typography></Paper></Box>
  {error&&<Alert severity="error" sx={{mt:2}}>{error}</Alert>}
