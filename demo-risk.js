@@ -61,12 +61,12 @@ async function assessEntry(client, account, contract, quantity, existingQuantity
 }
 // Size a MARKET entry inside a total budget, including entry + estimated exit fees.
 async function sizeBudget(client, account, contract, budget, quantityCap, context = null) {
-  if (!budget || !['USDT', 'PERCENT'].includes(budget.unit)) throw Error('Unidad de presupuesto inválida.');
+  if (!budget || !['USDT', 'PERCENT', 'NOTIONAL'].includes(budget.unit)) throw Error('Unidad de presupuesto inválida.');
   const amount = decimal(budget.amount);
   if (!amount || budget.unit === 'PERCENT' && amount > 100n * SCALE) throw Error('Presupuesto fuera de rango.');
   const available = decimal(account.assets?.find(a => a.asset === 'USDT')?.availableBalance);
-  const cap = budget.unit === 'PERCENT' ? available * amount / (100n * SCALE) : amount;
-  if (!cap || cap > available) throw Error('El presupuesto supera el disponible.');
+  let cap = budget.unit === 'PERCENT' ? available * amount / (100n * SCALE) : amount;
+  if (!cap || (budget.unit!=='NOTIONAL' && cap > available)) throw Error('El presupuesto supera el disponible.');
   const [configs,rate,mark,multi]=context?[[context.config],context.commission,context.mark,context.multi]:await Promise.all([client.signed('/fapi/v1/symbolConfig',{symbol:contract.symbol}),client.signed('/fapi/v1/commissionRate',{symbol:contract.symbol}),client.markPrice(contract.symbol),client.signed('/fapi/v1/multiAssetsMargin')]);
   if(multi?.multiAssetsMargin!==false)throw Error('Las entradas requieren margen de un solo activo.');
   const config = Array.isArray(configs) && configs.find(row => row.symbol === contract.symbol);
@@ -77,7 +77,15 @@ async function sizeBudget(client, account, contract, budget, quantityCap, contex
   const price = decimal(mark.markPrice);
   if (!price) throw Error('Precio de marca inválido.');
   const lev = BigInt(config.leverage);
-  let quantity = cap * lev * SCALE * SCALE / (price * (SCALE + 2n * fee * lev));
+  // A fixed manual size is already leveraged. Reserve fees in addition
+  // to margin, never multiply the user's requested exposure by leverage.
+  if(budget.unit==='NOTIONAL'){
+    // For split budgets both legs round fees and margin upwards independently.
+    cap=ceil(amount,lev)+2n*ceil(amount*fee,SCALE);
+    if(cap+3n<=available)cap+=3n;
+    if(cap>available)throw Error('Saldo insuficiente para el tamaño y las comisiones.');
+  }
+  let quantity = budget.unit==='NOTIONAL'?amount*SCALE/price:cap * lev * SCALE * SCALE / (price * (SCALE + 2n * fee * lev));
   if (quantityCap !== undefined) {
     const maximum = decimal(quantityCap); if (!maximum) throw Error('Cantidad máxima inválida.');
     if (quantity > maximum) quantity = maximum;

@@ -25,9 +25,10 @@ function gridDistancePercents({count,stepPercent,initialStepPercent,distanceMult
   }
   return result;
 }
-function buildDcaPlan({ position, contract, count, stepPercent, initialStepPercent, distanceMultiplier, factor, firstNotional, slPrice, validateQuantity }) {
+function buildDcaPlan({ position, contract, count, stepPercent, initialStepPercent, distanceMultiplier, factor, firstNotional, slPrice, validateQuantity, visual }) {
   if (!Number.isInteger(count) || count < 1 || count > 30) throw Error('Elegí entre 1 y 30 reentradas.');
-  const distances=gridDistancePercents({count,stepPercent,initialStepPercent,distanceMultiplier});
+  if(visual&&(!Array.isArray(visual.levels)||visual.levels.length!==count))throw Error('Distribución incompleta.');
+  const distances=visual?null:gridDistancePercents({count,stepPercent,initialStepPercent,distanceMultiplier});
   const multiplier = number(factor), first = number(firstNotional);
   if (multiplier < S || multiplier > 10n * S || !first) throw Error('Paso, factor o importe DCA fuera de rango.');
   const entry = number(position.entryPrice), initialQty = number(String(position.quantity).replace(/^-/, ''));
@@ -48,15 +49,18 @@ function buildDcaPlan({ position, contract, count, stepPercent, initialStepPerce
   let requested = first, cumulativeQty = initialQty, cost = entry * initialQty, addedQty = 0n, addedCost = 0n;
   const levels = [];
   for (let index = 1; index <= count; index++) {
-    const rawPrice = entry * (100n * S + (long ? -1n : 1n) * number(distances[index-1])) / (100n * S);
+    const pinned=visual?.levels[index-1];
+    const rawPrice = pinned?number(pinned.price):entry * (100n * S + (long ? -1n : 1n) * number(distances[index-1])) / (100n * S);
     const price = (rawPrice / tick + (!long && rawPrice % tick ? 1n : 0n)) * tick;
     if (!price || price < number(filter.minPrice) || (number(filter.maxPrice) && price > number(filter.maxPrice))) throw Error('Nivel DCA fuera del rango de precio.');
     if (levels.length && text(price) === levels.at(-1).price) throw Error('Dos niveles coinciden después de ajustar el paso de precio.');
-    const qty = requested * S / price / qtyStep * qtyStep;
+    const previous=levels.length?number(levels.at(-1).price):entry;
+    if(pinned&&(price!==rawPrice||(long?price>=previous:price<=previous)))throw Error('Reentrada fuera de orden o incompatible con la entrada actual.');
+    const qty = pinned?number(pinned.quantity):requested * S / price / qtyStep * qtyStep;
     validateQuantity(text(qty), contract.filters);
     if (minNotional && price * qty < number(minNotional.notional) * S) throw Error(`La reentrada ${index} no alcanza el mínimo nominal.`);
     cumulativeQty += qty; addedQty += qty; cost += price * qty; addedCost += price * qty;
-    levels.push({ index, distancePercent:distances[index-1], price: text(price), quantity: text(qty), notional: text(price * qty / S),
+    levels.push({ index, distancePercent:pinned?text((long?entry-price:price-entry)*100n*S/entry):distances[index-1], price: text(price), quantity: text(qty), notional: text(price * qty / S),
       averagePrice: text(cost / cumulativeQty), cumulativeQuantity: text(cumulativeQty),
       beforeSL: sl === null ? null : long ? price > sl : price < sl });
     requested = requested * multiplier / S;

@@ -250,6 +250,13 @@ export function TradingProvider({ children }) {
       factor: s.gridFactor,
       stepPercent: s.gridStepPercent, initialStepPercent:s.gridInitialStepPercent, distanceMultiplier:s.gridDistanceMultiplier
     });
+    if(origin==='MANUAL'&&options.visualOrders?.length){
+      const orders=options.visualOrders.map((o,i)=>({...o,price:i?o.price:entryPrice}));
+      if(orders.some((o,i)=>i&&(side==='LONG'?o.price>=orders[i-1].price:o.price<=orders[i-1].price))){
+        setLastMessage('El precio cruzó una reentrada. Revisá la simulación.');return false;
+      }
+      plan={orders};
+    }
     if (!plan.orders.length) { setLastMessage('Grid inválido: revisá precios y distribución.'); return false; }
     const review = reviewContractGrid(contract, plan, side, entryType);
     if (!review.valid) {
@@ -637,7 +644,7 @@ export function TradingProvider({ children }) {
   const value = {
     getMode: () => settingsRef.current.mode, settings, setSettings, selectedSymbol, setSelectedSymbol, positions, closedPositions, lastMessage, persistentMessage,
     openSimulation, closeSimulation, adjustSimulation, cancelGridOrder, editChartOrder, configureSimulation, testEntrySound, playEntrySound, playCloseSound, entryAudioStatus, resetSimulation,
-    usedInitialMargin, unrealizedPnl, availableSimulationMargin,
+    simulationContract:contractState.contracts?.[selectedSymbol],usedInitialMargin, unrealizedPnl, availableSimulationMargin,
     markPrices, realizedPnl, simulationBalance, simulationEquity, reservedSimulationMargin, dismissMessage: () => setLastMessage('')
   };
   return <TradingContext.Provider value={value}>{children}</TradingContext.Provider>;

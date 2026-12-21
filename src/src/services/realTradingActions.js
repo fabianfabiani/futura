@@ -60,10 +60,11 @@ export function createRealTradingActions({ bridge, isActive, isReady, onChanged,
       }
       else {
         if(options.entryType==='LIMIT')throw Error('La reducción por importe se ejecuta a mercado. Elegí Mercado o usá Cerrar.');
-        const margin=Number(position.initialMargin), amount=Number(budget.amount);
+        const base=budget.unit==='NOTIONAL'?Math.abs(Number(position.exchangeIdentity.quantity))*Number(position.currentPrice):Number(position.initialMargin);
+        const amount=Number(budget.amount);
         const funds=budget.unit==='PERCENT'?Number(position.availableForAdjustment)*amount/100:amount;
-        if(!['USDT','PERCENT'].includes(budget.unit)||!(amount>0)||!Number.isFinite(funds)||!(margin>0)||(budget.unit==='PERCENT'&&amount>100))throw Error('Importe o margen no disponible.');
-        const percent=Math.min(100,funds/margin*100);
+        if(!['USDT','PERCENT','NOTIONAL'].includes(budget.unit)||!(amount>0)||!Number.isFinite(funds)||!(base>0)||(budget.unit==='PERCENT'&&amount>100))throw Error('Importe o margen no disponible.');
+        const percent=Math.min(100,funds/base*100);
         if(!(percent>0))throw Error('Importe insuficiente.');
         input={...input,action:percent>=100?'CLOSE':'REDUCE',percent:String(percent.toFixed(8))};
       }

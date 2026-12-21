@@ -12,7 +12,7 @@ test('manual REAL sends once on LONG without a second confirmation',async()=>{
  const button=[...host.querySelectorAll('button')].find(b=>b.textContent==='LONG');
  await act(async()=>{button.click();button.click();});
  expect(engine.actions.executeManual).toHaveBeenCalledTimes(1);
- expect(engine.actions.executeManual).toHaveBeenCalledWith(expect.objectContaining({symbol:'BTCUSDT',budget:{unit:'USDT',amount:'5'}}));
+ expect(engine.actions.executeManual).toHaveBeenCalledWith(expect.objectContaining({symbol:'BTCUSDT',budget:{unit:'NOTIONAL',amount:'5'}}));
  expect(host.textContent).not.toContain('Enviar orden REAL');
  await act(async()=>finish({symbol:'BTCUSDT',status:'FILLED',executedQty:'0.01'}));
  expect(host.textContent).not.toContain('Ejecutado:');
@@ -33,8 +33,8 @@ test('open position keeps LONG SHORT and compact close shortcuts without confirm
  const position={id:'BTCUSDT:BOTH',symbol:'BTCUSDT',side:'SHORT',quantity:1,orders:[],exchangeIdentity:{quantity:'-1',entryPrice:'100',updateTime:1}};
  const engine={selectedSymbol:'BTCUSDT',positions:[position],grids:[],capabilities:{create:true},queries:{},actions:{adjustPosition:jest.fn().mockResolvedValue({status:'FILLED'}),reducePosition:jest.fn().mockResolvedValue({status:'FILLED'})}};
  await act(async()=>root.render(<RealManualTicket engine={engine}/>));const button=t=>[...host.querySelectorAll('button')].find(b=>b.textContent===t);
- await act(async()=>button('SHORT').click());expect(engine.actions.adjustPosition).toHaveBeenCalledWith(expect.objectContaining({side:'SHORT'}),'SELL',{unit:'USDT',amount:'5'},expect.objectContaining({entryType:'MARKET'}));
- await act(async()=>button('LONG').click());expect(engine.actions.adjustPosition).toHaveBeenLastCalledWith(expect.objectContaining({side:'SHORT'}),'BUY',{unit:'USDT',amount:'5'},expect.objectContaining({entryType:'MARKET'}));
+ await act(async()=>button('SHORT').click());expect(engine.actions.adjustPosition).toHaveBeenCalledWith(expect.objectContaining({side:'SHORT'}),'SELL',{unit:'NOTIONAL',amount:'5'},expect.objectContaining({entryType:'MARKET'}));
+ await act(async()=>button('LONG').click());expect(engine.actions.adjustPosition).toHaveBeenLastCalledWith(expect.objectContaining({side:'SHORT'}),'BUY',{unit:'NOTIONAL',amount:'5'},expect.objectContaining({entryType:'MARKET'}));
  await act(async()=>button('75%').click());await act(async()=>button('Cerrar').click());expect(engine.actions.reducePosition).toHaveBeenCalledWith(position,'75');
  expect(host.textContent).not.toContain('Revisar aporte');expect(host.textContent).not.toContain('Revisar reducción');
 });
@@ -87,11 +87,11 @@ test('limit entry requires a price before sending and grid identifies its initia
  expect(engine.actions.executeManual).not.toHaveBeenCalled();expect(host.textContent).toContain('Ingresá el precio');
 });
 
-test('slow send warns after fifteen seconds without retrying and clears warning on success',async()=>{
+test('slow send stays quiet without retrying',async()=>{
  jest.useFakeTimers();let finish;const engine={selectedSymbol:'QUSDT',positions:[],capabilities:{create:true},queries:{},actions:{executeManual:jest.fn(()=>new Promise(resolve=>finish=resolve))}};
  try{await act(async()=>root.render(<RealManualTicket engine={engine}/>));
  await act(async()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='LONG').click());
- act(()=>jest.advanceTimersByTime(15000));expect(host.textContent).toContain('todavía no confirmó');expect(engine.actions.executeManual).toHaveBeenCalledTimes(1);
+ act(()=>jest.advanceTimersByTime(15000));expect(host.textContent).not.toContain('todavía no confirmó');expect(engine.actions.executeManual).toHaveBeenCalledTimes(1);
  await act(async()=>finish({status:'FILLED'}));expect(host.textContent).not.toContain('todavía no confirmó');
  }finally{jest.useRealTimers();}
 });
@@ -184,7 +184,7 @@ test('requested leverage can be cleared and edited without an injected default',
 for(const grid of [false,true])for(const side of ['LONG','SHORT'])test(`optional SL allows ${side} ${grid?'Grid':'single'} without protection`,async()=>{
  for(const [key,value] of Object.entries({sl:'',slEnabled:true,tp:'5',tpEnabled:true,singleAmount:'80',amount:'80',unit:'USDT',withGrid:grid,panel:grid?'GRID':'SINGLE'}))localStorage.setItem('fs-real-ticket-v1:'+key,JSON.stringify(value));
  const engine={selectedSymbol:'INITUSDT',positions:[],capabilities:{create:true},queries:{},actions:{executeManual:jest.fn().mockResolvedValue({status:'FILLED'})}};
- await act(async()=>root.render(<RealManualTicket engine={engine}/>));await act(async()=>[...host.querySelectorAll('button')].find(b=>b.textContent===side).click());expect(engine.actions.executeManual).toHaveBeenCalledTimes(1);const payload=engine.actions.executeManual.mock.calls[0][0];expect(payload.budget).toEqual({unit:'USDT',amount:'80'});expect(payload.protection).toEqual(expect.objectContaining({slEnabled:false,slPercent:'0',tpPercent:'5'}));expect(!!payload.grid).toBe(grid);
+ await act(async()=>root.render(<RealManualTicket engine={engine}/>));await act(async()=>[...host.querySelectorAll('button')].find(b=>b.textContent===side).click());expect(engine.actions.executeManual).toHaveBeenCalledTimes(1);const payload=engine.actions.executeManual.mock.calls[0][0];expect(payload.budget).toEqual({unit:'NOTIONAL',amount:'80'});expect(payload.protection).toEqual(expect.objectContaining({slEnabled:false,slPercent:'0',tpPercent:'5'}));expect(!!payload.grid).toBe(grid);
 });
 test('trailing activation is editable and sent independently of TP',async()=>{
  for(const [key,value] of Object.entries({panel:'PROTECTION',trailing:true,sl:'',slEnabled:true}))localStorage.setItem('fs-real-ticket-v1:'+key,JSON.stringify(value));

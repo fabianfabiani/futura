@@ -1,3 +1,4 @@
+import SimulationOverlay from './SimulationOverlay';
 import PairLabel from './PairLabel';
 import {oscillatorDefaults,normalizeOscillators,installOscillatorLines} from '../services/oscillatorLevels';
 import OscillatorSettings from './OscillatorSettings';
@@ -188,6 +189,7 @@ function ChartCanvas({ expanded, height, symbol, prefs, position, markPrice, mar
       <Box ref={container} aria-label={`Velas japonesas de ${symbol}, ${prefs.interval}`} sx={{ cursor: 'crosshair', height: expanded?'100%':height || { xs: 380, lg: 'clamp(280px, 46vh, 560px)' }, width: '100%' }} />
       <ChartRuler api={api} enabled={ruler} onDone={onRulerDone} candles={candles} />
       {prefs.executions !== false && <ExecutionMarkers api={api} symbol={symbol} real={real} candles={candles} simulated={simulatedFills}/>}
+      <SimulationOverlay api={api} symbol={symbol}/>
       <ChartOrders onVisualPrice={setVisualOrder} real={real} readOnly={readOnly} currentPrice={candles[candles.length - 1]?.close} api={api} position={position} onEdit={onEditOrder} onClose={onClosePosition} live={status === 'En vivo'} />
     </Box>
   </>;

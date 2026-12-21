@@ -592,3 +592,10 @@ La línea TRAIL aparece únicamente cuando el motor ya sigue el precio y el stop
 - Configuración → Conexión y diagnóstico muestra los ciclos pendientes y las últimas revisiones. La app revisa cierres antiguos en segundo plano, incluso si ya falta el registro de entrada. Dos lecturas coincidentes permiten finalizar un ciclo sin exposición. Si falta el comprobante, el resultado queda como desconocido.
 - GUARDAR verifica las claves de forma independiente y espera a que concluyan las consultas activas. Si Binance confirma la misma cuenta y los permisos necesarios, se conservan las operaciones y el historial local. El cambio de cuenta separa los registros y bloquea el traspaso de actividad pendiente.
 - Las claves se configuran y cifran en cada PC. Si ya no hay acceso a la API anterior, se pueden archivar cierres antiguos aislados tras comprobar la cuenta en Binance y confirmarlo expresamente.
+
+## 1.3.67 — Grid interactivo y tamaño manual
+
+- En Operar, el importe manual fijo expresa el tamaño total en USDT, tanto para Orden única como para Grid. Los presupuestos porcentuales y el automático siguen usando su configuración previa.
+- El botón Simular dibuja el grid en rosa. G1 a mercado sigue la cotización. Las reentradas que se arrastran quedan fijas. Cada etiqueta permite excluir o eliminar un nivel y Restablecer recupera la distribución.
+- El cuadro muestra siete valores. Los objetivos de distancia a liquidación son independientes por dirección. El cálculo REAL usa la cuenta y los tramos del contrato. Los datos ausentes quedan sin estimar.
+- La ejecución conserva las reentradas seleccionadas aunque Binance tarde en responder. El motor vuelve a validar saldo, contrato, niveles, apalancamiento, protecciones y estado de la posición antes del envío.

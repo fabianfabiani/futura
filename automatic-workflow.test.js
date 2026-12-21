@@ -578,3 +578,73 @@ test('market entry resumes incomplete protections and grid without repeating ent
 test('grid predeployment failure retains durable automatic recovery intent',async()=>{const f=fixture(true,'BULLAUSDT');let fail=true;await assert.rejects(f.orders.executeAutomatic(f.config,f.signal,stage=>{if(stage==='GRID'&&fail){fail=false;throw Error('temporary network');}}));assert.equal(f.history()[0].reconciliationPending,true);await f.orders.monitor();assert.equal(f.posts.filter(p=>p.type==='MARKET').length,1);assert.equal(f.grids().length,1);});
 
 for(const confirmed of [true,false])test(`orphan trailing close reconciles confirmed=${confirmed} without POST`,async()=>{const row={id:'old',symbol:'AGTUSDT',status:'CLOSING',closeId:'close-old',quantity:'-2',direction:'SHORT'},trailing={list:()=>[row],triggered:()=>[],finishOrder:()=>{row.status='FINISHED';}};const f=fixture(true,'AGTUSDT',()=>{},{trailing});const signed=f.client.signed;f.client.signed=async(path,p,m)=>{if(path.endsWith('/order')){if(!confirmed)throw Error('timeout');return {symbol:'AGTUSDT',clientOrderId:'close-old',type:'MARKET',reduceOnly:true,side:'BUY',status:'FILLED',origQty:'2',executedQty:'2'};}return signed(path,p,m);};await f.orders.runTrailing();assert.equal(row.status,confirmed?'FINISHED':'CLOSING');assert.equal(f.posts.length,0);});
+
+function drawn(f){
+ return {...manualInput(f),settings:{leverage:10,marginType:'CROSSED'},budget:{unit:'NOTIONAL',amount:'100'},
+   visual:{at:Date.now(),revision:0,symbol:f.signal.symbol,side:'BUY',leverage:10,marginType:'CROSSED',
+     entry:'20',levels:[{price:'97.25',quantity:'0.15'},{price:'94',quantity:'0.45'}]}};
+}
+test('fixed USDT manual size does not scale with the leverage, single or grid',async()=>{
+ for(const leverage of [8,10])for(const grid of [true,false]){
+  const f=fixture(true);f.state.leverage=leverage;
+  await f.orders.executeManual({...manualInput(f),settings:{leverage,marginType:'CROSSED'},
+    budget:{unit:'NOTIONAL',amount:'100'},grid:grid?f.config.grid:null});
+  const value=f.posts.reduce((sum,o)=>sum+Number(o.quantity)*Number(o.price||100),0);
+  assert.ok(value<=100&&value>=99.5,String(value));
+  if(!grid)assert.equal(f.posts[0].quantity,'1');
+ }
+});
+test('simulation risk only reads and respects the account revision',async()=>{
+ const f=fixture(true);
+ const signed=f.client.signed;
+ f.client.signed=(p,q,m)=>{assert.equal(m||'GET','GET');return signed(p,q,m);};
+ const data=await f.orders.simulationRisk({symbol:f.signal.symbol});
+ assert.equal(data.fee,'0.0004');assert.equal(data.available,'1000');
+ assert.equal(f.history().length,0);assert.equal(f.posts.length,0);assert.equal(f.state.settingsPosts.length,0);
+});
+test('visual orders retain absolute prices, quantities and omitted levels when deployed',async()=>{
+ const f=fixture(true); const plan=drawn(f);f.state.entryPrice='100.15';
+ await f.orders.executeManual(plan);
+ assert.equal(f.posts[0].quantity,'0.2');
+ assert.deepEqual(f.posts.slice(1).map(o=>[o.price,o.quantity]),[['97.25','0.15'],['94','0.45']]);
+ assert.deepEqual(f.history()[0].gridIntent.input.visual.levels,plan.visual.levels);
+});
+test('visual orders fail closed before writing for mismatched, oversized or stale plans',async()=>{
+ for(const change of [v=>v.side='SELL',v=>v.revision++,v=>v.at-=40000,v=>v.levels[1].price='97.25',
+   v=>v.levels[0].price='101',v=>v.levels[0].price='97.251',v=>v.levels[1].price='89',
+   v=>v.levels[0].quantity='3',v=>v.entry='0']){
+  const f=fixture(true);const input=drawn(f);change(input.visual);
+  await assert.rejects(f.orders.executeManual(input));assert.equal(f.posts.length,0);assert.equal(f.state.settingsPosts.length,0);
+ }
+});
+test('visual grid with only the original entry enabled sends no replacements',async()=>{
+ const f=fixture(true),input=drawn(f);input.visual.levels=[];
+ await f.orders.executeManual(input);assert.equal(f.posts.length,1);assert.equal(f.posts[0].quantity,'0.2');
+});
+
+test('custom levels survive a missing initial response and recovery without another entry',async()=>{
+ const f=fixture(true);f.state.timeout=true;
+ await assert.rejects(f.orders.executeManual(drawn(f)));
+ assert.equal(f.posts.length,1);
+ f.state.timeout=false;await f.orders.reconcile();await f.orders.reconcile();
+ assert.deepEqual(f.posts.map(p=>p.price||'entry'),['entry','97.25','94']);
+});
+test('a short percentage preview can omit a middle order but cannot overrun a smaller balance',async()=>{
+ for(const available of ['1000','100']){
+  const f=fixture(true);f.state.available=available;
+  const input=drawn(f);input.side=input.visual.side='SELL';
+  input.visual.levels=[{price:'107',quantity:'0.45'}];input.budget={unit:'PERCENT',amount:'2'};
+  if(available==='100'){
+   await assert.rejects(f.orders.executeManual(input),/saldo/);assert.equal(f.posts.length,0);
+  }else{
+   await f.orders.executeManual(input);assert.deepEqual(f.posts.map(p=>p.quantity),['0.2','0.45']);
+  }
+ }
+});
+test('a custom limit entry keeps the reentries until it has actually filled',async()=>{
+ const f=fixture(true);f.state.limitStatus='NEW';const plan=drawn(f);
+ await f.orders.executeManual({...plan,entryType:'LIMIT',limitPrice:'99'});
+ assert.equal(f.posts.length,1);assert.equal(f.posts[0].price,'99');
+ f.fillLimit();await f.orders.monitor();
+ assert.deepEqual(f.posts.slice(1).map(p=>p.price),['97.25','94']);
+});

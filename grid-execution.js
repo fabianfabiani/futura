@@ -68,14 +68,15 @@ function createGridExecution({client,store,protection,trailing,validateQuantity,
   if(!Number.isInteger(count)||count<1||count>20||!Number.isFinite(factor)||factor<1||factor>10)throw Error('Reentradas o factor inválido.');
   let weight=0n,part=S;for(let i=0;i<count;i++){weight+=part;part=part*n(input.factor)/S;}
   let firstNotional=fixedFirstNotional??text(n(sized.quantity)*n(assessment.markPrice)/weight);
-  const makePlan=()=>addDcaCosts(buildDcaPlan({position,contract,count,stepPercent:input.stepPercent,initialStepPercent:input.initialStepPercent,distanceMultiplier:input.distanceMultiplier,factor:input.factor,firstNotional,slPrice:group.legs.find(l=>l.kind==='SL')?.params.triggerPrice,validateQuantity}),assessment);
+  const makePlan=()=>addDcaCosts(buildDcaPlan({position,contract,count,visual:input.visual,stepPercent:input.stepPercent,initialStepPercent:input.initialStepPercent,distanceMultiplier:input.distanceMultiplier,factor:input.factor,firstNotional,slPrice:group.legs.find(l=>l.kind==='SL')?.params.triggerPrice,validateQuantity}),assessment);
   let plan=makePlan(),needed=n(plan.estimatedMargin)+2n*n(plan.estimatedFees);
   // Round the whole ladder inside its cash cap, including both fees. Never
   // wait for a favourable mark tick to make an over-budget ladder admissible.
-  for(let i=0;!fixedFirstNotional&&needed>n(sized.budgetCap)&&i<8;i++) {
+  for(let i=0;!input.visual&&!fixedFirstNotional&&needed>n(sized.budgetCap)&&i<8;i++) {
     firstNotional=text(n(firstNotional)*n(sized.budgetCap)/needed-1n);
     plan=makePlan();needed=n(plan.estimatedMargin)+2n*n(plan.estimatedFees);
   }
+  if(input.visual&&plan.levels.some(l=>Number(position.quantity)>0?n(l.price)>=n(assessment.markPrice):n(l.price)<=n(assessment.markPrice)))throw Error('El mercado ya cruzó una reentrada del plan.');
   if(plan.levels.some(l=>l.beforeSL===false))throw Error('Todas las reentradas deben quedar antes del SL.');
   if(needed>n(sized.budgetCap))throw Error('El plan supera el presupuesto con comisiones.');
   const entry=n(position.entryPrice),long=Number(position.quantity)>0;

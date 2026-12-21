@@ -627,6 +627,11 @@ function createDemoOrders({ client, journal, protection, trailing, dca, gridStor
         try{selected=await leveragePlan.evaluate({client,inputs,account,config,side,leverage,confirmedCap:leverage===current.leverage?current.maxNotionalValue:undefined,validateQuantity});break;}
         catch(error){lastError=error;diagnostic.attempts.push({leverage,limit:leveragePlan.limitAt(inputs.brackets,leverage),reason:error.message});}
       }
+      if(config.visual&&selected&&selected.leverage!==config.leverage)throw Error('Cambió el apalancamiento efectivo del plan.');
+      if(config.originalBudget?.unit==='PERCENT'&&selected){
+        const free=decimal(account.assets.find(a=>a.asset==='USDT').availableBalance);
+        if(decimal(selected.budget)>free*decimal(config.originalBudget.amount)/(100n*SCALE))throw Error('Cambió el saldo de la simulación.');
+      }
       if(!selected)throw Error('El Grid no es compatible ni a 1x: '+lastError.message);
       Object.assign(diagnostic,{selectedLeverage:selected.leverage,exposureLimit:selected.limit,estimatedExposure:selected.exposure});
       let verified=current;
@@ -695,7 +700,7 @@ function createDemoOrders({ client, journal, protection, trailing, dca, gridStor
       const total=await sizeBudget(riskClient,account,contract,config.budget);
       let weight=SCALE,part=SCALE;
       if(config.grid)for(let i=0;i<config.grid.count;i++){part=part*decimal(config.grid.factor)/SCALE;weight+=part;}
-      const entryCap=format(decimal(total.budgetCap)*SCALE/weight);
+      const entryCap=config.grid?.visual?leveragePlan.visualEntryBudget(config.grid.visual,config.leverage,total.context.commission.takerCommissionRate):format(decimal(total.budgetCap)*SCALE/weight);
       const sized=await sizeBudget(riskClient,account,contract,{unit:'USDT',amount:entryCap},config.entryQuantityCap,total.context);
       const estimate=await assessEntry(riskClient,account,contract,sized.quantity,'0',sized.context);
       if(estimate.leverage!==config.leverage||estimate.marginType!==config.marginType)throw Error('El apalancamiento/margen de Binance no coincide con Config. operaciones. No se cambia automáticamente.');
@@ -790,7 +795,46 @@ function createDemoOrders({ client, journal, protection, trailing, dca, gridStor
       throw error;
     }
   }
+  // Unlike a strategy preview this path never runs maintenance, places
+  // protections or changes account settings. Cache only the contract metadata.
+  let riskMetadata;
+  async function simulationRisk({symbol}={}){
+    if(client.environment!=='REAL'||!/^[\p{L}\p{N}]{1,40}USDT$/u.test(symbol))throw Error('Par inválido.');
+    const revision=credentialRevision?.()??0;
+    if(!riskMetadata||riskMetadata.symbol!==symbol||revision!==riskMetadata.revision||Date.now()-riskMetadata.at>=60000){
+      const [inputs,mode]=await Promise.all([leveragePlan.readInputs(client,symbol),client.signed('/fapi/v1/positionSide/dual')]);
+      if(inputs.multi?.multiAssetsMargin!==false||mode?.dualSidePosition!==false)throw Error('La simulación requiere One-way y margen de un solo activo.');
+      riskMetadata={symbol,revision,at:Date.now(),contract:inputs.contract,brackets:inputs.brackets,fee:inputs.commission.takerCommissionRate};
+    }
+    const meta=riskMetadata;
+    const raw=await client.snapshot();
+    const account=grid?grid.reserveAccount(raw):raw;
+    const asset=account.assets.find(a=>a.asset==='USDT');
+    return {...meta,at:Date.now(),available:asset?.availableBalance,wallet:asset?.crossWalletBalance,positions:account.positions};
+  }
+  function visualInput(input){
+    const v=input.visual;
+    if(!v){
+      if(input.grid?.visual)throw Error('Falta la simulación.');
+      return input;
+    }
+    if(!['BUY','SELL'].includes(v.side)||v.symbol!==input.symbol||v.side!==input.side||v.revision!==(credentialRevision?.()??0)||
+       !Number.isSafeInteger(v.at)||Date.now()-v.at>30000||Date.now()<v.at||
+       !Array.isArray(v.levels)||v.levels.length>20||!decimal(v.entry)||!input.settings||
+       v.leverage!==input.settings.leverage||v.marginType!==input.settings.marginType)throw Error('La simulación cambió o venció. Volvé a simular.');
+    const levels=v.levels.map(({price,quantity})=>{
+      if(!decimal(price)||!decimal(quantity))throw Error('Reentrada inválida.');
+      return {price,quantity};
+    });
+    const size=levels.reduce((total,l)=>total+decimal(l.price)*decimal(l.quantity)/SCALE,decimal(v.entry));
+    if(input.budget?.unit==='NOTIONAL'){
+      if(size>decimal(input.budget.amount))throw Error('El plan supera el tamaño elegido.');
+    }else if(input.budget?.unit!=='PERCENT'||!decimal(input.budget.amount)||decimal(input.budget.amount)>100n*SCALE)throw Error('Presupuesto inválido.');
+    return {...input,grid:levels.length?{count:levels.length,factor:'1',visual:{entry:v.entry,levels}}:null,
+      budget:{unit:'NOTIONAL',amount:format(size)},originalBudget:input.budget};
+  }
   async function prepareManual(input={}) {
+    input=visualInput(input);
     if(busy||journal.get())throw Error('Hay un envío pendiente de verificar; no se repetirá la orden.');
     if(client.environment!=='REAL'||!['BUY','SELL'].includes(input.side))throw Error('Entrada REAL inválida.');
     if(input.entryType&&!['MARKET','LIMIT'].includes(input.entryType))throw Error('Tipo de entrada inválido.');
@@ -804,13 +848,13 @@ function createDemoOrders({ client, journal, protection, trailing, dca, gridStor
       const desired=input.settings || current;
       if(!Number.isInteger(desired.leverage)||desired.leverage<1||desired.leverage>125||!['CROSSED','ISOLATED'].includes(desired.marginType))throw Error('Apalancamiento o margen inválido.');
       const account=await reconcileFlat(await client.snapshot(),input.symbol);await grid?.reconcileClosed(account);
-      applied=await automaticSettings({leverage:desired.leverage,marginType:desired.marginType,budget:input.budget,grid:input.grid,protection:input.protection,entryType:input.entryType,limitPrice:input.limitPrice},input.symbol,account,guard,input.side,true);
+      applied=await automaticSettings({visual:input.visual,originalBudget:input.originalBudget,leverage:desired.leverage,marginType:desired.marginType,budget:input.budget,grid:input.grid,protection:input.protection,entryType:input.entryType,limitPrice:input.limitPrice},input.symbol,account,guard,input.side,true);
       current={...current,leverage:applied.leverage,effectiveLeverage:applied.leverage,requestedLeverage:desired.leverage,marginType:applied.marginType};
 
     }finally{busy=false;}
     guard();
     if(input.grid){
-      const config=validateAutomaticConfig({entryType:'MARKET',firstPricePercent:0,maxOpenPositions:input.maxOpenPositions??5,leverage:current.leverage,marginType:current.marginType,budget:input.budget,protection:input.protection,grid:input.grid},false);
+      const config=validateAutomaticConfig({entryType:'MARKET',firstPricePercent:0,maxOpenPositions:input.maxOpenPositions??5,leverage:current.leverage,marginType:current.marginType,budget:input.budget.unit==='NOTIONAL'?{unit:'USDT',amount:input.originalBudget?.amount||input.budget.amount}:input.budget,protection:input.protection,grid:input.visual?null:input.grid},false);
       const result=await executeAutomatic({...config,...applied,entryType:input.entryType||'MARKET',limitPrice:input.limitPrice},{symbol:input.symbol,side:input.side,manual:true,id:'manual-'+randomUUID()},guard);
       return {...result,appliedSettings:current};
     }
@@ -822,7 +866,7 @@ function createDemoOrders({ client, journal, protection, trailing, dca, gridStor
     if(!grid)throw Error('Motor grid no disponible.');busy=true;
     try{return await grid[method](input);}finally{busy=false;}
   }
-  return { isPriorityBusy:()=>busy||manualWaiting||automaticWaiting>0, reconcileFlat:()=>foreground(async()=>{if(busy)throw Error('Hay una operación en curso; esperá que termine antes de activar Automático.');const pending=journal.get();if(pending)throw Error('Hay un envío pendiente de verificar para '+pending.symbol+'. En Config. operaciones → Conexión Binance, pulsá Verificar última orden. No se repetirá el envío.');busy=true;try{return await reconcileFlat(await client.snapshot());}finally{busy=false;}}), leverageDiagnostics:()=>leverageLogs.get(), symbolSettings, executeManual:input=>foreground(()=>executeManual(input)), previewStrategy:input=>foreground(()=>previewStrategy(input)), submitStrategy:input=>foreground(()=>submitStrategy(input)), executeAutomatic:automaticEntry, verifyAutomaticReady:()=>foreground(async()=>{if(busy)throw Error('Hay una operación en curso.');busy=true;try{const account=await client.snapshot();checkAutomaticReady(account,true);return account;}finally{busy=false;}}), checkAutomaticReady, gridState:()=>grid?.list() || [], previewGrid:input=>gridCommand('preview',input), activateGrid:input=>gridCommand('activate',input?.token), controlGrid:input=>foreground(()=>gridCommand('control',input)),
+  return { simulationRisk, isPriorityBusy:()=>busy||manualWaiting||automaticWaiting>0, reconcileFlat:()=>foreground(async()=>{if(busy)throw Error('Hay una operación en curso; esperá que termine antes de activar Automático.');const pending=journal.get();if(pending)throw Error('Hay un envío pendiente de verificar para '+pending.symbol+'. En Config. operaciones → Conexión Binance, pulsá Verificar última orden. No se repetirá el envío.');busy=true;try{return await reconcileFlat(await client.snapshot());}finally{busy=false;}}), leverageDiagnostics:()=>leverageLogs.get(), symbolSettings, executeManual:input=>foreground(()=>executeManual(input)), previewStrategy:input=>foreground(()=>previewStrategy(input)), submitStrategy:input=>foreground(()=>submitStrategy(input)), executeAutomatic:automaticEntry, verifyAutomaticReady:()=>foreground(async()=>{if(busy)throw Error('Hay una operación en curso.');busy=true;try{const account=await client.snapshot();checkAutomaticReady(account,true);return account;}finally{busy=false;}}), checkAutomaticReady, gridState:()=>grid?.list() || [], previewGrid:input=>gridCommand('preview',input), activateGrid:input=>gridCommand('activate',input?.token), controlGrid:input=>foreground(()=>gridCommand('control',input)),
     runGrid:()=>maintenance(async()=>{if(!grid||busy||journal.get()||!grid.list().some(g=>!['FINISHED','CANCELED'].includes(g.status)))return;busy=true;try{await grid.tick();}finally{busy=false;}}),
     saveDca: input => previewDca(input, true), cancelDca: (input = {}) => {
       if (busy || journal.get()) throw Error('Primero verificá la operación pendiente.');

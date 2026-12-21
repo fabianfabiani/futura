@@ -1,3 +1,4 @@
+import {VisualProvider} from './VisualGrid';
 import PairLabel from './PairLabel';
 import SensitiveAmount,{BalanceEye} from './BalanceVisibility';
 import {IconButton,Tooltip,InputAdornment} from '@mui/material';
@@ -73,7 +74,7 @@ export default function Trading({ engine: suppliedEngine, orderPanel }) {
     .sort((a, b) => b.displayChange - a.displayChange)
     .slice(0, 35), [market, history, period, search]);
 
-  return <Box sx={{ display: 'grid', gap: .75 }}>
+  return <VisualProvider symbol={selectedSymbol} real={real} trading={trading} market={tick?.price} connected={status==='connected'&&!engine.blocked}><Box sx={{ display: 'grid', gap: .75 }}>
 
     <Paper sx={{position:'relative',px:1,py:.5,minHeight:layout.notice+8,display:'grid',gridTemplateColumns:{xs:'repeat(2,minmax(0,1fr))',lg:'155px 190px minmax(170px,.8fr) minmax(250px,1.4fr) auto'},gap:1,alignItems:'center'}}>
       <Box sx={{position:'absolute',right:6,top:0,display:'flex',gap:.25}}>{[[scannerOpen,setScannerOpen,'mercado'],[ticketOpen,setTicketOpen,'órdenes'],[activityOpen,setActivityOpen,'posiciones']].map(([open,setOpen,name])=><Tooltip key={name} title={(open?'Ocultar ':'Mostrar ')+name}><IconButton size="small" aria-label={(open?'Ocultar ':'Mostrar ')+name} aria-pressed={open} onClick={()=>setOpen(!open)} sx={{p:.65}}><Box component="span" sx={{width:6,height:6,borderRadius:'50%',bgcolor:open?'primary.main':'transparent',border:'1px solid',borderColor:open?'primary.main':'text.secondary'}}/></IconButton></Tooltip>)}</Box>
@@ -140,7 +141,7 @@ export default function Trading({ engine: suppliedEngine, orderPanel }) {
 
     <ResizeGrip label="Espacio entre herramientas y posiciones" value={layout.top} min={340} max={1000} onChange={resize('top')} />
     <Box aria-hidden={!activityOpen} inert={!activityOpen?'':undefined} sx={{display:'grid',gridTemplateRows:activityOpen?'1fr':'0fr',transition:'grid-template-rows 230ms ease','@media(prefers-reduced-motion: reduce)':{transition:'none'}}}><Box sx={{...hiddenPanel(activityOpen),minHeight:0,overflow:'hidden'}}><ActivityPanel engine={engine} /></Box></Box>
-  </Box>;
+  </Box></VisualProvider>;
 }
 
 

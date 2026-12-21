@@ -31,7 +31,9 @@ async function evaluate({client,inputs,account,config,side,leverage,validateQuan
  const total=await sizeBudget(client,account,contract,config.budget,undefined,context);
  let weight=S,part=S;
  if(config.grid)for(let i=0;i<config.grid.count;i++){part=part*n(config.grid.factor)/S;weight+=part;}
- const entryCap=text(n(total.budgetCap)*S/weight);
+ const visual=config.grid?.visual;
+ const entryCap=visual?visualEntryBudget(visual,leverage,commission.takerCommissionRate):text(n(total.budgetCap)*S/weight);
+ if(visual&&n(entryCap)>=n(total.budgetCap))throw Error('Distribución de importes inválida.');
  const sized=await sizeBudget(client,account,contract,{unit:'USDT',amount:entryCap},entryQuantityCap,context);
  validateQuantity(sized.quantity,contract.filters);
  const assessment=await assessEntry(client,account,contract,sized.quantity,'0',context);
@@ -51,7 +53,9 @@ async function evaluate({client,inputs,account,config,side,leverage,validateQuan
   if(n(costs.estimatedMargin)+2n*n(costs.estimatedFees)+n(assessment.margin)+2n*n(assessment.fee)>n(total.budgetCap))throw Error('El grid completo supera el presupuesto con comisiones.');
   return plan;
  };
- if(config.grid){
+ if(visual){
+  await checkPlan(visual.entry);
+ }else if(config.grid){
   await checkPlan(text(n(sized.quantity)*n(mark.markPrice)/S*n(config.grid.factor)/S));
   // The native ladder allocates the remaining budget after G1. Validate that
   // exact allocation too; rounding makes it differ from G1 * factor.
@@ -61,4 +65,8 @@ async function evaluate({client,inputs,account,config,side,leverage,validateQuan
  }
  return {leverage,limit:text(limit),exposure:text(exposure),budget:total.budgetCap,entryQuantity:sized.quantity,markPrice:mark.markPrice,entryAssessment:assessment};
 }
-module.exports={readInputs,evaluate,limitAt,bracketsFor};
+function visualEntryBudget(visual,leverage,fee){
+ const size=n(visual.entry),lev=BigInt(leverage);
+ return text((size+lev-1n)/lev+2n*((size*n(fee)+S-1n)/S));
+}
+module.exports={visualEntryBudget,readInputs,evaluate,limitAt,bracketsFor};

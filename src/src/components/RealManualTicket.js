@@ -1,3 +1,4 @@
+import {useVisualTicket} from './VisualGrid';
 import {manualProtectionSettings} from '../services/manualProtection';
 import GridPresetList from './GridPresetList';
 import {ticketStyle,ticketCard,ticketTabs} from './OrderTicketStyle';
@@ -22,7 +23,7 @@ export default function RealManualTicket({ engine, maxOpenPositions = 5 }) {
   const [withGrid,setWithGrid]=useDraft('withGrid',false),[gridCount,setGridCount]=useDraft('gridCount','4'),[gridStep,setGridStep]=useDraft('gridStep','0.5'),[gridFactor,setGridFactor]=useDraft('gridFactor','1.8');
   const [gridInitial,setGridInitial]=useDraft('gridInitial','1.8'),[gridMultiplier,setGridMultiplier]=useDraft('gridMultiplier','');
   useEffect(()=>{if(panel==='SINGLE'&&withGrid)setPanel('GRID');else if(panel==='GRID'&&!withGrid)setPanel('SINGLE');},[panel,withGrid,setPanel]);
-  const selectPanel=v=>{setPanel(v);if(v==='GRID'||v==='SINGLE')setWithGrid(v==='GRID');};
+  const selectPanel=v=>{if(busy)return;setPanel(v);if(v==='GRID'||v==='SINGLE')setWithGrid(v==='GRID');};
   const spacing=gridMultiplier!==''?{initialStepPercent:gridInitial,distanceMultiplier:gridMultiplier}:{};
   const [entryType,setEntryType]=useDraft(withGrid?'entryType':'singleEntryType','MARKET'),[limitPrice,setLimitPrice]=useDraft(engine.selectedSymbol+':limitPrice','');
   const [reducePercent,setReducePercent]=useDraft('reducePercent','25');
@@ -60,9 +61,8 @@ export default function RealManualTicket({ engine, maxOpenPositions = 5 }) {
   async function run(fn) {
     if (lock.current) return;
     lock.current = true; setBusy(true); setFieldIssue(null); setError(''); setMessage('');
-    const warning=setTimeout(()=>{if(mounted.current)setError('Binance todavía no confirmó el envío. Se está verificando su estado; no se repetirá la orden.');},15000);
-    try { await fn(); if(mounted.current)setError(previous=>previous.startsWith('Binance todavía')?'':previous); } catch(e) { if (mounted.current) setError(e.message); }
-    finally { clearTimeout(warning); lock.current = false; if (mounted.current) setBusy(false); }
+    try { await fn(); } catch(e) { if (mounted.current) setError(e.message); }
+    finally { visual.freeze?.(null);lock.current = false; if (mounted.current) setBusy(false); }
   }
   function receipt(result) {
     if(result?.appliedSettings){setEffectiveLeverage(result.appliedSettings.effectiveLeverage??result.appliedSettings.leverage);setLeverage(String(result.appliedSettings.requestedLeverage??result.appliedSettings.leverage));setMarginType(result.appliedSettings.marginType);}
@@ -71,15 +71,22 @@ export default function RealManualTicket({ engine, maxOpenPositions = 5 }) {
     setMessage(result ? (result.status==='FILLED'?'Entrada ejecutada.':result.status==='NEW'?'Orden aceptada por Binance.':'Solicitud verificada.') : 'No hay envíos pendientes de verificar.');
     if (result?.protectionError) setError(result.protectionError);
   }
+  const visual=useVisualTicket({entryType,limitPrice,unit,amount,leverage:Number(leverage||10),marginType,
+    gridOrders:Number(gridCount),factor:gridFactor,stepPercent:gridStep,...spacing,slEnabled,sl},withGrid,busy);
   const send = side => run(async () => {
+    const budget={unit:unit==='USDT'?'NOTIONAL':unit,amount};
+    if(visual.active&&(position||!visual.allowed(side==='BUY'?'LONG':'SHORT')))return;
+    const drawing=visual.active?visual.plan:null;
     
     if(entryType==='LIMIT'&&(!Number.isFinite(Number(limitPrice))||Number(limitPrice)<=0))throw Error('Ingresá el precio de la entrada límite.');
     if(position&&withGrid&&entryType==='LIMIT')throw Error('Para reentradas Grid elegí Mercado; Límite está disponible con Orden única.');
-    if(position){receipt(await engine.actions.adjustPosition({...position,availableForAdjustment:engine.account?.available},side,{unit,amount},{entryType,limitPrice,...(withGrid?{grid:{count:Number(gridCount),stepPercent:gridStep,factor:gridFactor,...spacing}}:{})}));return;}
+    if(position){receipt(await engine.actions.adjustPosition({...position,availableForAdjustment:engine.account?.available},side,budget,{entryType,limitPrice,...(withGrid?{grid:{count:Number(gridCount),stepPercent:gridStep,factor:gridFactor,...spacing}}:{})}));return;}
     const protection=checkedProtection();
     let requestedMargin=marginType;if(!requestedMargin&&readSymbolSettings)requestedMargin=(await readSymbolSettings({symbol:engine.selectedSymbol})).marginType;
-    const result = await engine.actions.executeManual({ symbol: engine.selectedSymbol, side, entryType, ...(entryType==='LIMIT'?{limitPrice}:{}), ...(requestedMargin?{settings:{leverage:Number(leverage||10),marginType:requestedMargin}}:{}), budget: { unit, amount }, ...(withGrid?{grid:{count:Number(gridCount)-1,stepPercent:gridStep,factor:gridFactor,...spacing},maxOpenPositions:Number(maxOpenPositions)}:{}),
+    if(drawing)visual.freeze(drawing);
+    const result = await engine.actions.executeManual({ symbol: engine.selectedSymbol, side, entryType, ...(entryType==='LIMIT'?{limitPrice:drawing?.limitPrice||limitPrice}:{}), ...(drawing?{visual:drawing.payload}:{}), ...(requestedMargin?{settings:{leverage:Number(leverage||10),marginType:requestedMargin}}:{}), budget, ...(withGrid?{grid:{count:Number(gridCount)-1,stepPercent:gridStep,factor:gridFactor,...spacing},maxOpenPositions:Number(maxOpenPositions)}:{}),
       protection });
+    if(drawing&&result&&!result.protectionError&&!result.entry?.protectionError){visual.exit();return;}
     receipt(result);
   });
   const ready = engine.capabilities.create && !busy;
@@ -97,7 +104,7 @@ export default function RealManualTicket({ engine, maxOpenPositions = 5 }) {
     setEntryType(v.entryType||'MARKET');setLimitPrice(v.limitPrice||'');
     if(v.leverage)setLeverage(v.leverage);if(v.marginType)setMarginType(v.marginType);setWithGrid(v.withGrid);setGridCount(v.gridCount);setGridStep(v.gridStep);setGridFactor(v.gridFactor);setGridInitial(v.gridInitial??'1.8');setGridMultiplier(v.gridMultiplier??'');setUnit(v.unit);setAmount(v.amount);setTp(v.tp);setSl(v.sl);setTpEnabled(v.tpEnabled!==false);setSlEnabled(v.slEnabled!==false);setTrailing(v.trailing);setActivation(v.activation);setCallback(v.callback);setSelected(name);setName(name);setPanel('GRID');
   };
-  const gridFields=<TicketGrid compact>{input('Órdenes',gridCount,setGridCount)}<GridDistanceFields compact step={gridStep} initial={gridInitial} multiplier={gridMultiplier} onStep={setGridStep} onInitial={setGridInitial} onMultiplier={setGridMultiplier} disabled={busy}/>{input('Factor de importe',gridFactor,setGridFactor)}</TicketGrid>;
+  const gridFields=<TicketGrid compact>{input('Órdenes',gridCount,setGridCount)}<GridDistanceFields compact step={gridStep} initial={gridInitial} multiplier={gridMultiplier} onStep={setGridStep} onInitial={setGridInitial} onMultiplier={setGridMultiplier} disabled={busy}/>{input('Factor de importe',gridFactor,setGridFactor)}{visual.controls}</TicketGrid>;
   const saveFields=<Box sx={{mt:.75,pt:.75,borderTop:1,borderColor:'divider',display:'flex',alignItems:'flex-end',gap:1}}><TextField fullWidth size="small" label="Nombre de plantilla" value={name} disabled={busy||!withGrid} onChange={e=>setName(e.target.value)}/><Button sx={{borderRadius:5,minWidth:85}} variant="contained" color="success" disabled={busy||!withGrid} onClick={savePreset}>Guardar</Button></Box>;
   return <Box data-testid="real-ticket" sx={ticketStyle}>
     <Box sx={{...ticketCard,flexShrink:0,maxHeight:'48%',overflowY:'auto'}}>
@@ -139,7 +146,7 @@ export default function RealManualTicket({ engine, maxOpenPositions = 5 }) {
       </Box>
     </Box>
     <Box sx={{...ticketCard,flexShrink:0,maxHeight:'35%',overflowY:'auto',display:'grid',gap:.75}}>
-      <TicketGrid compact><Button fullWidth variant="contained" disabled={!ready} color="success" onClick={()=>send('BUY')}>{busy?'Enviando…':'LONG'}</Button><Button fullWidth variant="contained" disabled={!ready} color="error" onClick={()=>send('SELL')}>{busy?'Enviando…':'SHORT'}</Button></TicketGrid>
+      <TicketGrid compact><Button fullWidth variant="contained" disabled={!ready||!visual.allowed('LONG')||(visual.active&&!!position)} color="success" onClick={()=>send('BUY')}>{busy?'Enviando…':visual.label('LONG')}</Button><Button fullWidth variant="contained" disabled={!ready||!visual.allowed('SHORT')||(visual.active&&!!position)} color="error" onClick={()=>send('SELL')}>{busy?'Enviando…':visual.label('SHORT')}</Button></TicketGrid>
       <Box sx={{display:'grid',gridTemplateColumns:'repeat(5,minmax(0,1fr))',gap:.4}}>{[25,50,75,100].map(n=><Button key={n} size="small" sx={{minWidth:0}} variant={Number(reducePercent)===n?'contained':'outlined'} disabled={busy||!position} onClick={()=>setReducePercent(String(n))}>{n}%</Button>)}<Button sx={{minWidth:0}} color="error" disabled={!ready||!position} onClick={()=>run(async()=>receipt(await engine.actions.reducePosition(position,reducePercent)))}>Cerrar</Button></Box>
     </Box>
   </Box>;

@@ -19,5 +19,5 @@ test('guardado no ejecuta; borrador y plantilla sobreviven sin tomar ajustes aut
   act(()=>root.unmount());root=createRoot(host);act(()=>root.render(<ManualTicket symbol="ETHUSDT" price={100} />));
   expect(field('Importe USDT').value).toBe('20');
   act(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='LONG').click());
-  expect(mockOpen).toHaveBeenCalledWith('LONG','ETHUSDT','MANUAL',expect.objectContaining({amount:20,amountUnit:'MARGIN',manualSettings:expect.objectContaining({gridEnabled:true,gridOrders:6})}));
+  expect(mockOpen).toHaveBeenCalledWith('LONG','ETHUSDT','MANUAL',expect.objectContaining({amount:20,amountUnit:'NOMINAL',manualSettings:expect.objectContaining({gridEnabled:true,gridOrders:6})}));
 });

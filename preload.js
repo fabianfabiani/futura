@@ -8,6 +8,7 @@ contextBridge.exposeInMainWorld('binanceDemo', Object.freeze({
   closedHistory: input => ipcRenderer.invoke('binance-demo:closedHistory', input),
   executeManual: input => ipcRenderer.invoke('binance-demo:executeManual', input),
   symbolSettings: input => ipcRenderer.invoke('binance-demo:symbolSettings', input),
+  simulationRisk: input => ipcRenderer.invoke('binance-demo:simulationRisk', input),
   previewStrategy: input => ipcRenderer.invoke('binance-demo:previewStrategy', input),
   submitStrategy: input => ipcRenderer.invoke('binance-demo:submitStrategy', input),
   automaticUpdate: input => ipcRenderer.invoke('binance-demo:automaticUpdate', input),

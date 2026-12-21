@@ -92,7 +92,7 @@ test('preload exposes no arbitrary channel, signing function or credentials', as
     require: () => ({ contextBridge: { exposeInMainWorld: (name, value) => { if(name==='binanceDemo')bridge = value; } },
       ipcRenderer: { invoke: async (...args) => { calls.push(args); } } })
   });
-  assert.deepEqual(Object.keys(bridge).sort(), ['activateGrid', 'automaticArm', 'automaticPulse', 'automaticSignal', 'automaticState', 'automaticStop', 'automaticUpdate', 'cancelChartOrder', 'cancelDca', 'closedHistory', 'config', 'controlGrid', 'credentialStatus', 'diagnose', 'executeManual', 'executions', 'gridState', 'monitor', 'moveProtection', 'onAccountChanged', 'onGridChanged', 'onMarkPrice', 'onOrderPlan', 'openOrders', 'preview', 'previewDca', 'previewGrid', 'previewStrategy', 'protect', 'reconcile', 'reviewClosures', 'saveCredentials', 'saveDca', 'snapshot', 'stopTrailing', 'submit', 'submitStrategy', 'symbolSettings', 'userStreamState']);
+  assert.deepEqual(Object.keys(bridge).sort(), ['activateGrid', 'automaticArm', 'automaticPulse', 'automaticSignal', 'automaticState', 'automaticStop', 'automaticUpdate', 'cancelChartOrder', 'cancelDca', 'closedHistory', 'config', 'controlGrid', 'credentialStatus', 'diagnose', 'executeManual', 'executions', 'gridState', 'monitor', 'moveProtection', 'onAccountChanged', 'onGridChanged', 'onMarkPrice', 'onOrderPlan', 'openOrders', 'preview', 'previewDca', 'previewGrid', 'previewStrategy', 'protect', 'reconcile', 'reviewClosures', 'saveCredentials', 'saveDca', 'simulationRisk', 'snapshot', 'stopTrailing', 'submit', 'submitStrategy', 'symbolSettings', 'userStreamState']);
   await bridge.submit({ symbol: 'BTCUSDT' });
   assert.equal(calls[0][0], 'binance-demo:submit');
 });

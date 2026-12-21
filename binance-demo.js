@@ -110,7 +110,7 @@ function createFuturesClient({ environment = 'DEMO', fetchImpl = globalThis.fetc
     onAuthenticated();
     return { environment, receivedAt: now(),
       totalMaintMargin: account.totalMaintMargin, totalMarginBalance: account.totalMarginBalance,
-      assets: account.assets.map(a => ({ asset: a.asset, walletBalance: a.walletBalance,
+      assets: account.assets.map(a => ({ asset: a.asset, walletBalance: a.walletBalance, crossWalletBalance:a.crossWalletBalance,
         availableBalance: a.availableBalance, unrealizedProfit: a.unrealizedProfit })),
       positions: positions.filter(p => Number(p.positionAmt) !== 0).map(p => ({
         symbol: p.symbol, positionSide: p.positionSide, quantity: p.positionAmt,
