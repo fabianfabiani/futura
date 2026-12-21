@@ -1,7 +1,7 @@
 import {useVisualTicket} from './VisualGrid';
 import {manualProtectionSettings} from '../services/manualProtection';
 import GridPresetList from './GridPresetList';
-import {ticketStyle,ticketCard,ticketTabs} from './OrderTicketStyle';
+import {ticketStyle,ticketCard,ticketTabs,ticketHeading,ticketMarginLabel,ticketShortcuts} from './OrderTicketStyle';
 import GridDistanceFields from './GridDistanceFields';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, Box, Button, FormControlLabel, Checkbox, Tabs, Tab, ToggleButton, ToggleButtonGroup, MenuItem, TextField, Typography } from '@mui/material';
@@ -35,7 +35,6 @@ export default function RealManualTicket({ engine, maxOpenPositions = 5 }) {
   const previousPanel=useRef(null);
   useEffect(()=>{if(panel==='SINGLE'&&!withGrid&&previousPanel.current!=='SINGLE'){setEntryType('MARKET');setUnit('USDT');}previousPanel.current=panel;},[panel,withGrid,setEntryType,setUnit]);
   const [settingsError,setSettingsError]=useState('');
-  const [effectiveLeverage,setEffectiveLeverage]=useState(null);
   const [fieldIssue,setFieldIssue]=useState(null);const protectionFields=useRef({});
   const [busy, setBusy] = useState(false), [error, setError] = useState(''), [message, setMessage] = useState('');
   const [presets,setPresets]=useState(loadPresets),[selected,setSelected]=useState(''),[name,setName]=useState('');
@@ -46,9 +45,9 @@ export default function RealManualTicket({ engine, maxOpenPositions = 5 }) {
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const readSymbolSettings=engine.queries.symbolSettings;
   useEffect(()=>{
-    let live=true;setEffectiveLeverage(null);
+    let live=true;
     if(engine.capabilities.create&&readSymbolSettings)readSymbolSettings({symbol:engine.selectedSymbol}).then(data=>{
-      if(live){setEffectiveLeverage(data.effectiveLeverage??data.leverage);setLeverage(previous=>previous||String(data.requestedLeverage??10));setMarginType(previous=>previous||data.marginType);}
+      if(live){setLeverage(previous=>previous||String(data.requestedLeverage??10));setMarginType(previous=>previous||data.marginType);}
     }).catch(e=>{if(live)setSettingsError(e.message);});
     return ()=>{live=false;};
   },[engine.selectedSymbol,engine.capabilities.create,readSymbolSettings,setLeverage,setMarginType]);
@@ -65,7 +64,7 @@ export default function RealManualTicket({ engine, maxOpenPositions = 5 }) {
     finally { visual.freeze?.(null);lock.current = false; if (mounted.current) setBusy(false); }
   }
   function receipt(result) {
-    if(result?.appliedSettings){setEffectiveLeverage(result.appliedSettings.effectiveLeverage??result.appliedSettings.leverage);setLeverage(String(result.appliedSettings.requestedLeverage??result.appliedSettings.leverage));setMarginType(result.appliedSettings.marginType);}
+    if(result?.appliedSettings){setLeverage(String(result.appliedSettings.requestedLeverage??result.appliedSettings.leverage));setMarginType(result.appliedSettings.marginType);}
     if(result?.entry){receipt(result.entry);return;}
     if (!mounted.current) return;
     setMessage(result ? (result.status==='FILLED'?'Entrada ejecutada.':result.status==='NEW'?'Orden aceptada por Binance.':'Solicitud verificada.') : 'No hay envíos pendientes de verificar.');
@@ -105,17 +104,17 @@ export default function RealManualTicket({ engine, maxOpenPositions = 5 }) {
     if(v.leverage)setLeverage(v.leverage);if(v.marginType)setMarginType(v.marginType);setWithGrid(v.withGrid);setGridCount(v.gridCount);setGridStep(v.gridStep);setGridFactor(v.gridFactor);setGridInitial(v.gridInitial??'1.8');setGridMultiplier(v.gridMultiplier??'');setUnit(v.unit);setAmount(v.amount);setTp(v.tp);setSl(v.sl);setTpEnabled(v.tpEnabled!==false);setSlEnabled(v.slEnabled!==false);setTrailing(v.trailing);setActivation(v.activation);setCallback(v.callback);setSelected(name);setName(name);setPanel('GRID');
   };
   const gridFields=<TicketGrid compact>{input('Órdenes',gridCount,setGridCount)}<GridDistanceFields compact step={gridStep} initial={gridInitial} multiplier={gridMultiplier} onStep={setGridStep} onInitial={setGridInitial} onMultiplier={setGridMultiplier} disabled={busy}/>{input('Factor de importe',gridFactor,setGridFactor)}{visual.controls}</TicketGrid>;
-  const saveFields=<Box sx={{mt:.75,pt:.75,borderTop:1,borderColor:'divider',display:'flex',alignItems:'flex-end',gap:1}}><TextField fullWidth size="small" label="Nombre de plantilla" value={name} disabled={busy||!withGrid} onChange={e=>setName(e.target.value)}/><Button sx={{borderRadius:5,minWidth:85}} variant="contained" color="success" disabled={busy||!withGrid} onClick={savePreset}>Guardar</Button></Box>;
+  const saveFields=<Box sx={{mt:.5,pt:.5,borderTop:1,borderColor:'divider',display:'flex',alignItems:'flex-end',gap:1}}><TextField fullWidth size="small" label="Nombre de plantilla" value={name} disabled={busy||!withGrid} onChange={e=>setName(e.target.value)}/><Button sx={{borderRadius:5,minWidth:85}} variant="contained" color="success" disabled={busy||!withGrid} onClick={savePreset}>Guardar</Button></Box>;
   return <Box data-testid="real-ticket" sx={ticketStyle}>
     <Box sx={{...ticketCard,flexShrink:0,maxHeight:'48%',overflowY:'auto'}}>
-    <Box sx={{display:'flex',justifyContent:'space-between',alignItems:'center',mb:.5}}><Typography variant="caption" color="primary">ENTRADA</Typography><Typography variant="caption" sx={{alignSelf:'flex-end',color:'success.main',bgcolor:'#12372c',px:1,borderRadius:4}}>{engine.selectedSymbol}</Typography></Box>
+    <Box sx={ticketHeading}><Typography variant="caption" color="primary">ENTRADA</Typography><Typography variant="caption" sx={{alignSelf:'flex-end',color:'success.main',bgcolor:'#12372c',px:1,borderRadius:4}}>{engine.selectedSymbol}</Typography></Box>
     <TicketGrid compact>
       <TextField select size="small" label="Tipo" value={entryType} disabled={busy} onChange={e=>setEntryType(e.target.value)}><MenuItem value="MARKET">Mercado</MenuItem><MenuItem value="LIMIT">Límite</MenuItem></TextField>
       <TextField select size="small" label="Importe en" value={unit} disabled={busy} onChange={e=>setUnit(e.target.value)}><MenuItem value="USDT">USDT</MenuItem><MenuItem value="PERCENT">% disponible</MenuItem></TextField>
       {(withGrid||unit==='PERCENT')&&input(unit==='PERCENT'?'Porcentaje':'Importe USDT',amount,setAmount)}
-      <TextField size="small" label="Apalancamiento máximo" helperText={effectiveLeverage?`Binance: ${position?.leverage??effectiveLeverage}x`:null} value={position?.leverage??leverage} placeholder="Cargando…" disabled={busy||!!position} onChange={change(setLeverage)} inputProps={{inputMode:'numeric'}} title={settingsError||'Se aplica al enviar una entrada'}/>
+      <TextField size="small" label="Apalancamiento máximo" value={position?.leverage??leverage} placeholder="Cargando…" disabled={busy||!!position} onChange={change(setLeverage)} inputProps={{inputMode:'numeric'}} title={settingsError||'Se aplica al enviar una entrada'}/>
     </TicketGrid>
-    <Typography variant="caption" sx={{display:'block',mt:.5}}>Margen</Typography><ToggleButtonGroup exclusive fullWidth size="small" value={position?.marginType??marginType} disabled={busy||!!position} onChange={(_,v)=>{if(v)setMarginType(v);}} sx={{'& .MuiToggleButton-root':{border:0,borderRadius:6,py:.25}}}><ToggleButton value="CROSSED">CROSS</ToggleButton><ToggleButton value="ISOLATED">ISOLATED</ToggleButton></ToggleButtonGroup>
+    <Typography variant="caption" sx={ticketMarginLabel}>Margen</Typography><ToggleButtonGroup exclusive fullWidth size="small" value={position?.marginType??marginType} disabled={busy||!!position} onChange={(_,v)=>{if(v)setMarginType(v);}} sx={{'& .MuiToggleButton-root':{border:0,borderRadius:6,py:.25}}}><ToggleButton value="CROSSED">CROSS</ToggleButton><ToggleButton value="ISOLATED">ISOLATED</ToggleButton></ToggleButtonGroup>
     </Box>
     <Tabs value={panel} onChange={(_,v)=>selectPanel(v)} variant="fullWidth" sx={ticketTabs}><Tab value="SINGLE" label="Orden única"/><Tab value="GRID" label="Grid"/><Tab value="PROTECTION" label="TP · Trailing · SL"/><Tab value="PRESETS" label="Plantillas"/></Tabs>
     <Box sx={{...ticketCard,flex:1,minHeight:0,overflowY:'auto',overflowX:'hidden'}}>
@@ -130,7 +129,7 @@ export default function RealManualTicket({ engine, maxOpenPositions = 5 }) {
           <TextField size="small" label="Take Profit (%)" inputRef={el=>{protectionFields.current.tp=el;}} error={fieldIssue?.field==='tp'} helperText={fieldIssue?.field==='tp'?fieldIssue.message:undefined} value={tpEnabled?tp:'0'} disabled={busy} onChange={e=>{const v=e.target.value.replace(',','.');setTp(v);setTpEnabled(v!=='0');if(fieldIssue?.field==='tp'){setFieldIssue(null);setError('');}}} inputProps={{inputMode:'decimal'}} title="TP fijo. 0 lo desactiva."/>
           <TextField size="small" label="Stop Loss (%)" inputRef={el=>{protectionFields.current.sl=el;}} error={fieldIssue?.field==='sl'} helperText={fieldIssue?.field==='sl'?fieldIssue.message:undefined} value={slEnabled?sl:'0'} disabled={busy} onChange={e=>{const v=e.target.value.replace(',','.');setSl(v);setSlEnabled(v!=='0');if(fieldIssue?.field==='sl'){setFieldIssue(null);setError('');}}} inputProps={{inputMode:'decimal'}} title="0 desactiva el Stop Loss."/>
         </TicketGrid>
-        <FormControlLabel sx={{my:.5}} label="Trailing TP" control={<Checkbox size="small" checked={trailing} disabled={busy} onChange={e=>setTrailing(e.target.checked)}/>}/>
+        <FormControlLabel sx={{my:0,'& .MuiCheckbox-root':{py:.4}}} label="Trailing TP" control={<Checkbox size="small" checked={trailing} disabled={busy} onChange={e=>setTrailing(e.target.checked)}/>}/>
         <TicketGrid compact>
         <TextField size="small" label="Activación trailing (%)" value={activation} disabled={busy||!trailing} onChange={change(setActivation)} inputProps={{inputMode:'decimal'}}/>
         <TextField size="small" label="Back (%)" inputRef={el=>{protectionFields.current.callback=el;}} error={fieldIssue?.field==='callback'} helperText={fieldIssue?.field==='callback'?fieldIssue.message:undefined} value={callback} disabled={busy||!trailing} onChange={change(setCallback)} inputProps={{inputMode:'decimal'}}/>
@@ -145,9 +144,9 @@ export default function RealManualTicket({ engine, maxOpenPositions = 5 }) {
         <Typography variant="caption" display="block">Seleccioná una plantilla para cargar su entrada, grid, TP, trailing y SL. Se guarda desde la pestaña Grid.</Typography>
       </Box>
     </Box>
-    <Box sx={{...ticketCard,flexShrink:0,maxHeight:'35%',overflowY:'auto',display:'grid',gap:.75}}>
+    <Box sx={{...ticketCard,flexShrink:0,maxHeight:'35%',overflowY:'auto',display:'grid',gap:.5,'& .MuiButton-fullWidth':{minHeight:32}}}>
       <TicketGrid compact><Button fullWidth variant="contained" disabled={!ready||!visual.allowed('LONG')||(visual.active&&!!position)} color="success" onClick={()=>send('BUY')}>{busy?'Enviando…':visual.label('LONG')}</Button><Button fullWidth variant="contained" disabled={!ready||!visual.allowed('SHORT')||(visual.active&&!!position)} color="error" onClick={()=>send('SELL')}>{busy?'Enviando…':visual.label('SHORT')}</Button></TicketGrid>
-      <Box sx={{display:'grid',gridTemplateColumns:'repeat(5,minmax(0,1fr))',gap:.4}}>{[25,50,75,100].map(n=><Button key={n} size="small" sx={{minWidth:0}} variant={Number(reducePercent)===n?'contained':'outlined'} disabled={busy||!position} onClick={()=>setReducePercent(String(n))}>{n}%</Button>)}<Button sx={{minWidth:0}} color="error" disabled={!ready||!position} onClick={()=>run(async()=>receipt(await engine.actions.reducePosition(position,reducePercent)))}>Cerrar</Button></Box>
+      <Box sx={ticketShortcuts}>{[25,50,75,100].map(n=><Button key={n} size="small" variant={Number(reducePercent)===n?'contained':'outlined'} disabled={busy||!position} onClick={()=>setReducePercent(String(n))}>{n}%</Button>)}<Button size="small" color="error" disabled={!ready||!position} onClick={()=>run(async()=>receipt(await engine.actions.reducePosition(position,reducePercent)))}>Cerrar</Button></Box>
     </Box>
   </Box>;
 }

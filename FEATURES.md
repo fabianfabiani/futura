@@ -599,3 +599,8 @@ La línea TRAIL aparece únicamente cuando el motor ya sigue el precio y el stop
 - El botón Simular dibuja el grid en rosa. G1 a mercado sigue la cotización. Las reentradas que se arrastran quedan fijas. Cada etiqueta permite excluir o eliminar un nivel y Restablecer recupera la distribución.
 - El cuadro muestra siete valores. Los objetivos de distancia a liquidación son independientes por dirección. El cálculo REAL usa la cuenta y los tramos del contrato. Los datos ausentes quedan sin estimar.
 - La ejecución conserva las reentradas seleccionadas aunque Binance tarde en responder. El motor vuelve a validar saldo, contrato, niveles, apalancamiento, protecciones y estado de la posición antes del envío.
+
+## 1.3.68 — Panel de operación compacto
+
+- Operar aprovecha más altura para los campos de Grid, TP, trailing y SL. Se redujeron el encabezado, los campos, las pestañas y la fila de porcentajes de cierre.
+- En REAL se quitó la segunda línea de apalancamiento debajo del campo. Se conserva el valor elegido para cada par y la comprobación del apalancamiento efectivo al enviar.
