@@ -5,12 +5,18 @@ import { targetPnl, distancePercent } from '../services/orderDetails';
 
 export function chartLevels(position) {
   if (!position) return [];
-  const changes=position.pendingConfiguration||[];
+  const changes=(position.pendingConfiguration||[]).filter(c=>c.kind!=='TRAILING');
   const failed=!!position.configurationFailure;
+  // Only render the stop the engine is actually tracking, never its activation threshold.
+  const trail=position.trailingState;
+  const active=trail?['ACTIVE','TRIGGERED','CLOSING'].includes(trail.status):position.trailingActive;
+  const stop=Number(trail?.stopPrice??position.trailingStopPrice);
+  const showTrail=active&&Number.isFinite(stop)&&targetPnl(position,stop)>0
+    &&(position.currentPrice==null||targetPnl(position,position.currentPrice)>0);
   return [
     ...changes.filter(c=>c.enabled).map((c,i)=>({
-      id:'config:'+i,kind:'PREVIEW',label:(c.kind==='TRAILING'?'TRAIL':c.kind)+(failed?' · sin confirmar':' · pendiente'),
-      price:c.kind==='TRAILING'?position.averagePrice*(1+(position.side==='SHORT'?-1:1)*Number(c.activationPercent)/100):Number(c.price),
+      id:'config:'+i,kind:'PREVIEW',label:c.kind+(failed?' · sin confirmar':' · pendiente'),
+      price:Number(c.price),
       color:failed?'#ef5350':'#ffb74d'
     })),
     ...(position.provisionalLevels||[]).filter(l=>!(position.grid||[]).some(g=>'G'+g.index===l.label)&&!(l.label==='G1'&&position.averagePrice>0)&&!(position.orders||[]).some(o=>l.label==='TP'?/TAKE_PROFIT/.test(o.type):l.label==='SL'&&/STOP/.test(o.type))).map(l=>({id:'preview:'+l.label,kind:'PREVIEW',label:l.label+' · previsto',price:Number(l.price),quantity:Number(l.quantity)||null,color:l.label==='G1'?'#42a5f5':'#ffb74d',editable:false})),
@@ -19,11 +25,7 @@ export function chartLevels(position) {
     { id: 'TP', kind: 'TP', label: 'TP', price: position.tpPrice, color: '#0ecb81' },
     { id: 'SL', kind: 'SL', label: 'SL', price: position.slPrice, color: '#f6465d' },
     ...(position.orders || []).map(o => ({ id: o.id, clientAlgoId:o.clientAlgoId, kind: o.editableProtection || 'ORDER', editable: !!o.editableProtection && Number(o.priceTick)>0, tickSize:o.priceTick, label: /TAKE_PROFIT/.test(o.type) ? 'TP' : /STOP/.test(o.type) ? 'SL' : o.type, price: Number(o.triggerPrice) || Number(o.price), quantity: Number(o.quantity), color: '#ffb74d' })),
-    ...(position.trailingState?.status==='WAITING'&&!changes.some(c=>c.kind==='TRAILING')?[{
-      id:'TRAIL-WAIT',kind:'TRAIL',label:'TRAIL · activación',color:'#bb86fc',
-      price:position.averagePrice*(1+(position.side==='SHORT'?-1:1)*Number(position.trailingState.activationPercent??position.trailingState.tpPercent)/100)
-    }]:[]),
-    ...(position.trailingActive&&!changes.some(c=>c.kind==='TRAILING') ? [{ id: 'TRAIL', kind: 'TRAIL', label: 'TRAIL', price: position.trailingStopPrice, color: '#bb86fc' }] : []),
+    ...(showTrail ? [{ id: 'TRAIL', kind: 'TRAIL', label: 'TRAIL', price: stop, color: '#bb86fc' }] : []),
     ...(position.grid || []).filter(o => o.status === 'PENDING').map(o => ({ id: o.id, clientAlgoId:o.clientAlgoId, kind: 'GRID', editable:Number(o.priceTick)>0,tickSize:o.priceTick, label: o.kind === 'ENTRY' ? 'ENT' : `G${o.index}${o.local ? " local" : ""}`, price: o.price, quantity: o.quantity ?? o.notional / o.price, color: '#ffb74d' }))
   ].filter(level => Number(level.price) > 0);
 }

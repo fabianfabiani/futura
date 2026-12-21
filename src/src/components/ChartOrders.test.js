@@ -116,3 +116,52 @@ test('dense labels stay separated within pane and overflow into another lane',()
 test('compact order displays distance and quantity without redundant price',()=>{
  expect(compactOrderLabel({label:'G2',kind:'GRID',price:102,quantity:7},100,{})).toBe('G2 | +2.00% | 7');
 });
+
+test('waiting or pending trailing never draws an activation level alongside TP and SL',()=>{
+ const p={side:'LONG',averagePrice:0.0856,currentPrice:0.0834,quantity:24715,
+  trailingState:{status:'WAITING',activationPercent:'0.65'},tpPrice:0.0864,slPrice:0.075};
+ const trail={kind:'TRAILING',enabled:true,activationPercent:'0.65'};
+ for(const extra of [{},{pendingConfiguration:[trail]},{pendingConfiguration:[trail],configurationFailure:'timeout'},
+   {trailingActive:true,trailingStopPrice:0.086,currentPrice:0.089}]){
+  expect(chartLevels({...p,...extra}).map(l=>l.label)).toEqual(['PROM','TP','SL']);
+ }
+ const labels=chartLevels({...p,pendingConfiguration:[trail,{kind:'TP',price:'0.09',enabled:true}]}).map(l=>l.label);
+ expect(labels).toContain('TP · pendiente');
+ expect(labels.some(l=>l.startsWith('TRAIL'))).toBe(false);
+});
+test.each([['LONG',102,101],['SHORT',98,99]])('only a profitable %s stop tracks the engine after activation',(side,mark,stop)=>{
+ const p={side,quantity:2,averagePrice:100,currentPrice:mark,trailingActive:true,trailingStopPrice:stop};
+ const trail=pos=>chartLevels(pos).filter(l=>l.kind==='TRAIL');
+ expect(trail(p)).toMatchObject([{price:stop}]);
+ const state={status:'ACTIVE',stopPrice:String(stop),activationPercent:'0.65'};
+ expect(trail({...p,trailingState:state})).toMatchObject([{price:stop}]);
+ expect(trail({...p,trailingState:{...state,status:'STOPPED'}})).toEqual([]);
+ expect(trail({...p,trailingStopPrice:100})).toEqual([]);
+ expect(trail({...p,currentPrice:200-mark})).toEqual([]);
+ expect(trail({...p,takerCommissionRate:0.001,openCommissionUsdt:2})).toEqual([]);
+});
+
+test('REAL chart adds the stop only on activation and removes it when rearmed',()=>{
+ global.IS_REACT_ACT_ENVIRONMENT=true;
+ const raf=global.requestAnimationFrame,cancel=global.cancelAnimationFrame;
+ let frame;
+ global.requestAnimationFrame=fn=>{frame=fn;return 1;};
+ global.cancelAnimationFrame=()=>{};
+ const host=document.createElement('div'),root=createRoot(host);
+ const api={current:{chart:{panes:()=>[{getHeight:()=>200}],priceScale:()=>({width:()=>70})},candle:{priceToCoordinate:p=>p*1000}}};
+ const render=(status,currentPrice)=>{
+  const position={id:'SKYAIUSDT:BOTH',side:'LONG',averagePrice:.0856,currentPrice,quantity:24715,
+   orders:[{id:'fixed',type:'TAKE_PROFIT_MARKET',triggerPrice:'.0864'}],
+   trailingState:{status,activationPercent:'0.65',stopPrice:status==='ACTIVE'?'.08615':null}};
+  act(()=>root.render(<ChartOrders api={api} position={position} real readOnly live/>));
+  act(()=>frame());
+  expect(host.textContent).toContain('TP');
+ };
+ try{
+  render('WAITING',.0834);expect(host.textContent).not.toContain('TRAIL');
+  render('ACTIVE',.0862);expect(host.textContent).toContain('TRAIL');
+  render('WAITING',.0858);expect(host.textContent).not.toContain('TRAIL');
+ }finally{
+  act(()=>root.unmount());global.requestAnimationFrame=raf;global.cancelAnimationFrame=cancel;
+ }
+});

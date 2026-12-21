@@ -583,3 +583,6 @@ Al cambiar una protección externa desde Configurar se comprueba la posición y 
 
 ## 1.3.64 — Primer TP y confirmación de protecciones
 El editor utiliza el paso de precio del contrato incluso si todavía no hay órdenes. Muestra el precio calculado para objetivos en USDT o porcentaje y valida los precios manuales. Si la lista de Binance tarda en incluir un TP o SL reciente, la app consulta su identificador sin volver a enviarlo. Los cambios de cotización no invalidan el ajuste. Se conservan hasta 20 diagnósticos locales de errores de configuración con fecha, categoría y códigos, sin claves ni importes.
+
+## 1.3.65 — Trailing en el gráfico
+La línea TRAIL aparece únicamente cuando el motor ya sigue el precio y el stop protege una ganancia estimada. El umbral de activación permanece en Configurar. Guardar un ajuste pendiente no dibuja una línea de activación.
