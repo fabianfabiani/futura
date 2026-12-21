@@ -206,7 +206,27 @@ export function MarketProvider({ children }) {
         retryTimer = setTimeout(initialize, Math.max(10000, error.retryAfterMs || 0));
       }
     };
-    initialize();
+    // Refresh the allowlist independently of announcements. Only normal market
+    // ticks enter the scanner, never price history or events from RADAR.
+    let refreshing=false,lastForced=0;
+    const refreshSymbols=async force=>{
+      if(!live||refreshing||!activeSymbols.current.size||!binance.getContractRules)return;
+      if(force&&Date.now()-lastForced<10000)return;
+      if(force)lastForced=Date.now();
+      refreshing=true;
+      try{
+        const info=await binance.getContractRules(force);
+        if(!live)return;
+        const next=new Set(info.symbols.filter(s=>s.quoteAsset==='USDT'&&s.contractType==='PERPETUAL'&&s.status==='TRADING').map(s=>s.symbol));
+        if(!next.size)return;
+        for(const symbol of activeSymbols.current)if(!next.has(symbol))delete marketRef.current[symbol];
+        activeSymbols.current=next;
+        localStorage.setItem('fs-active-symbols',JSON.stringify({symbols:[...next],at:Date.now()}));
+      }catch{/* Retain the last verified set during network outages. */}finally{refreshing=false;}
+    };
+    const off=window.futuraRadar?.listen(({type,value})=>{if(type==='refresh'&&!activeSymbols.current.has(value))void refreshSymbols(true);});
+    const metadataTimer=setInterval(()=>void refreshSymbols(false),60000);
+    initialize().then(()=>refreshSymbols(false));
     const publishTimer = setInterval(() => {
       setMarket({ ...marketRef.current });
       setLastUpdate(lastTick.current);
@@ -217,7 +237,7 @@ export function MarketProvider({ children }) {
       controller.abort();
       clearTimeout(retryTimer);
       clearTimeout(historyTimer);
-      clearInterval(publishTimer);
+      clearInterval(publishTimer);clearInterval(metadataTimer);off?.();
       scanner.dispose();exclusive.dispose();scannerRef.current=null;
       binance.disconnect();
       retryHistoryRef.current = () => {};

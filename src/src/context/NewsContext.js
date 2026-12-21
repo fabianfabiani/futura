@@ -5,7 +5,7 @@ import {watchVoice} from '../services/voiceActivity';
 const Context=createContext(null);
 function stored(key,fallback){try{return JSON.parse(localStorage.getItem(key))??fallback;}catch{return fallback;}}
 export function NewsProvider({children}){
- const [settings,setSettingsState]=useState(()=>({...NEWS_DEFAULTS,...stored('fs-news-settings',{})})),[items,setItems]=useState([]),[error,setError]=useState(''),[speaking,setSpeaking]=useState(false);
+ const [settings,setSettingsState]=useState(()=>{const previous=stored('fs-news-settings',{});return {...NEWS_DEFAULTS,...previous,radar:previous.radar||{voice:previous.binanceVoice!==false}};}),[items,setItems]=useState([]),[error,setError]=useState(''),[speaking,setSpeaking]=useState(false);
  const setSettings=value=>{const next=typeof value==='function'?value(settings):value;localStorage.setItem('fs-news-settings',JSON.stringify(next));setSettingsState(next);};
  const pauseSeconds=useRef(settings.speechPauseSeconds??6);pauseSeconds.current=settings.speechPauseSeconds??6;
  const player=useRef({generation:0}),seen=useRef(new Set(stored('fs-news-seen',[]))),initial=useRef(true);
@@ -34,7 +34,7 @@ export function NewsProvider({children}){
   while(q.version===version&&q.items.length){
    if(Date.now()<(q.nextAt||0)){await wait(q.nextAt-Date.now());if(q.version!==version)return;continue;}
    if(alertSound.pending.size||Date.now()<(player.current.priorityUntil||0)){setSpeaking(true);await wait(300);continue;}
-   const current=q.items[0];const done=await playRef.current(current.item,current.mode,current.preview);
+   const current=q.items[0];if(current.item.expires<Date.now()){q.items.shift();continue;}const done=await playRef.current(current.item,current.mode,current.preview);
    if(q.version!==version)return;if(done){q.items.shift();q.nextAt=Date.now()+Math.max(0,Math.min(120,Number(pauseSeconds.current)))*1000;}else await new Promise(r=>setTimeout(r,300));
   }
   if(q.version===version){q.running=false;setSpeaking(false);}
@@ -55,6 +55,6 @@ export function NewsProvider({children}){
  }catch(e){if(!disposed)setError(e.message);}finally{busy=false;}};
  poll();const timer=setInterval(poll,([2,5,15].includes(Number(minutes))?Number(minutes):5)*60000);return ()=>{disposed=true;clearInterval(timer);};
  },[enabled,minutes,crypto,fed,voice]);
- return <Context.Provider value={{settings,setSettings,items,error,speaking,speak,speakAll,stop}}>{children}</Context.Provider>;
+ return <Context.Provider value={{settings,setSettings,items,error,speaking,speak,speakAll,enqueue,stop}}>{children}</Context.Provider>;
 }
 export const useNews=()=>useContext(Context);

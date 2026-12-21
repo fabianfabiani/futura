@@ -1,6 +1,7 @@
 import CelebrationSettings from './CelebrationSettings';
 import EmailSettings from './EmailSettings';
 import TelegramSettings from './TelegramSettings';
+import {RadarSettings} from './RadarBridge';
 import AnnouncementSettings from './AnnouncementSettings';
 import BacktestStorage from './BacktestStorage';
 import {THEMES} from '../services/appearance';
@@ -119,7 +120,7 @@ export default function OperationsSettings({active=true}){
         {soundMessage && <Typography variant="caption">{soundMessage}</Typography>}
       </Box>
 
- </Box></Paper></Box><Box className="config-section" hidden={section!=='Noticias y anuncios'}><Paper sx={card}><NewsSettings draft={newsDraft} onDraft={setNewsDraft}/><AnnouncementSettings draft={newsDraft} onDraft={setNewsDraft}/></Paper></Box>
+ </Box></Paper></Box><Box className="config-section" hidden={section!=='Noticias y anuncios'}><Paper sx={card}><NewsSettings draft={newsDraft} onDraft={setNewsDraft}/><AnnouncementSettings draft={newsDraft} onDraft={setNewsDraft}/><RadarSettings draft={newsDraft} onDraft={setNewsDraft}/></Paper></Box>
  <Box className="config-section" hidden={section!=='Fuentes'}><Paper sx={card}><CelebrationSettings commitRef={celebrationSave} onDirty={setCelebrationDirty}/></Paper></Box>
  <Box className="config-section" hidden={section!=='Email'}><Paper sx={card}><EmailSettings commitRef={emailSave} onDirty={setEmailDirty} active={active&&section==='Email'}/></Paper></Box>
  <Box className="config-section" hidden={section!=='Telegram'}><Paper sx={card}><TelegramSettings commitRef={telegramSave} onDirty={setTelegramDirty} active={active&&section==='Telegram'}/></Paper></Box>

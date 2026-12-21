@@ -604,3 +604,11 @@ La línea TRAIL aparece únicamente cuando el motor ya sigue el precio y el stop
 
 - Operar aprovecha más altura para los campos de Grid, TP, trailing y SL. Se redujeron el encabezado, los campos, las pestañas y la fila de porcentajes de cierre.
 - En REAL se quitó la segunda línea de apalancamiento debajo del campo. Se conserva el valor elegido para cada par y la comprobación del apalancamiento efectivo al enviar.
+
+## 1.3.69 — Radar y estadísticas gráficas
+
+- Radar reúne futuros USDT y USDC, Spot y Pre-Market, avisos, agenda, riesgos sobre posiciones y órdenes, observación y seguimiento. Backtesting de eventos queda como explicación. Los acontecimientos no generan órdenes.
+- El catálogo de futuros públicos recupera altas disponibles de los últimos 180 días. Sin anuncio, la etiqueta «Contrato» deja abierta la modalidad original. Los anuncios en vivo requieren credenciales ya configuradas y no garantizan cobertura durante desconexiones.
+- Ventanas de 5 minutos a 7 días, distribuciones de máximos, tiempo al máximo, retroceso posterior conservador y variación al cierre, con filtros, selección y CSV. Solo cuentan ventanas cubiertas desde la hora programada o de alta. Las velas de segundos requieren observación en vivo. El primer día usa velas de 1 min y los siguientes usan 15 min.
+- Configuración → Noticias y anuncios permite ajustar recordatorios, correo local opcional, voz, seguimiento y retención. Se respetan silencios previos. Los avisos de retroceso requieren observación continua de la apertura. La cola de correo evita reenviar automáticamente entregas de estado incierto y el registro es local a la PC.
+- El escáner actualiza su catálogo de contratos operables durante la sesión. Mantiene sus condiciones de señal y ejecución.

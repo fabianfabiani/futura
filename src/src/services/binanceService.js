@@ -88,9 +88,9 @@ export class BinanceService {
     return symbols;
   }
 
-  async getContractRules() {
+  async getContractRules(force=false) {
     const age = Date.now() - (this.contractRules?.at || 0);
-    if (this.contractRules && age >= 0 && age < 60000) return this.contractRules;
+    if (!force && this.contractRules && age >= 0 && age < 60000) return this.contractRules;
     if (!this.contractRulesRequest) {
       this.contractRulesRequest = this.json('/fapi/v1/exchangeInfo').then(info => {
         if (!Array.isArray(info.symbols) || !info.symbols.length) throw Error('Respuesta de contratos inválida.');

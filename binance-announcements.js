@@ -24,6 +24,6 @@ function createAnnouncements({credentials,Socket,store,now=Date.now}){
   current.on('error',()=>{if(epoch===generation)status='Anuncios sin conexión. Revisá conectividad y acceso API; las operaciones son independientes.';});
   current.on('close',()=>{if(epoch!==generation)return;clearInterval(ping);clearTimeout(renew);status='Reconectando anuncios';timer=setTimeout(connect,30000);});
  }catch{status='Anuncios no disponibles: falta acceso autenticado. Podés abrir la página oficial.';timer=setTimeout(connect,60000);}}
- return {state,configure(input){preferences=input||{};const next=!!(input?.visible||input?.voice);if(next!==enabled){enabled=next;if(enabled)connect();else{stop();status='Desactivado';}}return state();},seen(id){items=items.map(r=>r.id===id?{...r,seen:true}:r);store.set('announcements',items);return state();},subscribe(fn){listeners.add(fn);return()=>listeners.delete(fn);},dispose(){enabled=false;stop();}};
+ return {state,configure(input){preferences=input||{};const next=!!(input?.visible||input?.voice||input?.radar?.enabled);if(next!==enabled){enabled=next;if(enabled)connect();else{stop();status='Desactivado';}}return state();},seen(id){items=items.map(r=>r.id===id?{...r,seen:true}:r);store.set('announcements',items);return state();},subscribe(fn){listeners.add(fn);return()=>listeners.delete(fn);},dispose(){enabled=false;stop();}};
 }
 module.exports={OFFICIAL,parseAnnouncement,createAnnouncements};

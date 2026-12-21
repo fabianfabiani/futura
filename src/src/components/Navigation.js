@@ -1,3 +1,4 @@
+import {RadarBadge} from './RadarBridge';
 import ScannerStatus from './ScannerStatus';
 import {VolatilityLights} from './VolatilityWatch';
 import RealAutomaticButton from './RealAutomaticButton';
@@ -19,7 +20,7 @@ export default function Navigation() {
     {window.futuraInformation&&<Box sx={{height:30,display:'flex',alignItems:'center',px:2,pr:'140px',WebkitAppRegion:'drag'}}><Typography variant="caption">FuturaSignals</Typography></Box>}<Toolbar variant="dense" sx={{ flexWrap: 'wrap', gap: 1, py: .5 }}>
       <Typography sx={{ mr: 1, color: 'primary.main', fontWeight: 800 }}>FuturaSignals</Typography>
       <Box component="nav" aria-label="Secciones" sx={{ display: 'flex', gap: .5, flexGrow: 0, flexWrap: 'wrap' }}>
-        {[['/', 'Operar'], ['/alerts', 'Alertas'], ['/statistics', 'Estadísticas'], ['/missed-alerts', 'Alertas no ejecutadas'], ['/alert-settings', 'Config. alertas'], ['/operation-settings', 'Configuración'], ['/backtesting', 'Backtesting'], ['/markets', 'Mercados'], ['/help', 'Ayuda']].map(([path, label]) =>
+        {[['/', 'Operar'], ['/alerts', 'Alertas'], ['/statistics', 'Estadísticas'], ['/missed-alerts', 'Alertas no ejecutadas'], ['/alert-settings', 'Config. alertas'], ['/operation-settings', 'Configuración'], ['/backtesting', 'Backtesting'], ['/markets', 'Mercados'], ['/radar', <RadarBadge/>], ['/help', 'Ayuda']].map(([path, label]) =>
           <Button key={path} color="inherit" component={NavLink} end to={path} sx={theme => ({ textTransform: 'none', fontSize: 13,
             '&.active': { bgcolor: alpha(theme.palette.primary.main, .16), color: 'primary.main', boxShadow: `inset 0 -2px ${theme.palette.primary.main}` }
           })}>{label}</Button>)}

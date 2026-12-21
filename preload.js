@@ -58,3 +58,7 @@ contextBridge.exposeInMainWorld('futuraEmail',Object.freeze(Object.fromEntries([
 contextBridge.exposeInMainWorld('futuraCelebrations',Object.freeze({...Object.fromEntries(['state','pick','save','url','clip'].map(method=>[method,input=>ipcRenderer.invoke('futura-celebrations:'+method,input)])),onClosed:callback=>{const listen=(_,e)=>callback(e);ipcRenderer.on('futura-celebrations:closed',listen);return()=>ipcRenderer.removeListener('futura-celebrations:closed',listen);}}));
 
 contextBridge.exposeInMainWorld('futuraIcons',Object.freeze({get:symbol=>ipcRenderer.invoke('futura-icons:get',symbol)}));
+contextBridge.exposeInMainWorld('futuraRadar',Object.freeze({
+ control:(type,value)=>ipcRenderer.invoke('futura-information:radar',type,value),
+ listen:fn=>{const listener=(_,event)=>fn(event);ipcRenderer.on('radar:event',listener);return()=>ipcRenderer.removeListener('radar:event',listener);}
+}));

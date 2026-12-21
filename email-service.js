@@ -12,6 +12,21 @@ function createEmail({store,safeStorage,transport=options=>require('nodemailer')
  function record(e,status){history=[{id:e.id,symbol:e.symbol,time:now(),eventAt:e.time,delayMs:now()-e.time,status},...history.filter(r=>r.id!==e.id)].slice(0,2000);persist();}
  async function drain(){if(running)return;running=true;try{while(queue.length){const e=queue.shift(),epoch=generation;if(!config.enabled||!config.levels[e.level-1]||now()-e.time>120000){record(e,'OMITIDO: aviso vencido o desactivado');continue;}record(e,'ENVIANDO');let mail;try{mail=client(config,password());await mail.sendMail({from:config.sender,to:config.recipient,subject:`FuturaSignals · ${e.symbol} · Volatilidad nivel ${e.level}`,text:`Alta volatilidad · Nivel ${e.level}\nPar: ${e.symbol}\nVariación: ${Number(e.change).toFixed(2)}%\nVentana: ${e.windowMinutes} minutos\n${new Date(e.time).toLocaleString('es-AR',{timeZone:'America/Argentina/Buenos_Aires'})}\nAviso informativo; no confirma una orden.`});record(e,'ACEPTADO POR GMAIL');}catch{record(e,'SIN CONFIRMACIÓN: revisá Gmail; no se reenvía automáticamente');}finally{mail?.close?.();}if(epoch!==generation)break;}}catch{queue=[];}finally{running=false;}}
  function publish(e){if(!config.enabled||!e||e.kind!=='VOLATILITY'||!Number.isFinite(e.time)||e.time<born||e.time>now()+5000||now()-e.time>120000||typeof e.id!=='string'||e.id.length>220||!/^[\p{L}\p{N}]{1,40}USDT$/u.test(e.symbol)||!Number.isFinite(e.change)||!(e.windowMinutes>0)||![1,2,3].includes(e.level)||!config.levels[e.level-1]||history.some(r=>r.id===e.id)||queue.some(r=>r.id===e.id))return false;if(queue.length>=100){record(e,'OMITIDO: cola de email llena');return false;}queue.push({...e});setImmediate(()=>void drain());return true;}
- return {state,save,verify,publish,dispose(){generation++;queue=[];}};
+ async function radar(e){
+  if(!config.enabled||!saved.password)return 'Gmail desactivado';
+  if(history.some(r=>r.id===e.id))return 'Ya procesado';
+  if(now()-e.time>120000)return 'Aviso vencido';
+  const format=t=>new Date(t).toLocaleString('es-AR',{timeZone:'America/Argentina/Buenos_Aires'});
+  const text=[e.title,e.at?'Fecha prevista (Argentina) · '+format(e.at):'',e.restricted?'Restricciones desde '+format(e.restricted):'',e.leverage?'Apalancamiento anunciado · '+e.leverage+'x':'',e.url||''].filter(Boolean).join('\n');
+  const escaped=text.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
+  record(e,'ENVIANDO');
+  let mail;
+  try{
+   mail=client(config,password());
+   await mail.sendMail({from:config.sender,to:config.recipient,subject:'FuturaSignals · RADAR · '+e.title,text,html:'<div style="background:#10213a;color:#eef3f8;padding:24px;font:16px Arial"><b style="color:#4abaff">FuturaSignals · RADAR</b><p>'+escaped.replaceAll('\n','<br>')+'</p></div>'});
+   record(e,'ACEPTADO POR GMAIL');return 'Aceptado por Gmail';
+  }catch{record(e,'SIN CONFIRMACIÓN');return 'Sin confirmación de Gmail';}finally{mail?.close?.();}
+ }
+ return {state,save,verify,publish,radar,dispose(){generation++;queue=[];}};
 }
 module.exports={configuration,createEmail};

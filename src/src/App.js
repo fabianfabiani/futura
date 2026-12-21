@@ -11,6 +11,8 @@ import {AutomaticTradingProvider} from './context/AutomaticTradingContext';
 import {NewsProvider} from './context/NewsContext';
 import Navigation from './components/Navigation';
 import {VolatilityWatchProvider} from './context/VolatilityWatchContext';
+import Radar from './components/Radar';
+import {RadarBridge} from './components/RadarBridge';
 import Markets from './components/Markets';
 import {AnnouncementsProvider} from './context/AnnouncementsContext';
 import {palette} from './services/appearance';
@@ -43,12 +45,13 @@ function Workspace() {
     palette: palette(preview||settings.appearanceTheme||'classic',real),
     shape: { borderRadius: (preview||settings.appearanceTheme)==='terminal'?0:8 }, typography: { fontFamily: (preview||settings.appearanceTheme)==='terminal'?'Consolas, Courier New, monospace':'Inter, Segoe UI, Roboto, Arial, sans-serif' }
   }), [real,preview,settings.appearanceTheme]);
-  return <ThemeProvider theme={theme}><CssBaseline /><HashRouter><NewsProvider><AnnouncementsProvider><VolatilityWatchProvider><TelegramBridge/><CelebrationBridge/><SessionAnnouncements/><BacktestCompletionVoice/><StartupIntro/><Navigation />
+  return <ThemeProvider theme={theme}><CssBaseline /><HashRouter><NewsProvider><AnnouncementsProvider><VolatilityWatchProvider><RadarBridge><TelegramBridge/><CelebrationBridge/><SessionAnnouncements/><BacktestCompletionVoice/><StartupIntro/><Navigation />
     <PersistentConfiguration/><main style={{ padding: '3px 12px 12px' }}><Routes>
       <Route path="/" element={real ? <RealWorkspace /> : <Trading />} />
       <Route path="/missed-alerts" element={<MissedAlerts />} />
       <Route path="/statistics" element={<Statistics />} />
       <Route path="/alerts" element={<Alerts />} />
+      <Route path="/radar" element={<Radar/>}/>
       <Route path="/markets" element={<Markets/>}/><Route path="/help" element={<Help />} />
       <Route path="/backtesting" element={<Backtesting />} />
       <Route path="/alert-settings" element={<Settings />} />
@@ -57,7 +60,7 @@ function Workspace() {
       <Route path="/volatility" element={<Volatility />} />
       <Route path="/settings" element={<Navigate to="/alert-settings" replace />} />
     </Routes></main>
-  </VolatilityWatchProvider></AnnouncementsProvider></NewsProvider></HashRouter></ThemeProvider>;
+  </RadarBridge></VolatilityWatchProvider></AnnouncementsProvider></NewsProvider></HashRouter></ThemeProvider>;
 }
 export default function App() {
   return <MarketProvider><TradingProvider><RealAccountProvider><AutomaticTradingProvider><Workspace /></AutomaticTradingProvider></RealAccountProvider></TradingProvider></MarketProvider>;

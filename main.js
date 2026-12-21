@@ -68,7 +68,7 @@ for(const method of ['state','pick','save','url','clip'])ipcMain.handle('futura-
 const cycleNotifications=require('./cycle-notifications').createCycleNotifications({store:new Store({name:'cycle-notifications'}),publish:e=>telegram.publish(e),celebrate:e=>{const win=mainWindow;if(win&&!win.isDestroyed()&&sameInterface(win.webContents.getURL?.(),allowedURL))win.webContents.send('futura-celebrations:closed',e);}});
 const notifyCycles=(key,value)=>setImmediate(()=>{try{cycleNotifications.observe(value?.data?.cycles,runtime.environment,key,orders.gridState());}catch{/* Notifications never block history or trading. */}});
 const telegramExecutions=require('./telegram-executions').createTelegramExecutions({publish:e=>telegram.publish(e),environment:runtime.environment});
-require('./information-ipc').registerInformation({ipcMain,allowedURL,credentials,Socket:WebSocket,store:new Store({name:'market-information'}),getWindow:()=>mainWindow,app});
+require('./information-ipc').registerInformation({ipcMain,allowedURL,email,credentials,Socket:WebSocket,store:new Store({name:'market-information'}),getWindow:()=>mainWindow,app});
 require('./portability-diagnostics').registerDiagnostics({ipcMain,app,safeStorage,allowedURL,getWindow:()=>mainWindow,environment:runtime.environment});
 if(!orderStore.get('requestedLeverage10Migrated',false)){
  const previous=orderStore.get('symbolLeveragePreferences',{});
