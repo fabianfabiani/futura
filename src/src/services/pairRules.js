@@ -39,8 +39,16 @@ export function setMembership(list, symbol, enabled) {
 export function changePair(profiles, settings, symbol, id, mode) {
   const next = profiles.map((p) => {
     if ((id && id !== p.id) || mode === 'MANUAL' || mode === 'AUTO') return p;
+    if (mode === 'RESERVE' || mode === 'UNRESERVE') {
+      if (p.entryLogic !== 'MOMENTUM' || !id) return p;
+      const watchSymbols = setMembership(p.watchSymbols, symbol, mode === 'RESERVE');
+      if (!watchSymbols && !p.maxPrice && !p.maxVolume && !p.unrestricted)
+        throw Error('Definí primero los límites del perfil en Config. alertas.');
+      return { ...p, watchSymbols };
+    }
     if (mode === 'ADD' || mode === 'REMOVE')
       return { ...p, whitelist: setMembership(p.whitelist, symbol, mode === 'ADD') };
+
     return {
       ...p,
       ...directions({

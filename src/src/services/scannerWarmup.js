@@ -1,6 +1,7 @@
+import {matchesBounds} from './strategyProfiles';
 import {routedProfiles} from './candidateAlert';
 import {scanRule} from './alertProfiles';
-export const eligible=(rule,tick)=>rule.enabled&&((rule.whitelist||'').split(',').map(s=>s.trim().toUpperCase()).includes(tick.symbol)||(tick.price>=rule.minPrice&&tick.volume24h>=rule.minVolume));
+export const eligible=(rule,tick)=>rule.enabled&&matchesBounds(rule,tick)&&((rule.whitelist||'').split(',').map(s=>s.trim().toUpperCase()).includes(tick.symbol)||(tick.price>=rule.minPrice&&tick.volume24h>=rule.minVolume));
 export function seedReference(points,minutes,now,after=0){
  const ordered=points.filter(p=>p.startedAt>=Math.max(after,now-minutes*60000)&&p.startedAt<=now&&p.price>0).sort((a,b)=>a.startedAt-b.startedAt);
  const lows=[],highs=[];
@@ -18,7 +19,7 @@ export function createAlertScanner({rules,load,emit,now=Date.now}){
  const states=new Map(),latest=new Map(),lastSignals=new Map();let queue=[];
  const diagnostics={resets:0,lastReset:0,reason:'Sin iniciar',loaded:0,failed:0,lastError:''};
  function reset(reason){generation++;controller.abort();controller=new AbortController();states.clear();queue=[];retryAt=0;diagnostics.loaded=0;diagnostics.failed=0;diagnostics.lastError='';diagnostics.reason=reason;diagnostics.lastReset=now();}
- const signature=r=>JSON.stringify([r.threshold,r.windowMinutes,r.minPrice,r.minVolume,r.whitelist,r.direction,r.enabled]);
+ const signature=r=>JSON.stringify([r.threshold,r.windowMinutes,r.minPrice,r.minVolume,r.whitelist,r.direction,r.enabled,r.entryLogic,r.maxVolume,r.maxPrice,r.watchSymbols]);
  function process(rule,tick,state){
   const result=scanRule(rule,tick,state.reference,now());state.reference=result.reference;
   if(result.change!==undefined){lastSignals.set(state.key,now());emit(rule,tick,result.change,now());}

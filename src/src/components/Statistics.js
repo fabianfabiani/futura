@@ -1,3 +1,4 @@
+import StrategyStatistics from './StrategyStatistics';
 import ChartFrame from './ChartFrame';
 import React,{useEffect,useMemo,useState} from 'react';
 import {Alert,Box,Button,MenuItem,Paper,Table,TableBody,TableCell,TableHead,TableRow,TextField,ToggleButton,ToggleButtonGroup,Typography} from '@mui/material';
@@ -38,6 +39,7 @@ export function StatisticsView({rows,cycles=rows,mode,error='',loading=false,cap
   </Box>
   <Paper sx={{p:1,display:'flex',gap:2,alignItems:'center'}}><Typography>Desde mi reset: <span style={{color:resetTotal<0?'#f6465d':'#0ecb81'}}>{money(resetTotal)}</span></Typography><Button onClick={()=>{const at=Date.now();localStorage.setItem('fs-statistics-reset-'+mode,String(at));setResetAt(at);}}>Reset contador</Button>{resetAt>0&&<Typography variant="caption">{new Date(resetAt).toLocaleString()}</Typography>}</Paper>
   <Paper aria-label="Resumen del período" sx={{p:1.5,display:'flex',gap:3,alignItems:'center',flexWrap:'wrap'}}><Box><Typography variant="caption">Resultado neto · {({day:'día',week:'semana',month:'mes'})[period]} seleccionado</Typography><Typography sx={{fontSize:24,fontWeight:700,color:data.total>0?'success.main':data.total<0?'error.main':'text.secondary'}}>{money(data.total)}</Typography></Box><Box><Typography variant="caption">Operaciones cerradas</Typography><Typography sx={{fontSize:24,fontWeight:700}}>{operations.count}</Typography></Box><Box><Typography variant="caption">Rentabilidad sobre capital actual</Typography><Typography sx={{fontSize:24,fontWeight:700,color:profitability>0?'success.main':profitability<0?'error.main':'text.secondary'}}>{profitability==null?'—':displayMoney(profitability)+'%'}</Typography></Box><Typography variant="caption" color="text.secondary">Cada ciclo completo cuenta una vez. Reentradas y cierres parciales no suman operaciones. Rentabilidad = resultado neto del período ÷ saldo actual × 100. No usa el margen disponible ni el PnL flotante.</Typography></Paper>
+  {mode==='REAL'&&<StrategyStatistics cycles={cycles} bounds={data} symbol={symbol}/>}
   {error&&<Alert severity="warning">{error}</Alert>}
   {rows.some(r=>r.pendingCost)&&<Alert severity="warning">Hay comisiones en otra moneda pendientes de conversión. El resultado USDT mostrado conserva el PnL verificado, pero todavía no descuenta esos costos.</Alert>}
   {data.excluded>0&&<Alert severity="info">{data.excluded} cierres excluidos: resultado neto en USDT no verificable.</Alert>}

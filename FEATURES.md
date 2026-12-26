@@ -1,5 +1,26 @@
 # FuturaSignals · funciones actuales
 
+## Momentum LONG y estrategias REAL por alerta (1.3.71)
+
+- En Config. alertas creá una alerta, elegí Momentum LONG y definí la subida y su ventana de 1 a 60 minutos. Guardar un perfil nuevo de Momentum o cambiar de tipo de entrada lo deja apagado. Reversión conserva la regla histórica.
+- En REAL → Configuración → Estrategia seleccioná la alerta y activá Estrategia propia. Elegí el importe, revisá el SL, las salidas y el límite de posiciones. Guardá y activá la alerta en Config. alertas. El automático REAL y el escaneo se activan como antes. Las alertas exclusivas de Backtesting conservan sus propios parámetros.
+- Momentum requiere presupuesto propio y SL. Arranca con porcentaje sin completar, 1x, margen aislado, una posición simultánea, sin grid, sin reducción heredada y con bloqueo al cerrar. TP, SL y trailing parten de los valores generales y se editan por alerta. El máximo general de posiciones sigue vigente.
+- El modo Riesgo por operación en USDT exige SL y grid apagado. El tamaño usa distancia del SL, dos comisiones taker y un margen estimado por desvío de cada lado (el configurado en Momentum, 0,25% en Reversión). La pérdida real puede superar esa estimación.
+
+### Selección y ejecución
+
+Los filtros de precio y volumen de 24 horas admiten mínimos y máximos. Cero en los máximos los deja abiertos. La lista blanca exime solo los mínimos. Los pares reservados explícitamente limitan el universo y tienen prioridad aunque el par salga de los filtros. Se editan en la alerta y con clic derecho en el scanner seleccionando esa alerta. Si no se indican pares se reserva el universo filtrado. La reserva por filtros se mantiene durante una ventana desde el último dato elegible observado mientras sigue activa. Las reservas exclusivas anteriores tienen prioridad. Entre perfiles Momentum se priorizan los pares explícitos y luego el orden de las alertas. No automático prevalece sobre todas las entradas automáticas.
+
+La subida se mide desde el mínimo de la ventana. Antes de entrar se comprueban el precio, los límites, la ruptura opcional del máximo de los minutos cerrados anteriores, el volumen relativo y las compras agresivas. Se suma el volumen USDT de los últimos N minutos incluyendo el minuto actual sin extrapolarlo. Se compara con el promedio de hasta 12 ventanas anteriores de igual longitud. La proporción compradora es volumen taker comprador sobre el total. Los filtros iniciales son 2×, 55%, ruptura activada, vigencia 8 s y desvío estimado 0,5%. Son editables. Se verifica el libro de órdenes para la cantidad calculada. Una orden de mercado puede ejecutarse a otro precio.
+
+El bloqueo por cierre se guarda localmente por cuenta. Se aplica a entradas confirmadas, se conserva mientras se verifica el cierre y se libera manualmente desde el scanner o Config. alertas. Los cierres parciales no liberan el par. Usá una sola instancia conectada para gestionar la cuenta.
+
+### Scanner y estadísticas
+
+Los botones 1h, 4h, 12h, 1d, 2d, 3d y 4d conservan la misma fila. Los períodos de varios días consultan en segundo plano las velas de un minuto de hace 48, 72 o 96 horas. Se muestra el ranking con las referencias disponibles a medida que llegan, sin sustituir valores ausentes por otros períodos.
+
+En Estadísticas REAL el desglose por alerta usa ciclos cerrados vinculados por identificadores de órdenes. Las observaciones de subidas del 5%, 10%, 15% y 20% desde el mínimo de cinco minutos se registran desde esta versión con cotizaciones en vivo. Cada cruce se mide desde el primer precio observado que alcanzó el umbral. Se cuenta qué ocurrió primero entre un avance adicional del 10% y un retroceso del 5%, o si pasó una hora sin ambos. Las ventanas pueden solaparse entre umbrales. Se descartan seguimientos interrumpidos por desconexión, reinicio o más de 15 segundos sin datos del par. Sin relleno histórico ni operaciones ficticias. Se conservan localmente las últimas 10.000 observaciones completas y hasta 5.000 vínculos de órdenes por cuenta.
+
 ## Direcciones por alerta y reducción defensiva REAL (1.3.70)
 
 En Config. alertas, Solo LONG y Solo SHORT restringen las entradas automáticas de cada perfil. Se conserva la señal original y la posibilidad de operar manualmente. Un par no puede figurar en ambas listas del mismo perfil. El clic derecho en Mercado / Scanner permite editar una alerta o todas, restaurar Normal y cambiar la lista blanca. No automático tiene prioridad en todos los perfiles. Si hay direcciones distintas, «por alerta» detalla cada una al pasar el mouse.

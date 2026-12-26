@@ -1,3 +1,4 @@
+import MomentumFields from './MomentumFields';
 import ExclusiveBudget from './ExclusiveBudget';
 import TextField from './EditableField';
 import {VolatilityWatchSettings} from './VolatilityWatch';
@@ -8,7 +9,7 @@ import { SOUND_OPTIONS } from '../services/alertSound';
 import { alpha } from '@mui/material/styles';
 
 export default function Settings() {
-  const { exclusiveError, settings, profiles, saveProfile, toggleProfile, deleteProfile, audioStatus, audioError, testSound } = useMarket();
+  const { postBlocks,updatePair,exclusiveError, settings, profiles, saveProfile, toggleProfile, deleteProfile, audioStatus, audioError, testSound } = useMarket();
   const [editing, setEditing] = useState(profiles?.[0]?.id || null);
   const [draft, setDraft] = useState({ ...settings, ...profiles?.[0], direction: profiles?.[0]?.direction || 'BOTH' });
   const form=useRef(null);
@@ -37,9 +38,10 @@ export default function Settings() {
       <Box sx={{ display: 'flex', justifyContent: 'space-between' }}><Typography variant="subtitle1">{profiles?.find(p => p.id === editing)?.name || 'Nueva alerta'}</Typography><Button onClick={() => {setEditing(null);setDraft({...settings,direction:'BOTH'});}}>Nueva alerta</Button></Box>
       {draft.exclusiveSymbol&&<Alert severity="info">Exclusiva: {draft.exclusiveSymbol}. Compara cierres de velas de 1 minuto. Conserva la estrategia del candidato; apagada también reserva el par. Eliminála para volver a las alertas generales.</Alert>}
       <Box component="fieldset" disabled={!!draft.exclusiveSymbol} sx={{border:0,p:0,m:0,display:'grid',gap:1.5}}>
+      {!draft.exclusiveSymbol&&<MomentumFields draft={draft} setDraft={setDraft}/>}
       <TextField disabled={!!draft.exclusiveSymbol} size="small" label="Movimiento para alerta (%)" type="number" inputProps={{ min: .000001 }} value={draft.threshold} onChange={signal('threshold')} />
       <TextField size="small" label="Ventana de tiempo (minutos)" type="number" inputProps={{ min: .000001, step: 1 }} value={draft.windowMinutes} onChange={signal('windowMinutes')} />
-      <TextField size="small" select label="Movimiento que detecta" SelectProps={{ native: true }} value={draft.direction} onChange={signal('direction')}>
+      <TextField size="small" disabled={draft.entryLogic==='MOMENTUM'} select label="Movimiento que detecta" SelectProps={{ native: true }} value={draft.direction} onChange={signal('direction')}>
         <option value="UP">Alcista</option><option value="DOWN">Bajista</option><option value="BOTH">Ambas</option>
       </TextField>
       <TextField size="small" label="Precio mínimo (USDT)" type="number" inputProps={{ min: 0, step: .000001 }} value={draft.minPrice} onChange={signal('minPrice')} />
@@ -48,8 +50,9 @@ export default function Settings() {
         placeholder="BTCUSDT, ETHUSDT, SOLUSDT" helperText="Estos pares omiten precio y volumen mínimos. Los demás pares siguen usando esos filtros. Todos deben cumplir la señal." multiline minRows={2} />
       </Box>
       <TextField size="small" label="Solo LONG" value={draft.onlyLong||''} onChange={signal('onlyLong')} placeholder="BTCUSDT, ETHUSDT" multiline minRows={2}/>
-      <TextField size="small" label="Solo SHORT" value={draft.onlyShort||''} onChange={signal('onlyShort')} placeholder="BTCUSDT, ETHUSDT" multiline minRows={2}/>
+      <TextField size="small" label={draft.entryLogic==='MOMENTUM'?'Excluir de Momentum':'Solo SHORT'} value={draft.onlyShort||''} onChange={signal('onlyShort')} placeholder="BTCUSDT, ETHUSDT" multiline minRows={2}/>
       <TextField size="small" label="No automático" value={draft.noAutomatic??settings.noAutomatic??''} onChange={signal('noAutomatic')} placeholder="BTCUSDT, ETHUSDT" multiline minRows={2}/>
+      {!!Object.keys(postBlocks||{}).length&&<Box><Typography variant="caption">No automático por cierre · tocá para habilitar</Typography>{Object.keys(postBlocks).map(s=><Button key={s} size="small" onClick={()=>updatePair(s,'','AUTO').catch(e=>setError(e.message))}>{s} ×</Button>)}</Box>}
       {draft.strategy&&<ExclusiveBudget value={draft.strategy.budget} onChange={budget=>setDraft(old=>({...old,strategy:{...old.strategy,budget}}))} research={draft.research?.config}/>}
       {draft.strategy&&<Typography variant="body2">{draft.strategy.leverage}x · CROSS. Órdenes {(draft.strategy.grid?.count||0)+1}, separación {draft.strategy.grid?.stepPercent||'—'}%, factor {draft.strategy.grid?.factor||'—'}. TP {draft.strategy.protection.tpEnabled?draft.strategy.protection.tpPercent+'%':'apagado'} · SL {draft.strategy.protection.slPercent}% · trailing {draft.strategy.protection.activationPercent||'apagado'} / {draft.strategy.protection.callbackPercent||'—'}%{draft.strategy.protection.maxHours!==undefined?` · duración máxima ${draft.strategy.protection.maxHours} h (requiere la app abierta)`:''}. El presupuesto se aplica solo a posiciones nuevas; los demás parámetros conservan la estrategia del candidato.</Typography>}
     </Box>
@@ -84,10 +87,11 @@ export default function Settings() {
     </Box>
     <Box sx={{ display: 'grid', gap: 1, mt: 2 }}>
       <Button variant="contained" onClick={save}>{editing ? 'Guardar cambios' : 'Guardar alerta'}</Button>
+      {draft.entryLogic==='MOMENTUM'&&<Typography variant="caption">Las nuevas alertas Momentum quedan apagadas. Guardá una estrategia propia en Configuración → Estrategia antes de activarlas.</Typography>}
       {exclusiveError&&<Alert severity="warning">Alertas exclusivas: {exclusiveError}</Alert>}
       {error && <Alert severity="error">{error}</Alert>}
       {(profiles || []).map(profile => <Box key={profile.id} sx={{ display: 'flex', gap: 1, alignItems: 'center', flexWrap: 'wrap', borderBottom: '1px solid', borderColor: 'divider', pb: .5 }}>
-        <Button onClick={() => { setEditing(profile.id); setDraft({ ...settings, ...profile }); setError(''); }}>{profile.name}</Button>
+        <Button onClick={() => { setEditing(profile.id); setDraft({ ...settings, ...profile }); setError(''); }}>{profile.name}{profile.entryLogic==='MOMENTUM'?' · Momentum LONG':''}</Button>
         <Typography variant="caption">{profile.threshold}% · {profile.windowMinutes} min · {{ UP: 'Alcista', DOWN: 'Bajista', BOTH: 'Ambas' }[profile.direction]}</Typography>
         <FormControlLabel sx={{ ml: 'auto' }} label={profile.enabled ? 'ON' : 'OFF'} control={<Switch inputProps={{ 'aria-label': 'Activar ' + profile.name }} checked={profile.enabled} onChange={() => toggleProfile(profile.id)} />} />
         <Button color="error" size="small" onClick={() => { deleteProfile(profile.id); if (editing === profile.id) setEditing(null); }}>Eliminar</Button>

@@ -52,7 +52,7 @@ function reductionQuantity(position, percent, filters) {
   validateQuantity(format(quantity),filters);validateQuantity(format(original-quantity),filters);
   return format(quantity);
 }
-function createDemoOrders({ client, journal, protection, trailing, dca, gridStore, defenseStore, credentialRevision, gridExecutionMode="EXCHANGE", credentialBinding, onOrderPlan=()=>{}, externalEditStore, symbolSettingsStore, leverageDiagnosticStore }) {
+function createDemoOrders({ client, journal, protection, trailing, dca, gridStore, defenseStore, strategyTracker, credentialRevision, gridExecutionMode="EXCHANGE", credentialBinding, onOrderPlan=()=>{}, externalEditStore, symbolSettingsStore, leverageDiagnosticStore }) {
   let symbolMemory={},diagnosticMemory=[];
   const preferences=symbolSettingsStore||{get:()=>symbolMemory,set:v=>symbolMemory=v};
   const leverageLogs=leverageDiagnosticStore||{get:()=>diagnosticMemory,set:v=>diagnosticMemory=v};
@@ -94,7 +94,7 @@ function createDemoOrders({ client, journal, protection, trailing, dca, gridStor
   const strategyReviews=new Map();
   const grid = gridStore ? createGridExecution({client,store:gridStore,protection,trailing,validateQuantity,credentialRevision,executionMode:gridExecutionMode,shouldYield:yieldMaintenance}) : null;
   const defense=defenseStore&&client.environment==='REAL'?require('./defensive-reduction').createDefense({
-    store:defenseStore,binding:credentialBinding,grids:()=>grid?.list()||[],history:()=>journal.history?.()||[],
+    store:defenseStore,skipInherited:symbol=>strategyTracker?.skipDefense(symbol),binding:credentialBinding,grids:()=>grid?.list()||[],history:()=>journal.history?.()||[],
     now:()=>client.serverNow?.()??Date.now(),canSend:symbol=>!yieldMaintenance()&&!journal.get()&&!grid?.hasActive(symbol)&&
       !trailing?.list().some(r=>r.symbol===symbol&&['REVIEW','TRIGGERED','CLOSING'].includes(r.status))
   }):null;
@@ -448,7 +448,7 @@ function createDemoOrders({ client, journal, protection, trailing, dca, gridStor
       reconcileResolvedTrailing(account);
       if (trailing && protection) trailing.sync(protection.list().filter(g=>!journal.history?.().some(r=>r.symbol===g.symbol&&r.workingLimit)), account.positions);
       dca?.observe(account.positions);
-      if(!journal.get())defense?.sync(account.positions);
+      if(!journal.get()){strategyTracker?.sync(account.positions);defense?.sync(account.positions);}
     }
     catch (error) { warning = [warning, error.message].filter(Boolean).join(' '); }
     return { account, warning, grids: grid?.list() || [], dcaPlans: dca?.list() || [], pending: journal.get(), history: journal.history?.() || [], protections: protection?.list() || [], trailing: trailing?.list() || [] };
@@ -721,7 +721,7 @@ function createDemoOrders({ client, journal, protection, trailing, dca, gridStor
       let weight=SCALE,part=SCALE;
       if(config.grid)for(let i=0;i<config.grid.count;i++){part=part*decimal(config.grid.factor)/SCALE;weight+=part;}
       const entryCap=config.grid?.visual?leveragePlan.visualEntryBudget(config.grid.visual,config.leverage,total.context.commission.takerCommissionRate):format(decimal(total.budgetCap)*SCALE/weight);
-      const sized=await sizeBudget(riskClient,account,contract,{unit:'USDT',amount:entryCap},config.entryQuantityCap,total.context);
+      const sized=await sizeBudget(riskClient,account,contract,{unit:'USDT',amount:entryCap},config.riskUSDT?config.leverageDecision?.entryQuantity:config.entryQuantityCap,total.context);
       const estimate=await assessEntry(riskClient,account,contract,sized.quantity,'0',sized.context);
       if(estimate.leverage!==config.leverage||estimate.marginType!==config.marginType)throw Error('El apalancamiento/margen de Binance no coincide con Config. operaciones. No se cambia automáticamente.');
       const draft={symbol:signal.symbol,quantity:signal.side==='BUY'?sized.quantity:'-'+sized.quantity,entryPrice:estimate.markPrice,updateTime:Date.now()};
@@ -744,9 +744,12 @@ function createDemoOrders({ client, journal, protection, trailing, dca, gridStor
         const slots=new Set([...latest.positions.map(p=>p.symbol),...remote.orders.map(o=>o.symbol),...(grid?.list()||[]).filter(g=>!['FINISHED','CANCELED'].includes(g.status)).map(g=>g.symbol)]);
         if(slots.has(signal.symbol)||slots.size>=config.maxOpenPositions)throw Object.assign(Error('Cambió la ocupación de cuenta; alerta omitida.'),{automaticSkip:true});
         const final=await revalidateLeverage(config,signal.symbol,signal.side,quantity,latest);
+        check();
+        if(!signal.manual&&signal.checkMarket)await signal.checkMarket(final?.entryQuantity||quantity,final?.entryAssessment?.markPrice);
         check();return final;
       };
       check.timing?.('preparedAt');
+      if(!signal.manual&&signal.alertProfile)beforeEntry.reserve=entry=>{check();entry.alertProfile=signal.alertProfile;};
       beforeEntry.onSend=()=>check.timing?.('sentAt');
       beforeEntry.onAck=()=>check.timing?.('acknowledgedAt');
       const gridIntent=config.grid?{deferred:!signal.manual,revision:credentialRevision?.()??0,input:{budget:{unit:'USDT',amount:format(decimal(total.budgetCap)-decimal(entryCap))},...config.grid}}:null;

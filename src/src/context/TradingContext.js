@@ -625,6 +625,7 @@ export function TradingProvider({ children }) {
     const fresh = [];
     for (const alert of alerts || []) {
       if (alert.id === previous) break;
+      if(alert.momentum)continue;
       if (Date.now() - alert.timestamp <= 15000 && (!isAlertEnabled || isAlertEnabled(alert))) fresh.push(alert);
     }
     const symbols = new Set();

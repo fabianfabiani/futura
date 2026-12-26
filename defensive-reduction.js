@@ -52,7 +52,7 @@ function settled(g, p) {
 }
 // A row belongs to one observed position. Only a reconciled grid or our own
 // confirmed reduction is allowed to rebind that identity automatically.
-function createDefense({ store, binding, grids, history, now, canSend }) {
+function createDefense({ store, binding, grids, history, now, canSend, skipInherited }) {
   let state;
   const marks = new Map(),
     retry = new Map();
@@ -151,7 +151,7 @@ function createDefense({ store, binding, grids, history, now, canSend }) {
       if (!Number(p.quantity) || !(Number(p.entryPrice) > 0) || !(Number(p.updateTime) > 0)) continue;
       let row = s.rows[symbol];
       if (!row) {
-        if (!s.config.enabled) continue;
+        if (!s.config.enabled || skipInherited?.(symbol)) continue;
         row = s.rows[symbol] = { symbol, position: identity(p), config: s.config, inherited: true, done: 0 };
         reset(row, 'READY');
       }

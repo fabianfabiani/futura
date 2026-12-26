@@ -256,3 +256,21 @@ test('exclusive budget edits persist while signal, original research and old fix
  const saved=JSON.parse(localStorage.getItem('fs-alert-profiles-v1')).find(p=>p.id===id);expect(saved.strategy.budget).toEqual({unit:'PERCENT',amount:'10'});expect(saved.strategy.leverage).toBe(2);expect(saved.research.config.budget).toBe(50);expect(saved.threshold).toBe(1);
  await act(async()=>root.render(null));await mount();expect(state.profiles.find(p=>p.id===id).strategy.budget).toEqual({unit:'PERCENT',amount:'10'});
 });
+test('REAL Momentum starts off and reserves before reversal, then reports a LONG on an upswing',async()=>{
+ await mount();
+ let id;
+ await act(async()=>{id=state.saveProfile({...state.profiles[0],entryLogic:'MOMENTUM',threshold:10,windowMinutes:5,maxVolume:15000000});});
+ expect(state.profiles.find(p=>p.id===id)).toMatchObject({enabled:false,direction:'UP',rvol:2});
+ await send(100);
+ await act(async()=>{state.toggleProfile(id);state.start();});
+ await send(100);await send(106);await send(111);
+ expect(state.alerts.find(a=>a.profileId!==id)).toMatchObject({type:'SHORT',momentumReserved:true});
+ expect(state.alerts.find(a=>a.profileId===id)).toMatchObject({type:'LONG',momentum:true});
+});
+test('Scanner loads the selected day from real reference provider independently from hourly data',async()=>{
+ await mount();await send(100);
+ binance.getReferencePrice.mockImplementation(async(_symbol,h)=>h===96?80:100);
+ await act(async()=>state.setDayHours(96));
+ expect(state.history.BTCUSDT.h96).toBe(80);
+ expect(state.history.BTCUSDT.h1).toBe(100);
+});

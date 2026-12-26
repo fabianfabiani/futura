@@ -24,11 +24,11 @@ export function loadHistoryCache() {
       const symbol = key.slice(PREFIX.length);
       const item = readSymbolHistory(symbol);
       const fresh = { ...item };
-      for (const hours of [1, 4, 12]) {
+      for (const hours of [1, 4, 12, 48, 72, 96]) {
         const field = 'h' + hours;
         if (!item.times?.[field] || Date.now() - item.times[field] > HISTORY_VISIBLE_MS) delete fresh[field];
       }
-      if ([1, 4, 12].some(hours => fresh['h' + hours] > 0)) history[symbol] = fresh;
+      if ([1, 4, 12, 48, 72, 96].some(hours => fresh['h' + hours] > 0)) history[symbol] = fresh;
     }
   } catch { /* Start with an empty cache if storage is unavailable. */ }
   return history;

@@ -4,12 +4,12 @@ import { Simulate } from 'react-dom/test-utils';
 import {MemoryRouter,Link,useLocation} from 'react-router-dom';
 import OperationsSettings from './OperationsSettings';
 import { DEFAULT_TRADING_SETTINGS } from '../services/gridMath';
-let mockSettings;
+let mockSettings,mockProfiles=[];
 const mockNewsSave=jest.fn();let mockNews=null;
 jest.mock('../context/NewsContext',()=>({useNews:()=>mockNews}));
 const mockSave = jest.fn();
 jest.mock('../context/TradingContext', () => ({ useTrading: () => ({ settings: mockSettings, setSettings: mockSave, selectedSymbol: 'BTCUSDT', availableSimulationMargin: 450, simulationBalance: 500 }) }));
-jest.mock('../context/MarketContext', () => ({ useMarket: () => ({ market: {} }) }));
+jest.mock('../context/MarketContext', () => ({ useMarket: () => ({ market: {}, profiles:mockProfiles }) }));
 let host, root;
 function field(label) { const el = [...host.querySelectorAll('label')].find(e => e.textContent === label); return document.getElementById(el.htmlFor); }
 beforeEach(() => { global.IS_REACT_ACT_ENVIRONMENT = true; jest.useFakeTimers(); mockSave.mockClear(); mockNews=null;mockNewsSave.mockClear(); mockSettings = { ...DEFAULT_TRADING_SETTINGS, simulatedBalance: 500 }; host = document.createElement('div'); document.body.appendChild(host); root = createRoot(host); });
@@ -70,3 +70,17 @@ test('credentials stay in memory until the shared save button is pressed',async(
 });
 
 test('one volume remains a private draft until Save and preserves unrelated volumes',async()=>{mockSettings.alertVolume=40;mockSettings.slPercent=60;act(()=>root.render(<OperationsSettings/>));act(()=>button('Sonidos').click());const slider=host.querySelector('input[aria-label="Volumen general de alertas"]');act(()=>{Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(slider,'25');slider.dispatchEvent(new Event('change',{bubbles:true}));});expect(mockSave).not.toHaveBeenCalled();act(()=>button('Estrategia').click());act(()=>button('Sonidos').click());expect(host.querySelector('input[aria-label="Volumen general de alertas"]').value).toBe('25');await act(async()=>button('GUARDAR').click());expect(mockSave).toHaveBeenLastCalledWith(expect.objectContaining({alertVolume:25}));});
+test('Momentum selector isolates edited budget and does not alter global settings',async()=>{
+ mockSettings={...mockSettings,mode:'REAL',gridEnabled:false};
+ mockProfiles=[{id:'a2',name:'Alerta 2',entryLogic:'MOMENTUM'}];
+ try{
+ act(()=>root.render(<OperationsSettings/>));
+ const select=host.querySelector('[role="combobox"]');
+ act(()=>Simulate.mouseDown(select,{button:0}));
+ act(()=>[...document.querySelectorAll('[role="option"]')].find(o=>o.textContent.includes('Alerta 2')).click());
+ act(()=>[...host.querySelectorAll('label')].find(l=>l.textContent==='Estrategia propia').querySelector('input').click());
+ edit('Disponible / operación (%)','1.25');
+ await act(async()=>button('GUARDAR').click());
+ expect(mockSave).toHaveBeenLastCalledWith(expect.objectContaining({leverage:10,strategyOverrides:{a2:expect.objectContaining({kind:'MOMENTUM',walletPercent:1.25,gridEnabled:false,leverage:1,blockAfterClose:true})}}));
+ }finally{mockProfiles=[];}
+});

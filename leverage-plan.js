@@ -28,10 +28,19 @@ async function evaluate({client,inputs,account,config,side,leverage,validateQuan
  if(confirmedCap!==undefined&&n(confirmedCap)>0n&&n(confirmedCap)<limit)limit=n(confirmedCap);
  const mark=config.entryType==='LIMIT'?{markPrice:String(config.limitPrice)}:inputs.mark;
  const context={config:{symbol,leverage,marginType:config.marginType,maxNotionalValue:text(limit)},commission,mark,multi,limit:text(limit)};
- const total=await sizeBudget(client,account,contract,config.budget,undefined,context);
+ let budget=config.budget;
+ if(config.riskUSDT!=null){
+  if(config.grid||config.protection?.slEnabled===false||!n(config.protection.slPercent))throw Error('Riesgo por operación requiere SL y sin grid.');
+  // Fractions of notional. Include both taker fees and a round-trip deviation allowance.
+  const cost=n(config.protection.slPercent)+200n*n(commission.takerCommissionRate)+2n*n(String(config.deviation??0.25));
+  const amount=n(config.riskUSDT)*100n*S/cost;
+  budget={unit:'NOTIONAL',amount:text(amount)};
+ }
+ const total=await sizeBudget(client,account,contract,budget,undefined,context);
  let weight=S,part=S;
  if(config.grid)for(let i=0;i<config.grid.count;i++){part=part*n(config.grid.factor)/S;weight+=part;}
  const visual=config.grid?.visual;
+ if(config.riskUSDT!=null){const max=total.quantity;if(!entryQuantityCap||n(entryQuantityCap)>n(max))entryQuantityCap=max;}
  const entryCap=visual?visualEntryBudget(visual,leverage,commission.takerCommissionRate):text(n(total.budgetCap)*S/weight);
  if(visual&&n(entryCap)>=n(total.budgetCap))throw Error('Distribución de importes inválida.');
  const sized=await sizeBudget(client,account,contract,{unit:'USDT',amount:entryCap},entryQuantityCap,context);

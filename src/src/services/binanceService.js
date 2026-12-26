@@ -191,7 +191,7 @@ export class BinanceService {
           for (const d of rows) {
             if (d.st !== undefined && Number(d.st) !== 1) continue;
             const tick = {
-              symbol: d.s, price: Number(d.c), volume24h: Number(d.q),
+              symbol: d.s, exchangeTime:Number(d.E), price: Number(d.c), volume24h: Number(d.q),
               change24h: Number(d.P), high24h: Number(d.h), low24h: Number(d.l),
               timestamp: Date.now()
             };

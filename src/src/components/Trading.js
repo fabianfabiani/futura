@@ -31,7 +31,8 @@ import {simulationFills} from './ExecutionMarkers';
 const formatPrice = displayPrice;
 
 export default function Trading({ engine: suppliedEngine, orderPanel }) {
-  const { market, history, alerts, status, profiles, settings:alertSettings, updatePair } = useMarket();
+  const { market, history, setDayHours, dayLoading, alerts, status, profiles, postBlocks, settings:alertSettings, updatePair } = useMarket();
+  const blockedPairs=[alertSettings?.noAutomatic,...Object.keys(postBlocks||{})].filter(Boolean).join(',');
   const [pairMenu,setPairMenu]=useState(null);
   const trading = useTrading();
   const engine = useTradingEngine(suppliedEngine);
@@ -58,6 +59,7 @@ export default function Trading({ engine: suppliedEngine, orderPanel }) {
 
 
   const [period, setPeriod] = useState('24');
+  useEffect(()=>{setDayHours?.(Number(period)>24?Number(period):0);return ()=>setDayHours?.(0);},[period,setDayHours]);
   const tick = market[selectedSymbol];
   const provisional=real&&engine.orderPlan?.symbol===selectedSymbol?engine.orderPlan:null;
   const selectedPosition = positions.find(p => p.symbol === selectedSymbol && (!engine.selectedPositionId || p.id === engine.selectedPositionId));
@@ -110,11 +112,12 @@ export default function Trading({ engine: suppliedEngine, orderPanel }) {
       <Paper aria-hidden={!scannerOpen} inert={!scannerOpen?'':undefined} sx={{...hiddenPanel(scannerOpen),minWidth:0,height:{xs:scannerOpen?panelHeight('scanner'):0,lg:panelHeight('scanner')},overflow:'hidden'}}><Box sx={{ p: 1.5, height: 'calc(100% - 10px)', overflow: 'auto', boxSizing: 'border-box' }}>
         <Typography variant="subtitle1" fontWeight={700}>Mercado / Scanner</Typography>
         <TextField fullWidth size="small" placeholder="Buscar BTCUSDT" InputProps={{endAdornment:search?<InputAdornment position="end"><IconButton size="small" aria-label="Borrar búsqueda" onMouseDown={e=>e.preventDefault()} onClick={e=>{setSearch('');e.currentTarget.closest('.MuiInputBase-root')?.querySelector('input')?.focus();}}>×</IconButton></InputAdornment>:null}} value={search} onChange={e => setSearch(e.target.value)} sx={{ my: 1 }} />
-        <ToggleButtonGroup fullWidth exclusive size="small" value={period} onChange={(_, v) => v && setPeriod(v)}>
-          <ToggleButton value="1">1h</ToggleButton><ToggleButton value="4">4h</ToggleButton><ToggleButton value="12">12h</ToggleButton><ToggleButton value="24">24h</ToggleButton>
+        <ToggleButtonGroup aria-label="Período del scanner" fullWidth exclusive size="small" sx={{'& .MuiToggleButton-root':{flex:'1 1 0','&:nth-of-type(3)':{flexGrow:1.38},minWidth:0,px:0,py:'7px',fontSize:'clamp(10px,0.86vw,12px)',fontWeight:700,letterSpacing:0,lineHeight:'20px',textTransform:'none'}}} value={period} onChange={(_, v) => v && setPeriod(v)}>
+          {[1,4,12,24,48,72,96].map(h=><ToggleButton key={h} value={String(h)}>{h<24?h+'h':h/24+'d'}</ToggleButton>)}
         </ToggleButtonGroup>
         <Box sx={{ minHeight: 0 }}>
-          {pairMenu&&<PairMenu anchor={pairMenu} close={()=>setPairMenu(null)} profiles={profiles} manual={alertSettings?.noAutomatic} updatePair={updatePair}/>}
+          {Number(period)>24&&!scanner.length&&<Typography variant="caption" color="text.secondary">{dayLoading?'Cargando historial…':'Sin historial suficiente'}</Typography>}
+          {pairMenu&&<PairMenu anchor={pairMenu} close={()=>setPairMenu(null)} profiles={profiles} manual={blockedPairs} updatePair={updatePair}/>}
           {scanner.map(row => <Box key={row.symbol} onContextMenu={e=>{e.preventDefault();setPairMenu({symbol:row.symbol,top:e.clientY,left:e.clientX});}} onClick={() => setSelectedSymbol(row.symbol)} sx={theme => ({
             display: 'grid', gridTemplateColumns: 'minmax(0,1fr) auto', columnGap: 1, py: .75, px: 1, cursor: 'pointer', borderRadius: 1,
             bgcolor: row.symbol === selectedSymbol ? alpha(theme.palette.info.main, .12) : 'transparent',
@@ -122,7 +125,7 @@ export default function Trading({ engine: suppliedEngine, orderPanel }) {
           })}>
             <Box sx={{ minWidth: 0 }}><Typography variant="body2" fontWeight={700} noWrap title={row.symbol}><PairLabel symbol={row.symbol}/></Typography></Box>
             <Typography variant="body2" fontWeight={800} color={row.displayChange >= 0 ? 'success.main' : 'error.main'}>{row.displayChange >= 0 ? '+' : ''}{row.displayChange.toFixed(2)}%</Typography>
-            <Typography variant="caption" color="text.secondary" sx={{gridColumn:'1/-1',display:'flex',gap:1,alignItems:'center'}}>{formatPrice(row.price)}{pairBadge(profiles,alertSettings?.noAutomatic,row.symbol)}</Typography>
+            <Typography variant="caption" color="text.secondary" sx={{gridColumn:'1/-1',display:'flex',gap:1,alignItems:'center'}}>{formatPrice(row.price)}{pairBadge(profiles,blockedPairs,row.symbol,row)}</Typography>
           </Box>)}
         </Box>
         <Divider sx={{ my: 1 }} />

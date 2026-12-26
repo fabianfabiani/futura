@@ -1,11 +1,13 @@
 import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
+import {alertFilters} from '../services/strategyProfiles';
+import {observeMoves} from '../services/observedMoves';
 import binance from '../services/binanceService';
 import alertSound from '../services/alertSound';
 import { loadHistoryCache, readSymbolHistory } from '../services/historyCache';
 
 import {candidateAlert, exclusiveBudget, routedProfiles} from '../services/candidateAlert';
 import {createClosedWindowScanner} from '../services/closedWindowScanner';
-import {createAlertScanner} from '../services/scannerWarmup';
+import {createAlertScanner,eligible} from '../services/scannerWarmup';
 import {changePair, directions, forbidden} from '../services/pairRules';
 import { PROFILE_KEY, signalSettings, soundSettings } from '../services/alertProfiles';
 
@@ -29,7 +31,7 @@ export function MarketProvider({ children }) {
   const setProfiles = value => {
     localStorage.setItem(PROFILE_KEY, JSON.stringify(value));
     const previous = currentProfiles();
-    const signature = p => p ? JSON.stringify({ ...signalSettings(p), enabled: p.enabled }) : null;
+    const signature = p => p ? JSON.stringify({ ...signalSettings(p), entryLogic:p.entryLogic,maxPrice:p.maxPrice,maxVolume:p.maxVolume,watchSymbols:p.watchSymbols,enabled: p.enabled }) : null;
     const changed=JSON.stringify(previous.map(signature))!==JSON.stringify(value.map(signature));
     profilesRef.current = value; setProfilesState(value);
     if(changed){scannerRef.current?.refresh(); exclusiveScannerRef.current?.refresh();}
@@ -39,9 +41,10 @@ export function MarketProvider({ children }) {
     const savedExclusive=previous.find(p=>p.id===id&&p.exclusiveSymbol);
     const rule = savedExclusive ? {...soundSettings(value),strategy:{...savedExclusive.strategy,budget:exclusiveBudget(value.strategy?.budget||savedExclusive.strategy.budget)}} : { ...signalSettings(value), ...soundSettings(value) };
     Object.assign(rule,directions(value));
+    if(!savedExclusive)Object.assign(rule,alertFilters(value));
     const existing = previous.find(p => p.id === id);
     const number = Math.max(Number(localStorage.getItem('fs-alert-sequence') || 1), ...previous.map(p => Number(p.name.replace(/[^0-9]/g, '')) || 0)) + 1;
-    const next = existing ? previous.map(p => p.id === id ? { ...p, ...rule } : p) : [...previous, { ...rule, id: Date.now() + '-' + Math.random(), name: 'Alerta ' + number, enabled: true }];
+    const next = existing ? previous.map(p => p.id === id ? { ...p, ...rule,...(!savedExclusive&&(p.entryLogic||'REVERSAL')!==rule.entryLogic?{enabled:false}:{}) } : p) : [...previous, { ...rule, id: Date.now() + '-' + Math.random(), name: 'Alerta ' + number, enabled: rule.entryLogic!=='MOMENTUM' }];
     const noAutomatic=String(value.noAutomatic??settingsRef.current.noAutomatic??'').toUpperCase().split(/[\s,;]+/).filter(Boolean);
     if(noAutomatic.some(s=>! /^[\p{L}\p{N}]{1,40}USDT$/u.test(s)))throw Error('No automático: usá pares completos, por ejemplo BTCUSDT.');
     setSettings({...settingsRef.current,noAutomatic:[...new Set(noAutomatic)].join(', ')});
@@ -55,7 +58,23 @@ export function MarketProvider({ children }) {
     setProfiles([...previous,{...rule,...soundSettings(settingsRef.current),id,enabled:false}]);
     return id;
   };
-  const updatePair = (symbol,id,mode) => {
+  const [postBlocks,setPostBlocks]=useState({});
+  useEffect(()=>{
+    if(!window.binanceDemo?.strategyState)return;
+    let live=true,running=false;
+    const read=async()=>{if(running)return;running=true;try{
+      const r=await window.binanceDemo.strategyState({});
+      if(live&&r?.ok)setPostBlocks(old=>JSON.stringify(old)===JSON.stringify(r.data.blocked)?old:r.data.blocked);
+    }catch{}finally{running=false;}};
+    read();const timer=setInterval(read,3000);
+    return ()=>{live=false;clearInterval(timer);};
+  },[]);
+  const updatePair = async(symbol,id,mode) => {
+    if(mode==='AUTO'&&postBlocks[symbol]){
+      const result=await window.binanceDemo.releasePair({symbol,token:postBlocks[symbol].id});
+      if(!result.ok)throw Error(result.error);
+      setPostBlocks(result.data.blocked);
+    }
     const next=changePair(currentProfiles(),settingsRef.current,symbol,id,mode);
     if(next.settings!==settingsRef.current)setSettings(next.settings);
     else setProfiles(next.profiles);
@@ -74,6 +93,34 @@ export function MarketProvider({ children }) {
   const [scannerDiagnostics,setScannerDiagnostics]=useState({});
   const activeSymbols = useRef(new Set());
   const [alerts, setAlerts] = useState([]);
+  const [dayHours, setDayHours] = useState(0);
+  const preferDay=useRef(false);
+  const [dayLoading,setDayLoading]=useState(false);
+  useEffect(()=>{
+    if(![48,72,96].includes(dayHours)){setDayLoading(false);return;}
+    const controller=new AbortController(),{signal}=controller;
+    let timer;
+    async function refresh(){
+      if(signal.aborted)return;
+      const rows=Object.values(marketRef.current).sort((a,b)=>Math.abs(b.change24h)-Math.abs(a.change24h));
+      preferDay.current=true;setDayLoading(true);
+      let delay=60000;
+      for(const {symbol} of rows){
+        if(signal.aborted)return;
+        try{
+          const field='h'+dayHours, price=await binance.getReferencePrice(symbol,dayHours,signal);
+          if(signal.aborted)return;
+          if(price){
+            const at=readSymbolHistory(symbol).times?.[field]||Date.now();
+            setHistory(old=>old[symbol]?.times?.[field]===at?old:{...old,[symbol]:{...old[symbol],[field]:price,times:{...old[symbol]?.times,[field]:at}}});
+          }
+        }catch(e){if(signal.aborted)return;if(e.retryAfterMs){delay=e.retryAfterMs+1000;break;}}
+      }
+      if(!signal.aborted){preferDay.current=false;setDayLoading(false);timer=setTimeout(refresh,rows.length?delay:1500);}
+    }
+    refresh();
+    return ()=>{preferDay.current=false;controller.abort();clearTimeout(timer);};
+  },[dayHours]);
   const [history, setHistory] = useState(loadHistoryCache);
   const [historyStatus, setHistoryStatus] = useState('loading');
   const [historyRetryAt, setHistoryRetryAt] = useState(0);
@@ -121,14 +168,19 @@ export function MarketProvider({ children }) {
     const controller = new AbortController();
     const soundReady = () => { if (live) { setAudioStatus('ready'); setAudioError(''); } };
     const soundFailed = error => { if (live) { setAudioStatus('error'); setAudioError(error.message); } };
+    const reservations=new Map();
+    const observed=observeMoves(), observationTimer=setInterval(observed.flush,5000);
     const emitSignal=(rule,tick,change,now)=>{
       if(!live)return;
-      const type=change>0?'SHORT':'LONG';
-      const alert={id:rule.id+':'+tick.symbol+'-'+(tick.closedAt||now),profileId:rule.id,profileName:rule.name,type,direction:change>0?'UP':'DOWN',symbol:tick.symbol,change,volume24h:tick.volume24h,price:tick.price,timestamp:now,...(tick.closedAt?{closedAt:tick.closedAt,signalMode:'CLOSED_WINDOW'}:{}),sound:profileSound(rule)};
+      const momentum=rule.entryLogic==='MOMENTUM';
+      if(momentum&&change<=0)return;
+      const type=momentum?'LONG':change>0?'SHORT':'LONG';
+      const momentumReserved=(reservations.get(tick.symbol)||0)>now&&!momentum&&!rule.exclusiveSymbol&&currentProfiles().some(p=>p.enabled&&p.entryLogic==='MOMENTUM'&&!forbidden(p,tick.symbol,'LONG'));
+      const alert={...(momentumReserved?{momentumReserved:true}:{}),id:rule.id+':'+tick.symbol+'-'+(tick.closedAt||now),profileId:rule.id,profileName:rule.name,...(momentum?{momentum:true,exchangeTime:tick.exchangeTime}:{}),type,direction:change>0?'UP':'DOWN',symbol:tick.symbol,change,volume24h:tick.volume24h,price:tick.price,timestamp:now,...(tick.closedAt?{closedAt:tick.closedAt,signalMode:'CLOSED_WINDOW'}:{}),sound:profileSound(rule)};
       window.dispatchEvent(new CustomEvent('futura-information-signal',{detail:alert}));
       setAlerts(old=>[alert,...old].slice(0,1000));
       const s=alert.sound;
-      const manual=forbidden(rule,tick.symbol,type)||String(settingsRef.current.noAutomatic||'').toUpperCase().split(/[\s,;]+/).includes(tick.symbol);
+      const manual=momentumReserved||forbidden(rule,tick.symbol,type)||String(settingsRef.current.noAutomatic||'').toUpperCase().split(/[\s,;]+/).includes(tick.symbol);
       if(s.soundEnabled&&s.soundVolume>0)(manual?alertSound.announce(type,tick.symbol,s.soundVolume,'dalia',false,true):s.voiceEnabled?(rule.exclusiveSymbol?alertSound.announce(type,tick.symbol,s.soundVolume,s.voiceStyle,true):alertSound.announce(type,tick.symbol,s.soundVolume,s.voiceStyle)):alertSound.play(type==='LONG'?s.longSound:s.shortSound,s.soundVolume)).then(soundReady).catch(soundFailed);
     };
     const exclusive=createClosedWindowScanner({rules:currentProfiles,load:(symbol,signal)=>binance.getClosedWindow(symbol,signal),emit:emitSignal,onError:message=>{if(live)setExclusiveError(message);}});
@@ -152,14 +204,14 @@ export function MarketProvider({ children }) {
       const worker = async () => {
         while (live && !retryAfterMs && index < symbols.length) {
           // Startup alert windows take priority over decorative 1h/4h/12h data.
-          if(scanner.busy()){await new Promise(resolve=>setTimeout(resolve,250));continue;}
+          if(scanner.busy()||preferDay.current){await new Promise(resolve=>setTimeout(resolve,250));continue;}
           const symbol = symbols[index++];
           try {
             const [h1, h4, h12] = await Promise.all([1, 4, 12].map(hours =>
               binance.getReferencePrice(symbol, hours, controller.signal)));
             if (!live) return;
             const cached = readSymbolHistory(symbol);
-            setHistory(old => ({ ...old, [symbol]: { h1, h4, h12, at: cached.at || Date.now(), times: cached.times } }));
+            setHistory(old => ({ ...old, [symbol]: { ...old[symbol],h1, h4, h12, at: cached.at || Date.now(), times: {...old[symbol]?.times,...cached.times} } }));
           } catch (error) {
             if (live && !failed) console.warn('No se pudo cargar el historial de ' + symbol, error);
             failed = true;
@@ -197,13 +249,17 @@ export function MarketProvider({ children }) {
           if (!live || !activeSymbols.current.has(tick.symbol)) return false;
           marketRef.current[tick.symbol] = tick;
           lastTick.current = tick.timestamp;
+          for(const p of currentProfiles()){
+            if(p.enabled&&p.entryLogic==='MOMENTUM'&&!forbidden(p,tick.symbol,'LONG')&&eligible(p,tick))reservations.set(tick.symbol,Math.max(reservations.get(tick.symbol)||0,tick.timestamp+60000*p.windowMinutes));
+          }
+          observed.accept(tick);
           scanner.accept(tick);
           return true;
         }, value => {
           if (!live) return;
           setStatus(value);
           if(value==='connected')connectionWasHealthy=true;
-          else if(value!=='waiting'&&connectionWasHealthy){connectionWasHealthy=false;scanner.disconnected();}
+          else if(value!=='waiting'&&connectionWasHealthy){connectionWasHealthy=false;observed.reset();scanner.disconnected();}
         });
         refreshHistory();
       } catch (error) {
@@ -245,6 +301,7 @@ export function MarketProvider({ children }) {
       clearTimeout(retryTimer);
       clearTimeout(historyTimer);
       clearInterval(publishTimer);clearInterval(metadataTimer);off?.();
+      clearInterval(observationTimer);observed.reset();
       scanner.dispose();exclusive.dispose();scannerRef.current=null;
       binance.disconnect();
       retryHistoryRef.current = () => {};
@@ -266,8 +323,8 @@ export function MarketProvider({ children }) {
     scannerRef.current?.stop();exclusiveScannerRef.current?.stop();
   };
 
-  return <C.Provider value={{ updatePair, setGlobalAlertVolume, profiles: profiles ?? currentProfiles(), exclusiveError, createCandidateAlert, saveProfile, toggleProfile, deleteProfile, isAlertEnabled, settings, setSettings, market, status, scanning, start, stop,
-    alerts, setAlerts, history, historyStatus, historyRetryAt, historyProgress,
+  return <C.Provider value={{ postBlocks,updatePair, setGlobalAlertVolume, profiles: profiles ?? currentProfiles(), exclusiveError, createCandidateAlert, saveProfile, toggleProfile, deleteProfile, isAlertEnabled, settings, setSettings, market, status, scanning, start, stop,
+    alerts, setAlerts, history, setDayHours, dayLoading, historyStatus, historyRetryAt, historyProgress,
     retryHistory: () => retryHistoryRef.current(), audioStatus, audioError, enableAudio, testSound, lastUpdate, scannerDiagnostics }}>{children}</C.Provider>;
 }
 

@@ -648,3 +648,14 @@ test('a custom limit entry keeps the reentries until it has actually filled',asy
  f.fillLimit();await f.orders.monitor();
  assert.deepEqual(f.posts.slice(1).map(p=>p.price),['97.25','94']);
 });
+test('REAL automatic risk sizing caps size by SL and fees and checks the final book before submission',async()=>{
+ const f=fixture();f.config.grid=null;f.config.protection.slPercent='5';f.config.riskUSDT='5';
+ const profile={id:'p',name:'Impulse',block:true};
+ let verified;
+ const r=await f.orders.executeAutomatic(f.config,{...f.signal,side:'BUY',alertProfile:profile,checkMarket:async q=>{verified=q;}},()=>{});
+ assert.ok(Number(verified)>0.8&&Number(verified)<1);
+ assert.equal(r.entry.alertProfile.id,'p');assert.equal(f.posts[0].quantity,verified);
+ const g=fixture();g.config.grid=null;
+ await assert.rejects(g.orders.executeAutomatic(g.config,{...g.signal,checkMarket:async()=>{throw Error('depth');}},()=>{}),/depth/);
+ assert.equal(g.posts.length,0);
+});

@@ -205,6 +205,9 @@ function createFuturesClient({ environment = 'DEMO', fetchImpl = globalThis.fetc
     mutationVersion:()=>mutationEpoch,
     resetCredentialState(){recentProtections.clear();signedReads.clear();mutationEpoch++;pending=null;},
     executions, historyPositions, acceptUserEvent:observations.accept, observedOrder:observations.get, userStream: method => { if(!['POST','PUT'].includes(method))throw Error('Operación de flujo inválida.'); const {apiKey}=getCredentials(); return request('/fapi/v1/listenKey',{'X-MBX-APIKEY':apiKey},method); }, validateCredentials: () => { getCredentials(); return true; }, exchangeInfo,
+    dayTicker:symbol=>request('/fapi/v1/ticker/24hr?'+new URLSearchParams({symbol})),
+    momentumBars:(symbol,limit)=>request('/fapi/v1/klines?'+new URLSearchParams({symbol,interval:'1m',limit})),
+    momentumBook:symbol=>request('/fapi/v1/depth?'+new URLSearchParams({symbol,limit:100})),
     contractPrice: symbol => request('/fapi/v2/ticker/price?' + new URLSearchParams({ symbol })),
     markPrice: symbol => request('/fapi/v1/premiumIndex?' + new URLSearchParams({ symbol })), snapshot() {
     if (!pending) pending = load().finally(() => { pending = null; });
