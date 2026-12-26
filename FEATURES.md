@@ -1,5 +1,10 @@
 # FuturaSignals · funciones actuales
 
+## Alertas y anuncios de Binance (1.3.72)
+
+- Al guardar una alerta se resalta el campo inválido y se indica el rango permitido. Momentum LONG empieza con 10 % en 5 minutos, mínimo de 0,001 USDT y volumen de 10 a 15 millones de USDT en 24 h. La vigencia inicial es de 8 segundos y admite de 1 a 15.
+- Radar muestra los anuncios recientes en Resumen. El directorio público complementa el canal en vivo al inicio y periódicamente con hasta 10 publicaciones por categoría. Los avisos de voz omiten el historial anterior a la conexión.
+
 ## Momentum LONG y estrategias REAL por alerta (1.3.71)
 
 - En Config. alertas creá una alerta, elegí Momentum LONG y definí la subida y su ventana de 1 a 60 minutos. Guardar un perfil nuevo de Momentum o cambiar de tipo de entrada lo deja apagado. Reversión conserva la regla histórica.

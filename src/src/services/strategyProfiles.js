@@ -1,5 +1,6 @@
 import { validateConfiguration } from './configurationValidation';
 import { pairs } from './pairRules';
+import { exclusiveBudget } from './candidateAlert';
 
 export const momentumDefaults = {
   rvol: 2,
@@ -10,38 +11,110 @@ export const momentumDefaults = {
   watchSymbols: '',
   unrestricted: false,
 };
+// Stored in USDT. Only apply the preset when choosing Momentum, never when loading a profile.
+export const momentumPreset = {
+  ...momentumDefaults,
+  threshold: 10,
+  windowMinutes: 5,
+  direction: 'UP',
+  minPrice: 0.001,
+  maxPrice: '',
+  minVolume: 10000000,
+  maxVolume: 15000000,
+};
+export const momentumRanges = {
+  windowMinutes: [1, 60, true],
+  rvol: [0, 10000],
+  buyShare: [0, 100],
+  slippage: [0.01, 5],
+  expiry: [1, 15, true],
+};
+export function numericLimits(key) {
+  const [min, max, integer = false] = momentumRanges[key] || [0, undefined, false];
+  return { inputProps: { min, max, step: integer ? 1 : key === 'slippage' ? 0.01 : 'any' }, integer };
+}
+export function alertIssues(value) {
+  const issues = {},
+    m = value.entryLogic === 'MOMENTUM';
+  if (value.exclusiveSymbol) {
+    try {
+      exclusiveBudget(value.strategy?.budget);
+    } catch {
+      issues.budget =
+        value.strategy?.budget?.unit === 'PERCENT'
+          ? 'Ingresá más de 0 y hasta 100 %, con hasta 18 decimales.'
+          : 'Ingresá un importe positivo con hasta 18 decimales.';
+    }
+  } else {
+    for (const key of ['threshold', 'windowMinutes', 'minPrice', 'minVolume']) {
+      if (value[key] === undefined) continue;
+      const n = Number(value[key]),
+        positive = key === 'threshold' || key === 'windowMinutes';
+      if (!Number.isFinite(n) || (positive ? n <= 0 : n < 0))
+        issues[key] = positive ? 'Ingresá un valor mayor que 0.' : 'Ingresá 0 o un valor positivo.';
+    }
+    for (const [key, minimum, unit, scale] of [
+      ['maxVolume', 'minVolume', 'M USDT', 1000000],
+      ['maxPrice', 'minPrice', 'USDT', 1],
+    ]) {
+      const high = Number(value[key] || 0),
+        low = Number(value[minimum] || 0);
+      if (!Number.isFinite(high) || high < 0) issues[key] = 'Ingresá 0 o un valor positivo.';
+      else if (high && high < low)
+        issues[key] =
+          'Ingresá al menos ' + String(low / scale).replace('.', ',') + ' ' + unit + ' o dejá el campo vacío.';
+    }
+    if (m) {
+      for (const [key, [min, max, integer]] of Object.entries(momentumRanges)) {
+        const raw = String(value[key] ?? momentumDefaults[key] ?? '')
+          .trim()
+          .replace(',', '.');
+        const n = Number(raw);
+        if (!raw || !Number.isFinite(n) || n < min || n > max || (integer && !Number.isInteger(n)))
+          issues[key] =
+            (integer ? 'Ingresá un entero de ' : 'Ingresá un valor de ') +
+            String(min).replace('.', ',') +
+            ' a ' +
+            max +
+            '.';
+      }
+      if (
+        !pairs(value.watchSymbols).length &&
+        !Number(value.maxVolume) &&
+        !Number(value.maxPrice) &&
+        !value.unrestricted
+      )
+        issues.watchSymbols = 'Indicá pares, un máximo de volumen o precio, o activá la reserva sin máximos.';
+    }
+  }
+  const fields = ['onlyLong', 'onlyShort', 'noAutomatic'];
+  if (!value.exclusiveSymbol) fields.push('whitelist');
+  if (m && !value.exclusiveSymbol) fields.push('watchSymbols');
+  for (const key of fields) {
+    const list = pairs(value[key]);
+    if (list.length > 1000 && key !== 'noAutomatic') issues[key] = 'Se permiten hasta 1000 pares.';
+    else if (list.some((s) => !/^[\p{L}\p{N}]{1,40}USDT$/u.test(s)))
+      issues[key] = 'Usá pares completos, por ejemplo BTCUSDT, ETHUSDT.';
+  }
+  const short = new Set(pairs(value.onlyShort)),
+    conflict = pairs(value.onlyLong).find((s) => short.has(s));
+  if (conflict) issues.onlyLong = issues.onlyShort = conflict + ' solo puede figurar en una de las dos listas.';
+  return issues;
+}
 export function alertFilters(value) {
+  const issues = alertIssues(value);
+  if (Object.keys(issues).length) throw Error(Object.values(issues)[0]);
   const momentum = value.entryLogic === 'MOMENTUM';
   const filters = { entryLogic: momentum ? 'MOMENTUM' : 'REVERSAL' };
-  const num = (key, min, max = Infinity, integer = false) => {
-    const n = Number(String(value[key] ?? momentumDefaults[key] ?? '').replace(',', '.'));
-    if (!Number.isFinite(n) || n < min || n > max || (integer && !Number.isInteger(n)))
-      throw Error('Revisá los límites y filtros de la alerta.');
-    filters[key] = n;
-    return n;
-  };
-  for (const [key, low] of [
-    ['maxPrice', 'minPrice'],
-    ['maxVolume', 'minVolume'],
-  ]) {
-    if (num(key, 0) && filters[key] < Number(value[low] || 0))
-      throw Error('El máximo debe ser igual o mayor al mínimo.');
-  }
+  filters.maxPrice = Number(value.maxPrice || 0);
+  filters.maxVolume = Number(value.maxVolume || 0);
   if (momentum) {
     filters.direction = 'UP';
-    num('windowMinutes', 1, 60, true);
-    num('rvol', 0, 10000);
-    num('buyShare', 0, 100);
-    num('slippage', 0.01, 5);
-    num('expiry', 1, 15, true);
+    for (const key of Object.keys(momentumRanges))
+      filters[key] = Number(String(value[key] ?? momentumDefaults[key]).replace(',', '.'));
     filters.breakout = value.breakout !== false;
-    const symbols = pairs(value.watchSymbols);
-    if (symbols.length > 1000 || symbols.some((s) => !/^[\p{L}\p{N}]{1,40}USDT$/u.test(s)))
-      throw Error('Usá pares completos para Momentum.');
-    filters.watchSymbols = symbols.join(', ');
+    filters.watchSymbols = pairs(value.watchSymbols).join(', ');
     filters.unrestricted = !!value.unrestricted;
-    if (!symbols.length && !filters.maxVolume && !filters.maxPrice && !filters.unrestricted)
-      throw Error('Definí pares, un máximo de precio o volumen, o autorizá reservar todo el mercado.');
   }
   return filters;
 }

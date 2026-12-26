@@ -131,7 +131,13 @@ function notify(e, key) {
     url: data.news[e.article]?.url,
   });
 }
+const pendingDetails = new Map();
 function receive(item, fresh) {
+  if (fresh && item.summary) {
+    for (const [id, at] of pendingDetails) if (now() - at > 5 * MIN) pendingDetails.delete(id);
+    pendingDetails.set(item.id, item.publishDate);
+  }
+  if (!item.summary && pendingDetails.delete(item.id)) fresh = true;
   const events = mergeAnnouncement(data, item, now());
   dirty = true;
   if (!fresh || Math.abs(now() - item.publishDate) > 5 * MIN) return;
@@ -444,6 +450,7 @@ port.on('message', ({ type, value }) => {
         void cycle();
         brief();
       } else {
+        pendingDetails.clear();
         const socket = contracts;
         contracts = null;
         socket?.terminate();
@@ -452,7 +459,7 @@ port.on('message', ({ type, value }) => {
       }
     }
     if (type === 'items' && active) {
-      for (const item of value) if (!data.news[item.id]) receive(item, false);
+      for (const item of [...value].reverse()) receive(item, false);
       save();
     }
     if (type === 'incoming' && active) {

@@ -370,6 +370,21 @@ export default function Radar() {
               </Paper>
               <Paper variant="outlined" sx={panel}>
                 <Box sx={{ display: 'flex', alignItems: 'center' }}>
+                  <b>Últimos anuncios de Binance</b>
+                  <Button sx={{ ml: 'auto' }} onClick={() => goto('Anuncios')}>Ver todos →</Button>
+                </Box>
+                {articles.slice(0,3).map(a => (
+                  <Box key={a.id} sx={{ display:'flex', alignItems:'baseline', gap:1 }}>
+                    <Typography variant="caption" color="text.secondary" sx={{whiteSpace:'nowrap'}}>{date(a.publishDate)}</Typography>
+                    <Button size="small" sx={{textTransform:'none', textAlign:'left'}} onClick={() => {control('read', a.id);open(a);}}>
+                      {a.title}
+                    </Button>
+                  </Box>
+                ))}
+                {!data.news.length && <Typography variant="body2">Sin anuncios recibidos. {info?.status}</Typography>}
+              </Paper>
+              <Paper variant="outlined" sx={panel}>
+                <Box sx={{ display: 'flex', alignItems: 'center' }}>
                   <b>Últimos lanzamientos</b>
                   <Button sx={{ ml: 'auto' }} onClick={() => goto('Estadísticas')}>
                     Ver estadísticas →
@@ -378,7 +393,7 @@ export default function Radar() {
                 {show(recent.slice(0, 7))}
               </Paper>
               <Typography variant="caption" color="text.secondary" component="div">
-                Anuncios · {info?.status} · La cobertura puede ser incompleta durante desconexiones. {desc}
+                Anuncios · {info?.status} · {info?.directoryAt ? date(info.directoryAt) : ''} {desc}
               </Typography>
               <Typography variant="caption" color="text.secondary">
                 Catálogo · {date(data.synced)}

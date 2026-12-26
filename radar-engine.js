@@ -104,8 +104,13 @@ function marketKey(e) {
 }
 function mergeAnnouncement(data, item, now) {
   const previous = data.news[item.id];
-  if (previous?.revision === item.revision) return [];
-  const { kind, events } = classify(item);
+  if (previous?.revision === item.revision) {
+    if (item.code && previous.url !== item.url)
+      Object.assign(previous, { code: item.code, url: item.url, directLink: true });
+    return [];
+  }
+  // A title alone cannot confirm dates or changes to an existing launch.
+  const { kind, events } = item.summary ? { kind: category(item.title), events: [] } : classify(item);
   data.news[item.id] = { ...item, kind, receivedAt: item.receivedAt || now };
   const changed = [];
   for (const info of events) {

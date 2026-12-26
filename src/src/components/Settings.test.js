@@ -58,3 +58,44 @@ test('volume editor converts 50 million to the existing USDT storage unit', () =
  expect(mockSave).toHaveBeenLastCalledWith(expect.objectContaining({minVolume:50000000}),'one');
  act(()=>root.unmount());host.remove();
 });
+
+test('Momentum preset, range errors and related limits are shown on the affected inputs',async()=>{
+ global.IS_REACT_ACT_ENVIRONMENT=true;
+ mockSave.mockClear();
+ const host=document.createElement('div');document.body.appendChild(host);const root=createRoot(host);
+ const field=name=>[...host.querySelectorAll('input')].find(e=>e.labels?.[0]?.textContent===name);
+ const click=name=>act(()=>[...host.querySelectorAll('button')].find(b=>b.textContent===name).click());
+ const change=(input,value,blur=true)=>{
+  act(()=>input.focus());
+  act(()=>{Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,value);input.dispatchEvent(new Event('input',{bubbles:true}));});
+  if(blur)act(()=>input.blur());
+ };
+ try{
+  act(()=>root.render(<Settings/>));
+  click('Nueva alerta');
+  const select=[...host.querySelectorAll('select')].find(s=>s.querySelector('option[value="MOMENTUM"]'));
+  act(()=>{select.value='MOMENTUM';select.dispatchEvent(new Event('change',{bubbles:true}));});
+  const expiry=field('Vigencia de la señal (s)'),max=field('Vol. máx. 24 h (M USDT)');
+  expect(expiry.value).toBe('8');
+  expect(max.value).toBe('15');
+  change(expiry,'20',false);
+  click('Guardar alerta');
+  expect(mockSave).not.toHaveBeenCalled();
+  expect(expiry.getAttribute('aria-invalid')).toBe('true');
+  expect(host.textContent).toContain('1 a 15');
+  await act(async()=>{await new Promise(resolve=>requestAnimationFrame(resolve));});
+  expect(document.activeElement).toBe(expiry);
+  change(expiry,'8');
+  change(max,'9');
+  click('Guardar alerta');
+  expect(mockSave).not.toHaveBeenCalled();
+  expect(max.getAttribute('aria-invalid')).toBe('true');
+  expect(host.textContent).toContain('10 M USDT');
+  change(max,'15',false);
+  click('Guardar alerta');
+  expect(mockSave).toHaveBeenCalledWith(expect.objectContaining({
+   entryLogic:'MOMENTUM',direction:'UP',threshold:10,windowMinutes:5,minPrice:0.001,
+   minVolume:10000000,maxVolume:15000000,rvol:2,buyShare:55,slippage:0.5,breakout:true
+  }),null);
+ }finally{act(()=>root.unmount());host.remove();}
+});

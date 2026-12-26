@@ -18,3 +18,57 @@ test('old cached cycles recover fills once and keep symbol-specific cycle links'
 test('income discovery paginates in bounded batches, yields to trading, retries and isolates accounts',async()=>{const {createHistoryDiscovery}=require('./history-discovery');let busy=false,scope='a',fail=false;const pages=[];const discover=createHistoryDiscovery({scope:()=>scope,canRead:()=>!busy,now:()=>1000000000,read:async q=>{pages.push(q.page);if(fail)throw Error('offline');return Array.from({length:q.page<3?1000:1},()=>({symbol:'PAIR'+q.page}));}});assert.deepEqual(await discover(),['PAIR1','PAIR2']);busy=true;assert.deepEqual(await discover(),[]);busy=false;fail=true;await assert.rejects(discover(),/offline/);fail=false;assert.deepEqual(await discover(),['PAIR3']);assert.deepEqual(pages,[1,2,3,3]);assert.deepEqual(await discover(),[]);scope='b';assert.deepEqual(await discover(),['PAIR1','PAIR2']);assert.deepEqual(pages.slice(-2),[1,2]);});
 
 test('session next boundaries keep exact minutes and reuse current-day bars',()=>{const {timeline}=require('./src/src/services/marketSessions');const t=Date.parse('2026-11-18T14:29:43Z'),a=timeline(t),b=timeline(t+60000);assert.equal(a.rows.find(r=>r.id==='newyork').next,Date.parse('2026-11-18T14:30:00Z'));assert.strictEqual(a.rows[0].spans,b.rows[0].spans);});
+
+test('Radar reads the public directory without credentials and keeps old news silent across retries',async()=>{
+ const code='a'.repeat(32), title='Binance Futures Will Launch TESTUSDT Perpetual Contract';
+ let offline=false, current=1000;
+ const fetchImpl=async(url,opts)=>{
+  assert.equal(opts.headers['X-MBX-APIKEY'],undefined);
+  if(offline)throw Error('offline');
+  const data=url.includes('list/query')?
+   {catalogs:[{catalogId:48,catalogName:'Listing',articles:[{code,title,releaseDate:900},{code:'../',title,releaseDate:999}]}]}:
+   {code,title,body:JSON.stringify({child:[{node:'text',text:'TESTUSDT detail'}]})};
+  return {ok:true,status:200,text:async()=>JSON.stringify({code:'000000',data})};
+ };
+ const events=[],service=createAnnouncements({credentials:()=>({}),fetchImpl,store:{get:()=>[],set(){}},now:()=>current});
+ try{
+  service.subscribe(e=>events.push(e));
+  service.configure({radar:{enabled:true}});
+  await service.refresh();
+  const [item]=service.state().items;
+  assert.equal(item.body,'TESTUSDT detail');
+  assert.equal(item.url,'https://www.binance.com/en/support/announcement/detail/'+code);
+  assert.equal(service.state().diagnostics.recovered,1);
+  assert.equal(events.some(x=>x.fresh),false);
+  service.seen(item.id);
+  current+=60000;offline=true;
+  await service.refresh();
+  assert.match(service.state().status,/pendiente/);
+  assert.equal(service.state().items[0].seen,true);
+  offline=false;
+  await service.refresh();
+  assert.equal(service.state().items.length,1);
+  assert.equal(service.state().directoryAt,current);
+  assert.equal(service.state().diagnostics.recovered,1);
+ }finally{service.dispose();}
+});
+test('a new announcement arriving through both Binance sources only alerts once',async()=>{
+ let client,articles=[];
+ class Socket extends EventEmitter{constructor(){super();client=this;}close(){}}
+ const fetchImpl=async()=>({ok:true,status:200,text:async()=>JSON.stringify({code:'000000',data:{catalogs:[{catalogId:49,articles}]}})});
+ const events=[],service=createAnnouncements({credentials:()=>({apiKey:'fake',secret:'fake'}),Socket,fetchImpl,store:{get:()=>[],set(){}},now:()=>1000});
+ try{
+  service.subscribe(e=>events.push(e));
+  service.configure({visible:true});
+  await service.refresh();
+  const title='News from Binance';
+  articles=[{title,code:'b'.repeat(32),releaseDate:1100}];
+  await service.refresh();
+  client.emit('message',message(title,1100,'Full message'));
+  assert.equal(events.filter(x=>x.fresh).length,1);
+  const {items}=service.state();
+  assert.equal(items.length,1);
+  assert.equal(items[0].directLink,true);
+  assert.equal(items[0].body,'Full message');
+ }finally{service.dispose();}
+});

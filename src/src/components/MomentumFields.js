@@ -1,18 +1,22 @@
 import React from 'react';
 import { Box, FormControlLabel, Switch } from '@mui/material';
 import TextField from './EditableField';
-import { momentumDefaults } from '../services/strategyProfiles';
+import { momentumDefaults, momentumPreset, numericLimits } from '../services/strategyProfiles';
 
-export default function MomentumFields({ draft, setDraft }) {
+export default function MomentumFields({ draft, setDraft, feedback = () => ({}) }) {
+  const previous = React.useRef({});
   const m = draft.entryLogic === 'MOMENTUM';
   const change = (key, value) => setDraft((old) => ({ ...old, [key]: value }));
   const number = (key, label, scale = 1) => (
     <TextField
+      key={draft.entryLogic + '-' + key}
       size="small"
       allowEmpty={key === 'maxPrice' || key === 'maxVolume'}
       label={label}
       type="number"
-      inputProps={{ min: 0, step: 'any' }}
+      validateOnChange
+      {...numericLimits(key)}
+      {...feedback(key)}
       value={
         draft[key] === undefined
           ? (momentumDefaults[key] ?? '')
@@ -41,7 +45,14 @@ export default function MomentumFields({ draft, setDraft }) {
         value={m ? 'MOMENTUM' : 'REVERSAL'}
         onChange={(e) => {
           const entryLogic = e.target.value;
-          setDraft((old) => ({ ...old, entryLogic, direction: entryLogic === 'MOMENTUM' ? 'UP' : 'BOTH' }));
+          previous.current[m ? 'MOMENTUM' : 'REVERSAL'] = draft;
+          const saved = previous.current[entryLogic];
+          const values = saved
+            ? Object.fromEntries(Object.keys(momentumPreset).map((k) => [k, saved[k]]))
+            : entryLogic === 'MOMENTUM'
+              ? momentumPreset
+              : { direction: 'BOTH' };
+          setDraft((old) => ({ ...old, ...values, entryLogic }));
         }}
       >
         <option value="REVERSAL">Reversión</option>
@@ -59,6 +70,7 @@ export default function MomentumFields({ draft, setDraft }) {
             value={draft.watchSymbols || ''}
             onChange={(e) => change('watchSymbols', e.target.value)}
             helperText="Si indicás pares, solo se evalúan esos pares. La reserva bloquea otras entradas automáticas antes de la subida."
+            {...feedback('watchSymbols')}
           />
           {!draft.watchSymbols &&
             !Number(draft.maxPrice) &&
