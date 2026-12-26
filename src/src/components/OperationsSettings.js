@@ -6,6 +6,7 @@ import AnnouncementSettings from './AnnouncementSettings';
 import BacktestStorage from './BacktestStorage';
 import {THEMES} from '../services/appearance';
 import SectionNavigation from './SectionNavigation';
+import {useDefense} from './DefenseSettings';
 import React, {useEffect,useRef,useState} from 'react';
 import {Alert,Box,Button,Dialog,DialogTitle,DialogContent,DialogActions,Divider,FormControlLabel,MenuItem,Paper,Snackbar,Slider,Switch,Typography} from '@mui/material';
 import {BalanceEye,useBalanceVisibility} from './BalanceVisibility';
@@ -35,14 +36,15 @@ export default function OperationsSettings({active=true}){
  const [storageDirty,setStorageDirty]=useState(false);const storageSave=useRef();
  const credentialSave=useRef(),form=useRef();
  useEffect(()=>{window.dispatchEvent(new CustomEvent('futura-theme-preview',{detail:active&&section==='Apariencia'?draft.appearanceTheme||'classic':null}));return()=>window.dispatchEvent(new CustomEvent('futura-theme-preview',{detail:null}));},[active,section,draft.appearanceTheme]);
- const dirty=celebrationDirty||emailDirty||telegramDirty||storageDirty||rawDirty||credentialsDirty||JSON.stringify(draft)!==JSON.stringify(base.current.settings)||JSON.stringify(newsDraft)!==JSON.stringify(base.current.news);
+ const defense=useDefense(active&&storedSettings.mode==='REAL');
+ const dirty=defense.dirty||celebrationDirty||emailDirty||telegramDirty||storageDirty||rawDirty||credentialsDirty||JSON.stringify(draft)!==JSON.stringify(base.current.settings)||JSON.stringify(newsDraft)!==JSON.stringify(base.current.news);
  useEffect(()=>{if(!dirty){const s=migrateSizing(storedSettings);base.current={settings:s,news:news?.settings};setDraft(s);setNewsDraft(news?.settings);}},[storedSettings,news?.settings,dirty]);
  const guard=useConfigurationGuard(dirty,active);
  const settings={...draft,mode:storedSettings.mode},isReal=settings.mode==='REAL';
  const {hidden:balanceHidden}=useBalanceVisibility();
  const usdt=account?.assets?.find(a=>a.asset==='USDT');
  const update=(key,value)=>setDraft(old=>({...old,[key]:value}));const numeric=key=>e=>update(key,e.target.value);
- const discard=()=>{setDraft(migrateSizing(storedSettings));setNewsDraft(news?.settings);base.current={settings:migrateSizing(storedSettings),news:news?.settings};setCelebrationDirty(false);setEmailDirty(false);setTelegramDirty(false);setStorageDirty(false);setRawDirty(false);setCredentialsDirty(false);setDiscardToken(n=>n+1);setError('');};
+ const discard=()=>{defense.discard();setDraft(migrateSizing(storedSettings));setNewsDraft(news?.settings);base.current={settings:migrateSizing(storedSettings),news:news?.settings};setCelebrationDirty(false);setEmailDirty(false);setTelegramDirty(false);setStorageDirty(false);setRawDirty(false);setCredentialsDirty(false);setDiscardToken(n=>n+1);setError('');};
  const save=async()=>{
   setError('');setSaving(true);
   try{
@@ -58,6 +60,7 @@ export default function OperationsSettings({active=true}){
    if(telegramDirty)await telegramSave.current?.();
    if(storageDirty)await storageSave.current?.();
    if(credentialsDirty)await credentialSave.current?.();
+   if(defense.dirty)await defense.save();
    if(newsDraft)news?.setSettings(newsDraft);
    try{await setSettings(next);}catch(e){if(news?.settings)news.setSettings(news.settings);throw e;}
    base.current={settings:next,news:newsDraft};setDraft(next);setRawDirty(false);setCredentialsDirty(false);setSaved(Date.now());return true;
@@ -89,7 +92,7 @@ export default function OperationsSettings({active=true}){
  <Box>{toggle('tpEnabled','Take Profit')}<Box sx={{mt:1}}>{field('tpPercent','TP (%)',.00000001,undefined,.01,false,!settings.tpEnabled)}</Box></Box>
  <Box>{toggle('trailingEnabled','Trailing TP')}<Box sx={{mt:1}}>{field('trailingActivationPercent','Activación (%)',.00000001,undefined,.01,false,!settings.trailingEnabled)}<Box sx={{mt:1.5}}>{field('trailingCallbackPercent','Callback / retroceso (%)',.00000001,undefined,.01,false,!settings.trailingEnabled)}</Box></Box></Box>
  <Box>{toggle('slEnabled','Stop Loss')}<Box sx={{mt:1}}>{field('slPercent','SL (%)',.00000001,undefined,.01,false,!settings.slEnabled)}</Box></Box>
- </Box></Paper></Box></Box>
+ </Box>{isReal&&defense.control}</Paper></Box></Box>
  <Box className="config-section" hidden={section!=='Sonidos'}><Paper sx={card}><Box sx={{display:'grid',gap:2}}>
       <Box>
         <Typography variant="h6">Volumen general de alertas</Typography><Typography variant="caption">Al guardar se aplica el mismo volumen a todos los perfiles y avisos de alta volatilidad.</Typography><Slider aria-label="Volumen general de alertas" value={Number(settings.alertVolume??70)} valueLabelDisplay="auto" min={0} max={100} onChange={(_,v)=>update('alertVolume',v)}/><Divider sx={{my:2}}/><Typography variant="h6">Sonido de cierre</Typography>

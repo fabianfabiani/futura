@@ -52,7 +52,7 @@ function reductionQuantity(position, percent, filters) {
   validateQuantity(format(quantity),filters);validateQuantity(format(original-quantity),filters);
   return format(quantity);
 }
-function createDemoOrders({ client, journal, protection, trailing, dca, gridStore, credentialRevision, gridExecutionMode="EXCHANGE", credentialBinding, onOrderPlan=()=>{}, externalEditStore, symbolSettingsStore, leverageDiagnosticStore }) {
+function createDemoOrders({ client, journal, protection, trailing, dca, gridStore, defenseStore, credentialRevision, gridExecutionMode="EXCHANGE", credentialBinding, onOrderPlan=()=>{}, externalEditStore, symbolSettingsStore, leverageDiagnosticStore }) {
   let symbolMemory={},diagnosticMemory=[];
   const preferences=symbolSettingsStore||{get:()=>symbolMemory,set:v=>symbolMemory=v};
   const leverageLogs=leverageDiagnosticStore||{get:()=>diagnosticMemory,set:v=>diagnosticMemory=v};
@@ -93,6 +93,21 @@ function createDemoOrders({ client, journal, protection, trailing, dca, gridStor
 
   const strategyReviews=new Map();
   const grid = gridStore ? createGridExecution({client,store:gridStore,protection,trailing,validateQuantity,credentialRevision,executionMode:gridExecutionMode,shouldYield:yieldMaintenance}) : null;
+  const defense=defenseStore&&client.environment==='REAL'?require('./defensive-reduction').createDefense({
+    store:defenseStore,binding:credentialBinding,grids:()=>grid?.list()||[],history:()=>journal.history?.()||[],
+    now:()=>client.serverNow?.()??Date.now(),canSend:symbol=>!yieldMaintenance()&&!journal.get()&&!grid?.hasActive(symbol)&&
+      !trailing?.list().some(r=>r.symbol===symbol&&['REVIEW','TRIGGERED','CLOSING'].includes(r.status))
+  }):null;
+  async function runDefense(){
+    if(!defense||busy||journal.get()||yieldMaintenance())return;
+    busy=true;
+    try{await defense.run((input,guard)=>submit(input,false,null,true,guard));}finally{busy=false;}
+  }
+  async function configureDefense(input){
+    if(!defense||busy||journal.get())throw Error('Verificá la conexión REAL y las órdenes pendientes.');
+    busy=true;
+    try{return defense.configure(input,(await client.snapshot()).positions);}finally{busy=false;}
+  }
   async function remember(entry, order, localRejection = false) {
     if (entry.trailingId && !localRejection && (order.symbol !== entry.symbol || order.clientOrderId !== entry.id ||
         !['NEW', 'PARTIALLY_FILLED', ...terminal].includes(order.status) || !/^\d+(\.\d+)?$/.test(String(order.executedQty)))) {
@@ -128,6 +143,7 @@ function createDemoOrders({ client, journal, protection, trailing, dca, gridStor
         journal.record?.(record);
       }
     }
+    if(entry.defenseStep&&terminal.has(record.status)&&decimal(record.executedQty)===0n)defense?.result(entry,record);
     if(terminal.has(record.status)&&entry.action==='REDUCE'&&decimal(record.executedQty)>0n){
       try {
         const position=(await client.snapshot()).positions.find(p=>p.symbol===entry.symbol);
@@ -138,7 +154,8 @@ function createDemoOrders({ client, journal, protection, trailing, dca, gridStor
           const row=trailing?.list().find(r=>r.id===entry.protectionGroupId);
           if(row&&!['STOPPED','FINISHED'].includes(row.status))trailing.update(row.id,{quantity:position.quantity,entryPrice:position.entryPrice,positionVersion:Number(position.updateTime),...(row.status==='REVIEW'?{status:row.bestPrice?'ACTIVE':'WAITING'}:{}),message:'Cantidad actualizada por reducción confirmada.'});
         }
-      }catch(error){record.protectionError=error.message;journal.record?.(record);if(!error.reviewRequired)throw error;}
+        defense?.result(entry,record,position);
+      }catch(error){record.protectionError=error.message;journal.record?.(record);if(!error.reviewRequired)throw error;defense?.result(entry,record);}
     }
     if((terminal.has(record.status)||entry.entryType==='LIMIT')&&!entry.closedDuringLimit&&entry.action==='ADD'&&decimal(record.executedQty)>0n&&String(entry.reconciledExecutedQty)!==String(record.executedQty)){
       try{
@@ -184,6 +201,7 @@ function createDemoOrders({ client, journal, protection, trailing, dca, gridStor
         }catch(error){record.protectionError='Entrada confirmada; grid pendiente: '+error.message;record.reconciliationPending=!error.reviewRequired;record.confirmedOrder=order;}
       }
       journal.record?.(record);
+      defense?.cycle(entry,record);
       if (entry.trailingId) trailing.finishOrder(entry, record);
       if(journal.get()?.id===entry.id)journal.set(null);
     }
@@ -368,6 +386,7 @@ function createDemoOrders({ client, journal, protection, trailing, dca, gridStor
       const entry = { id, symbol, action, entryType, credentialRevision:credentialRevision?.()??0, credentialFingerprint:credentialBinding?.()?.fingerprint, takerCommissionRate:estimate?.takerCommissionRate, side: params.side, quantity, protection: requestedProtection, createdAt: Date.now(), ...(input.gridIntent?{gridIntent:input.gridIntent}:{}), ...(input.autoSignalId?{autoSignalId:input.autoSignalId}:{}),...(input.strategyId?{strategyId:input.strategyId}:{}),
         ...(['CLOSE','REDUCE','ADD'].includes(action)?{previousPosition:{...position},protectionGroupId:reductionGroup?.id,...(action==='ADD'?{lastTradeId}: {})}:{}),
         ...(trailingRow ? { trailingId: trailingRow.id } : {}) };
+      beforeDispatch?.reserve?.(entry);
       journal.set(entry);
       if (trailingRow) trailing.update(trailingRow.id, { closePreparedAt: Date.now(), status: 'CLOSING', closeId: id, message: 'Cierre enviado; esperando confirmación.' });
       journal.record?.({ ...entry, status: 'SENDING', executedQty: '0' });
@@ -429,6 +448,7 @@ function createDemoOrders({ client, journal, protection, trailing, dca, gridStor
       reconcileResolvedTrailing(account);
       if (trailing && protection) trailing.sync(protection.list().filter(g=>!journal.history?.().some(r=>r.symbol===g.symbol&&r.workingLimit)), account.positions);
       dca?.observe(account.positions);
+      if(!journal.get())defense?.sync(account.positions);
     }
     catch (error) { warning = [warning, error.message].filter(Boolean).join(' '); }
     return { account, warning, grids: grid?.list() || [], dcaPlans: dca?.list() || [], pending: journal.get(), history: journal.history?.() || [], protections: protection?.list() || [], trailing: trailing?.list() || [] };
@@ -886,7 +906,7 @@ function createDemoOrders({ client, journal, protection, trailing, dca, gridStor
         const cancel={...input,configure:'LEG',enabled:false};
         return await (grid?.hasActive(input.symbol)?grid.protectionMove(cancel,()=>protection.configureLeg(cancel)):protection.configureLeg(cancel));
       } finally {busy=false;}
-    }), diagnose, runTrailing:()=>maintenance(runTrailing,true), stopTrailing, moveProtection:input=>foreground(()=>moveProtection(input)), previewDca, priceTick: tick => {trailing?.accept(tick);return grid?.accept(tick);}, trailingSymbols: () => trailing?.symbols() || [],
+    }), diagnose, defenseState:input=>defense?.view(input), configureDefense:input=>foreground(()=>configureDefense(input)), runDefense:()=>maintenance(runDefense), runTrailing:()=>maintenance(runTrailing,true), stopTrailing, moveProtection:input=>foreground(()=>moveProtection(input)), previewDca, priceTick: tick => {trailing?.accept(tick);defense?.accept(tick);return grid?.accept(tick);}, trailingSymbols: () => trailing?.symbols() || [],
     submit: input => foreground(()=>submit(input)), preview: input => foreground(()=>submit({ ...input, action: ['REDUCE','ADD'].includes(input.action)?input.action:'OPEN' }, true)), reconcile:()=>foreground(reconcile), monitor:()=>maintenance(monitor,!!journal.get()), protect:input=>foreground(()=>protect(input)) };
 }
 module.exports = { prepareGridWithCooldown, createDemoOrders, validateQuantity, reductionQuantity };

@@ -6,6 +6,7 @@ import { displayPrice } from '../services/displayNumbers';
 import TextField from './EditableField';
 
 import {SessionSummary} from './MarketSessions';
+import PairMenu,{pairBadge} from './PairMenu';
 import React, { useMemo, useState, useEffect, useRef } from 'react';
 import {NewsTicker} from './News';
 import CandleChart from './CandleChart';
@@ -30,7 +31,8 @@ import {simulationFills} from './ExecutionMarkers';
 const formatPrice = displayPrice;
 
 export default function Trading({ engine: suppliedEngine, orderPanel }) {
-  const { market, history, alerts, status } = useMarket();
+  const { market, history, alerts, status, profiles, settings:alertSettings, updatePair } = useMarket();
+  const [pairMenu,setPairMenu]=useState(null);
   const trading = useTrading();
   const engine = useTradingEngine(suppliedEngine);
   const real = engine.mode === 'REAL';
@@ -112,13 +114,15 @@ export default function Trading({ engine: suppliedEngine, orderPanel }) {
           <ToggleButton value="1">1h</ToggleButton><ToggleButton value="4">4h</ToggleButton><ToggleButton value="12">12h</ToggleButton><ToggleButton value="24">24h</ToggleButton>
         </ToggleButtonGroup>
         <Box sx={{ minHeight: 0 }}>
-          {scanner.map(row => <Box key={row.symbol} onClick={() => setSelectedSymbol(row.symbol)} sx={theme => ({
-            display: 'grid', gridTemplateColumns: 'minmax(0,1fr) auto', gap: 1, py: .75, px: 1, cursor: 'pointer', borderRadius: 1,
+          {pairMenu&&<PairMenu anchor={pairMenu} close={()=>setPairMenu(null)} profiles={profiles} manual={alertSettings?.noAutomatic} updatePair={updatePair}/>}
+          {scanner.map(row => <Box key={row.symbol} onContextMenu={e=>{e.preventDefault();setPairMenu({symbol:row.symbol,top:e.clientY,left:e.clientX});}} onClick={() => setSelectedSymbol(row.symbol)} sx={theme => ({
+            display: 'grid', gridTemplateColumns: 'minmax(0,1fr) auto', columnGap: 1, py: .75, px: 1, cursor: 'pointer', borderRadius: 1,
             bgcolor: row.symbol === selectedSymbol ? alpha(theme.palette.info.main, .12) : 'transparent',
             '&:hover': { bgcolor: alpha(theme.palette.info.main, .08) }
           })}>
-            <Box sx={{ minWidth: 0 }}><Typography variant="body2" fontWeight={700} noWrap title={row.symbol}><PairLabel symbol={row.symbol}/></Typography><Typography variant="caption" color="text.secondary">{formatPrice(row.price)}</Typography></Box>
+            <Box sx={{ minWidth: 0 }}><Typography variant="body2" fontWeight={700} noWrap title={row.symbol}><PairLabel symbol={row.symbol}/></Typography></Box>
             <Typography variant="body2" fontWeight={800} color={row.displayChange >= 0 ? 'success.main' : 'error.main'}>{row.displayChange >= 0 ? '+' : ''}{row.displayChange.toFixed(2)}%</Typography>
+            <Typography variant="caption" color="text.secondary" sx={{gridColumn:'1/-1',display:'flex',gap:1,alignItems:'center'}}>{formatPrice(row.price)}{pairBadge(profiles,alertSettings?.noAutomatic,row.symbol)}</Typography>
           </Box>)}
         </Box>
         <Divider sx={{ my: 1 }} />

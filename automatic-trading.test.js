@@ -177,3 +177,16 @@ test('fresh exclusive candles survive a burst queue longer than 15 seconds and d
 
 test('optional automatic SL accepts zero or empty, retaining TP',()=>{for(const value of ['0','']){const c=config();c.protection.slPercent=value;const result=validateAutomaticConfig(c);assert.equal(result.protection.slEnabled,false);assert.equal(result.protection.tpPercent,'1');}});
 test('No automatico rejects and records only excluded symbol',async()=>{const f=fixture(),c=config();c.noAutomatic=['BTCUSDT'];const session=await f.engine.arm(c);await assert.rejects(f.engine.signal({token:session.token,alert:f.alert()}),/No automático/);assert.equal(f.calls.length,0);const a={...f.alert('eth'),symbol:'ETHUSDT'};assert.equal((await f.engine.signal({token:session.token,alert:a})).status,'DONE');});
+test('Solo LONG and Solo SHORT constrain REAL per alert including whitelisted pairs',async()=>{
+ const f=fixture(),c=config();
+ Object.assign(c.profiles[0],{onlyLong:'btcusdt',whitelist:'BTCUSDT'});
+ c.profiles.push({...c.profiles[0],id:'b',direction:'BOTH',onlyLong:'',onlyShort:'BTCUSDT'});
+ const {token}=await f.engine.arm(c);
+ await assert.rejects(f.engine.signal({token,alert:f.alert()}),/Solo LONG/);
+ await assert.rejects(f.engine.signal({token,alert:{...f.alert('b'),profileId:'b',change:-4,type:'LONG'}}),/Solo SHORT/);
+ assert.equal(f.calls.length,0);
+ await f.engine.signal({token,alert:{...f.alert('ok'),profileId:'b'}});
+ assert.equal(f.calls[0].side,'SELL');
+ c.profiles[0].onlyShort='BTCUSDT';
+ assert.throws(()=>validateAutomaticConfig(c),/Solo LONG/);
+});

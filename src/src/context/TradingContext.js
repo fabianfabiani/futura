@@ -4,6 +4,7 @@ import { migrateSizing } from '../services/tradeSizing';
 import useContractRules from './useContractRules';
 import { reviewContractGrid, contractPrice, contractReduction } from '../services/contractRules';
 import { feeRate, entryFees, valueSimulation, gridBudget, percentageTradeBudget } from '../services/simulationAccounting';
+import {forbidden} from '../services/pairRules';
 import React, { createContext, useContext, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useMarket } from './MarketContext';
 import tradeSound from '../services/tradeSound';
@@ -219,6 +220,7 @@ export function TradingProvider({ children }) {
       setLastMessage('Se alcanzó el máximo de posiciones abiertas (' + s.maxOpenPositions + ').');
       return false;
     }
+    if(origin==='ALERT'&&forbidden(profiles?.find(p=>p.id===options.profileId),symbol,side)){setLastMessage(symbol+' · Dirección bloqueada en esta alerta.');return false;}
     if(origin==='ALERT'&&String(alertSettings?.noAutomatic||'').toUpperCase().split(/[\s,;]+/).includes(symbol)){setLastMessage(symbol+' · No automático; disponible para operación manual.');return false;}
     const entryType = options.entryType || s.entryType;
     const entryPrice = entryType === 'LIMIT' ? Number(options.limitPrice ?? tick.price * (1 + s.firstPricePercent / 100)) : tick.price;

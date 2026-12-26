@@ -1,3 +1,4 @@
+import {useDefense} from './DefenseSettings';
 import React,{useEffect,useRef,useState} from 'react';
 import {Alert,Box,Button,Dialog,DialogActions,DialogContent,DialogTitle,FormControlLabel,MenuItem,Switch,TextField,Typography} from '@mui/material';
 import {configurationDraft,configurationChanges,configuredPrice,configurationIdentity} from '../services/positionConfiguration';
@@ -5,6 +6,7 @@ import {displayMoney,displayPrice} from '../services/displayNumbers';
 import PairLabel from './PairLabel';
 export default function PositionConfiguration({engine,position,onClose}) {
  const real=engine.mode==='REAL',initial=useRef(position),[draft,setDraft]=useState(()=>configurationDraft(position,real));
+ const defense=useDefense(real,position.symbol);
  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[reload,setReload]=useState(false),lock=useRef(false),retry=useRef(0),retryPosition=useRef(null),[retryPending,setRetryPending]=useState(false);
  const current=engine.positions.find(p=>p.id===initial.current.id);
  const [offset,setOffset]=useState({x:0,y:0}),drag=useRef(null);
@@ -29,9 +31,9 @@ export default function PositionConfiguration({engine,position,onClose}) {
  const trailChange=fields=>setDraft(old=>({...old,trail:{...old.trail,...fields}}));
  const disabled=busy||!engine.capabilities.edit;
  async function save(){
-  if(lock.current||disabled||changed||reload||invalid||!changes.length)return;
+  if(lock.current||disabled||changed||reload||invalid||(!changes.length&&!defense.dirty))return;
   lock.current=true;setBusy(true);setError('');
-  try{await engine.actions.configurePosition(initial.current,changes);retry.current=0;onClose();}
+  try{if(defense.dirty)await defense.save(initial.current.exchangeIdentity);if(changes.length)await engine.actions.configurePosition(initial.current,changes);retry.current=0;onClose();}
   catch(e){if(retry.current<2&&/^La posición cambió;( abrí nuevamente Configurar\.| revisá los niveles\.)$|^La posición cambió antes de modificar la protección\.$/.test(e.message)){retry.current++;retryPosition.current=current;setRetryPending(true);engine.refresh?.();}else{setError(e.message);setReload(true);engine.refresh?.();}}
   finally{lock.current=false;setBusy(false);}
  }
@@ -45,6 +47,7 @@ export default function PositionConfiguration({engine,position,onClose}) {
    </Box>)}
    <Box><FormControlLabel label="Trailing take profit" control={<Switch checked={draft.trail.enabled} disabled={disabled} onChange={e=>trailChange({enabled:e.target.checked})}/>}/><Typography variant="caption" color="text.secondary">{!draft.trail.enabled?'Desactivado':current?.trailingState?.status|| (position.trailingActive?'ACTIVE':'Sin activar')}</Typography></Box>
    {draft.trail.enabled&&<Box sx={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:1}}><TextField size="small" label="Activación %" value={draft.trail.activation} disabled={disabled} onChange={e=>trailChange({activation:e.target.value.replace(',','.')})}/><TextField size="small" label="Retroceso %" value={draft.trail.callback} disabled={disabled} onChange={e=>trailChange({callback:e.target.value.replace(',','.')})}/></Box>}
+   {real&&defense.control}
    <Box sx={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:1,p:1.25,bgcolor:'action.hover',borderRadius:1,fontSize:12}}>
     <span>Entrada: {displayPrice(position.averagePrice)}</span><span>Marca: {displayPrice(current?.currentPrice??position.currentPrice)}</span>
     <span>Equilibrio: {displayPrice(position.breakEvenPrice)}</span><span>Liquidación: {displayPrice(position.liquidationPrice)}</span>
@@ -55,6 +58,6 @@ export default function PositionConfiguration({engine,position,onClose}) {
    {(!current||reload)&&<Alert severity="info" action={<Button disabled={!current||busy} onClick={reloadData}>Actualizar datos</Button>}>La posición o sus órdenes cambiaron o requieren revisión. Actualizá los datos y revisá tus valores antes de guardar.</Alert>}
    {invalid&&<Alert severity="warning">{invalid}</Alert>}{error&&<Alert severity="error">{error}</Alert>}
   </DialogContent>
-  <DialogActions><Button disabled={busy} onClick={onClose}>Cancelar</Button><Button variant="contained" disabled={disabled||changed||reload||!!invalid||!changes.length} onClick={save}>{busy?'Guardando…':'Guardar cambios'}</Button></DialogActions>
+  <DialogActions><Button disabled={busy} onClick={onClose}>Cancelar</Button><Button variant="contained" disabled={disabled||changed||reload||!!invalid||(!changes.length&&!defense.dirty)} onClick={save}>{busy?'Guardando…':'Guardar cambios'}</Button></DialogActions>
  </Dialog>;
 }

@@ -252,3 +252,27 @@ test('already active trailing does not prevent initial native ladder; triggered 
   g.trailing.update('p1',{status:'TRIGGERED'});await assert.rejects(g.activate(),/trailing/);assert.equal(g.state.posts.length,0);
  }
 });
+
+test('REAL defense with native G8 canceled waits for G7 and uses the final reconciled position',async()=>{
+ const f=fixture(true),g=await f.activate(8),symbol=f.state.position.symbol;
+ const {createDefense}=require('./defensive-reduction');
+ let saved;
+ const defense=createDefense({binding:()=>({fingerprint:'test'}),now:()=>100001,canSend:()=>true,
+  store:{get:()=>saved,set:v=>saved=v},grids:()=>f.grid.list(),history:()=>[]});
+ const initial=defense.view();
+ defense.configure({revision:initial.revision,config:{...initial.config,enabled:true},applyOpen:true},[f.state.position]);
+ const status=()=>defense.view({symbol}).status;
+ assert.equal(status(),'WAIT_GRID');
+ await f.grid.control({id:g.id,action:'CANCEL_LEVEL',clientOrderId:g.levels[7].clientOrderId});
+ for(let i=0;i<6;i++)fillLevel(f,i);
+ await f.grid.syncNative();
+ defense.sync([f.state.position]);
+ assert.equal(status(),'WAIT_GRID');
+ fillLevel(f,6);
+ await f.grid.syncNative();
+ defense.sync([f.state.position]);
+ assert.equal(status(),'READY');
+ assert.equal(f.state.deletes,1);
+ assert.equal(saved.rows[symbol].position.entryPrice,f.state.position.entryPrice);
+ assert.equal(saved.rows[symbol].position.quantity,f.state.position.quantity);
+});

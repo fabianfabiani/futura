@@ -9,7 +9,7 @@ afterEach(()=>{act(()=>root.unmount());host.remove();});
 const button=text=>[...document.querySelectorAll('button')].find(b=>b.textContent===text);
 const theme=createTheme({palette:{mode:'dark',background:{default:'#0b0f14',paper:'#21272d'},primary:{main:'#57c7b1'},error:{main:'#f6465d'}}});
 const view=()=><ThemeProvider theme={theme}><CssBaseline/><RealActivity engine={engine}/></ThemeProvider>;
-async function open(){await act(async()=>root.render(view()));act(()=>host.querySelector('[aria-label="Configurar ETHUSDT"]').click());}
+async function open(){await act(async()=>root.render(view()));await act(async()=>host.querySelector('[aria-label="Configurar ETHUSDT"]').click());}
 test('Configure edits the row position without selecting the chart or submitting an entry',async()=>{
  await open();expect(engine.selectPosition).not.toHaveBeenCalled();expect(engine.actions.configurePosition).not.toHaveBeenCalled();
  if(process.env.FS_POSITION_VISUAL){
@@ -43,3 +43,19 @@ test('refresh keeps edited SL but adopts an untouched TP changed remotely',async
 });
 
 test('safe pre-send position mismatch refreshes and retries once without losing edits',async()=>{engine.refresh=jest.fn();engine.actions.configurePosition.mockRejectedValueOnce(Error('La posición cambió; abrí nuevamente Configurar.')).mockResolvedValue(undefined);await open();act(()=>document.querySelector('[role="dialog"] input[type="checkbox"]').click());await act(async()=>button('Guardar cambios').click());expect(engine.refresh).toHaveBeenCalledTimes(1);expect(engine.actions.configurePosition).toHaveBeenCalledTimes(1);engine={...engine,positions:[{...position,quantity:3,exchangeIdentity:{...position.exchangeIdentity,quantity:'-3',updateTime:2}}]};await act(async()=>root.render(view()));expect(engine.actions.configurePosition).toHaveBeenCalledTimes(2);expect(engine.actions.configurePosition.mock.calls[1][0].quantity).toBe(3);expect(document.querySelector('[role="dialog"]')).toBeNull();});
+test('defense alone saves the REAL position identity without editing TP, SL or trailing',async()=>{
+ const previous=window.binanceDemo;
+ const config={enabled:false,activation:30,levels:[{bounce:5,percent:10},{bounce:10,percent:15},{bounce:15,percent:25}]};
+ const save=jest.fn(async input=>({ok:true,data:{...input,revision:'b'}}));
+ window.binanceDemo={defenseState:async()=>({ok:true,data:{revision:'a',config}}),configureDefense:save};
+ try{
+  await open();
+  await act(async()=>{await Promise.resolve();});
+  const label=[...document.querySelectorAll('label')].find(l=>l.textContent==='Reducción defensiva');
+  expect(label.querySelector('input').checked).toBe(false);
+  act(()=>label.querySelector('input').click());
+  await act(async()=>button('Guardar cambios').click());
+  expect(save).toHaveBeenCalledWith({revision:'a',symbol:position.symbol,expectedPosition:position.exchangeIdentity,applyOpen:false,config:{...config,enabled:true}});
+  expect(engine.actions.configurePosition).not.toHaveBeenCalled();
+ }finally{window.binanceDemo=previous;}
+});

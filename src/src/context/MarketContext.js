@@ -6,6 +6,7 @@ import { loadHistoryCache, readSymbolHistory } from '../services/historyCache';
 import {candidateAlert, exclusiveBudget, routedProfiles} from '../services/candidateAlert';
 import {createClosedWindowScanner} from '../services/closedWindowScanner';
 import {createAlertScanner} from '../services/scannerWarmup';
+import {changePair, directions, forbidden} from '../services/pairRules';
 import { PROFILE_KEY, signalSettings, soundSettings } from '../services/alertProfiles';
 
 const C = createContext(null);
@@ -37,6 +38,7 @@ export function MarketProvider({ children }) {
     const previous = currentProfiles();
     const savedExclusive=previous.find(p=>p.id===id&&p.exclusiveSymbol);
     const rule = savedExclusive ? {...soundSettings(value),strategy:{...savedExclusive.strategy,budget:exclusiveBudget(value.strategy?.budget||savedExclusive.strategy.budget)}} : { ...signalSettings(value), ...soundSettings(value) };
+    Object.assign(rule,directions(value));
     const existing = previous.find(p => p.id === id);
     const number = Math.max(Number(localStorage.getItem('fs-alert-sequence') || 1), ...previous.map(p => Number(p.name.replace(/[^0-9]/g, '')) || 0)) + 1;
     const next = existing ? previous.map(p => p.id === id ? { ...p, ...rule } : p) : [...previous, { ...rule, id: Date.now() + '-' + Math.random(), name: 'Alerta ' + number, enabled: true }];
@@ -52,6 +54,11 @@ export function MarketProvider({ children }) {
     const id='backtest-'+Date.now()+'-'+Math.random();
     setProfiles([...previous,{...rule,...soundSettings(settingsRef.current),id,enabled:false}]);
     return id;
+  };
+  const updatePair = (symbol,id,mode) => {
+    const next=changePair(currentProfiles(),settingsRef.current,symbol,id,mode);
+    if(next.settings!==settingsRef.current)setSettings(next.settings);
+    else setProfiles(next.profiles);
   };
   const toggleProfile = id => setProfiles(currentProfiles().map(p => p.id === id ? { ...p, enabled: !p.enabled } : p));
   const deleteProfile = id => setProfiles(currentProfiles().filter(p => p.id !== id));
@@ -121,7 +128,7 @@ export function MarketProvider({ children }) {
       window.dispatchEvent(new CustomEvent('futura-information-signal',{detail:alert}));
       setAlerts(old=>[alert,...old].slice(0,1000));
       const s=alert.sound;
-      const manual=String(settingsRef.current.noAutomatic||'').toUpperCase().split(/[\s,;]+/).includes(tick.symbol);
+      const manual=forbidden(rule,tick.symbol,type)||String(settingsRef.current.noAutomatic||'').toUpperCase().split(/[\s,;]+/).includes(tick.symbol);
       if(s.soundEnabled&&s.soundVolume>0)(manual?alertSound.announce(type,tick.symbol,s.soundVolume,'dalia',false,true):s.voiceEnabled?(rule.exclusiveSymbol?alertSound.announce(type,tick.symbol,s.soundVolume,s.voiceStyle,true):alertSound.announce(type,tick.symbol,s.soundVolume,s.voiceStyle)):alertSound.play(type==='LONG'?s.longSound:s.shortSound,s.soundVolume)).then(soundReady).catch(soundFailed);
     };
     const exclusive=createClosedWindowScanner({rules:currentProfiles,load:(symbol,signal)=>binance.getClosedWindow(symbol,signal),emit:emitSignal,onError:message=>{if(live)setExclusiveError(message);}});
@@ -259,7 +266,7 @@ export function MarketProvider({ children }) {
     scannerRef.current?.stop();exclusiveScannerRef.current?.stop();
   };
 
-  return <C.Provider value={{ setGlobalAlertVolume, profiles: profiles ?? currentProfiles(), exclusiveError, createCandidateAlert, saveProfile, toggleProfile, deleteProfile, isAlertEnabled, settings, setSettings, market, status, scanning, start, stop,
+  return <C.Provider value={{ updatePair, setGlobalAlertVolume, profiles: profiles ?? currentProfiles(), exclusiveError, createCandidateAlert, saveProfile, toggleProfile, deleteProfile, isAlertEnabled, settings, setSettings, market, status, scanning, start, stop,
     alerts, setAlerts, history, historyStatus, historyRetryAt, historyProgress,
     retryHistory: () => retryHistoryRef.current(), audioStatus, audioError, enableAudio, testSound, lastUpdate, scannerDiagnostics }}>{children}</C.Provider>;
 }

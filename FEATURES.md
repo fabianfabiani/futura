@@ -1,5 +1,15 @@
 # FuturaSignals · funciones actuales
 
+## Direcciones por alerta y reducción defensiva REAL (1.3.70)
+
+En Config. alertas, Solo LONG y Solo SHORT restringen las entradas automáticas de cada perfil. Se conserva la señal original y la posibilidad de operar manualmente. Un par no puede figurar en ambas listas del mismo perfil. El clic derecho en Mercado / Scanner permite editar una alerta o todas, restaurar Normal y cambiar la lista blanca. No automático tiene prioridad en todos los perfiles. Si hay direcciones distintas, «por alerta» detalla cada una al pasar el mouse.
+
+En REAL, Configuración → Estrategia permite activar la reducción para nuevas posiciones y, con una casilla adicional, aplicar los valores a todas las abiertas. En Posiciones → Configurar se puede cambiar cada posición. Desactivar la regla general detiene las reducciones heredadas y respeta las individuales. Los ajustes y el seguimiento quedan en esta instalación y cuenta. Usá una sola instancia conectada para gestionar una posición.
+
+La reducción viene apagada. Espera la ejecución de todas las reentradas vigentes y la conciliación del promedio. Una cancelación confirmada quita el nivel de la espera. Si se elimina G8 y quedan G1 a G7, deben completarse todas las vigentes hasta G7. Sin grid se usa el promedio de entrada. El seguimiento empieza entonces, con datos nuevos del precio de marca. La activación inicial es 30 % en contra del promedio. Sigue el máximo en SHORT o el mínimo en LONG. Si el precio vuelve a favor un 5 %, 10 % y 15 % desde ese extremo y sigue en pérdida, intenta cerrar el 10 %, 15 % y 25 % de la cantidad que quede en cada paso, respectivamente. Los siete porcentajes son editables.
+
+Cada paso usa una orden MARKET reduceOnly y respeta los mínimos y pasos del contrato. Se conserva el progreso al reiniciar. Una respuesta incierta queda pendiente de conciliación y un rechazo requiere revisión. El estado se consulta en Configurar. Es una función local que requiere Futura abierta y conectada. Sin retroceso puede no haber ningún cierre. Cada reducción en pérdida realiza parte de esa pérdida y puede generar comisiones. El SL se configura por separado.
+
 ## Aportes con TP externo (1.3.41)
 
 La conciliación de una sustituta ausente reconoce un TP de cierre confirmado con precio de contrato aunque la orden anterior usara precio de marca. Consulta además esa protección por su identificador antes de liberar el bloqueo; conserva su configuración. Antes de rechazar un aporte por una modificación UNKNOWN/SENDING, realiza conciliación de solo lectura (nunca avanza READY ni reenvía órdenes). Pruebas de aportes LONG/SHORT conservan el TP externo y envían una sola entrada.
