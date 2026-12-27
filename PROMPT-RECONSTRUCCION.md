@@ -1,12 +1,41 @@
 # FuturaSignals — Prompt de reconstrucción y mantenimiento
 
-Estado revisado: 7 de diciembre de 2026, entrega 1.3.60. Repositorio: https://github.com/fabianfabiani/futura, rama main.
+Versión de referencia 1.3.73 · [Repositorio principal](https://github.com/fabianfabiani/futura) · rama main.
 
 ## Instrucción para la IA que reciba este documento
 
 Actuá como desarrollador responsable de FuturaSignals. Si existe el repositorio, estudiá su código y sus pruebas antes de cambiarlo. No reconstruyas desde cero una función que ya funciona. Si se perdió el proyecto, utilizá esta especificación para reconstruirlo por etapas, empezando por simulación, persistencia y conciliación, y habilitando operaciones reales únicamente después de validarlas. Este documento describe el producto y las invariantes necesarias; no sustituye el código, los archivos multimedia, las dependencias bloqueadas ni los datos del usuario. No es posible reproducir exactamente el ejecutable o el historial con este texto solamente.
 
-Este documento reemplaza como especificación vigente al texto histórico anterior, conservado únicamente como respaldo local. README, FEATURES y ARQUITECTURA contienen también entradas históricas que pueden describir comportamientos superados. Ante contradicciones, contrastá el código actual, sus pruebas y las instrucciones más recientes del usuario; no combines algoritmos antiguos y nuevos.
+Este documento reemplaza como especificación vigente al texto histórico anterior, conservado únicamente como respaldo local. README.md resume la instalación y el uso. FEATURES y ARQUITECTURA contienen entradas históricas que pueden describir comportamientos superados. Ante contradicciones, contrastá el código actual, sus pruebas y las instrucciones más recientes del usuario; no combines algoritmos antiguos y nuevos.
+
+## Comportamiento vigente que debe reproducirse
+
+Este apartado tiene prioridad sobre descripciones históricas. Verificá cada flujo contra las pruebas de la rama entregada y conservá las claves de almacenamiento que ya usan las instalaciones.
+
+### Reloj y terminal
+
+- Usá `src/src/services/chartTime.js` en CandleChart, ambos gráficos de BacktestCharts y RadarObservation. Conservá los segundos Unix de series, eventos y marcadores. Aplicá Intl.DateTimeFormat con la zona predeterminada del sistema al eje y al cursor. Respetá segundos en observación y los cambios históricos de horario. Radar agrupa por medianoches locales, incluso en días de 23 o 25 horas. Las velas, los datos UTC de investigación y las firmas mantienen su tiempo original.
+- Panel compacto con importe manual fijo expresado en nominal total para Orden única y Grid. Porcentajes y presupuestos automáticos conservan sus unidades. En Simular, G1 a mercado sigue el precio y los niveles arrastrados se fijan. Respetá exclusiones y eliminaciones al enviar. Revalidá saldo, límites, apalancamiento y contrato sin duplicar niveles ante respuestas lentas.
+- Guardar protecciones cierra el editor tras validar. Mostrá inmediatamente los niveles solicitados diferenciando la confirmación de Binance. Conciliá en segundo plano y conservá la intención pendiente ante demoras. Validá tick de precio, identidad de posición y órdenes antes de sustituir una protección. TRAIL aparece solo cuando está activo y su stop protege ganancia estimada.
+- En renovación de API validá permisos y cuenta antes de sustituir las claves locales. Usá credential-vault y account-recovery. Conservá cierres por conciliar, revisá pendientes en segundo plano y mostrá el diagnóstico. Las claves son independientes por PC.
+
+### Alertas y control por par
+
+- El scanner admite 1 h, 4 h, 12 h, 1 d, 2 d, 3 d y 4 d con cachés independientes. El menú contextual comparte reglas con Config. alertas. Solo LONG y Solo SHORT se excluyen por perfil. Lista blanca omite mínimos de precio y volumen. No automático bloquea entradas automáticas globalmente. Respetá reservas exclusivas aunque estén apagadas.
+- Reversión y Momentum LONG usan estrategias por alerta. Al elegir Momentum precargá subida del 10 % desde el mínimo en 5 min, precio mínimo 0,001 USDT, volumen 24 h de 10 a 15 M USDT, relativo 2×, compras agresivas 55 %, desvío máximo 0,5 %, vigencia 8 s y ruptura del máximo anterior. Respetá perfiles guardados. El editor debe señalar en rojo cada error, mostrar el rango y enfocar el primero. Verificá vigencia entera de 1 a 15 s y ventana de 1 a 60 min, incluidos los límites.
+- Conservá la prioridad de pares exclusivos y luego las reservas Momentum explícitas o por filtros. Validá la señal con momentum.js antes del envío. Las alertas nuevas Momentum o convertidas quedan apagadas. Exigí estrategia propia, presupuesto y SL. Valores iniciales de estrategia en strategyProfiles.js, con margen aislado, 1x, un puesto, sin grid y bloqueo tras cierre. No habilites un presupuesto de riesgo con grid. Conservá el límite de posiciones general.
+- La reducción defensiva REAL se controla desde Estrategia y por posición. Apagada por defecto. Espera el llenado de las reentradas vigentes, ignorando niveles cancelados confirmados. Sigue el extremo adverso y recorta porcentajes del saldo de posición restante en retrocesos configurados mientras sigue en pérdida. Persistí los pasos por cuenta y posición, usá reduceOnly y conciliá envíos inciertos. Ver defensive-reduction.js y sus pruebas.
+
+### Intercambio de alertas y recuperación de noticias
+
+- Implementá el contrato JSON `FuturaSignals.backtest-alerts` versión 1 en portableAlerts.js. Exportá desde Config. alertas una selección de exclusivas con presupuesto editado, sonidos y restricciones de dirección. Un candidato aprobado compatible también se exporta directamente con el presupuesto original. Excluí credenciales, IDs de cuenta, estados activos, sesiones, historiales y resultados.
+- Al importar, validá el archivo completo (hasta 2 MB y 1000 pares), reconstruí mediante candidateAlert y exclusiveBudget y rechazá reglas incompatibles. Presentá una vista previa. Tras confirmación agregá solo pares elegidos sin exclusiva previa, con IDs locales nuevos y enabled en falso. Persistí una vez mediante MarketContext. No emitas órdenes ni actives escaneo. Mantené las preferencias globales de destino.
+- Radar usa radar-worker.js y radar-engine.js para separar seguimiento y estadísticas de la operatoria. Cubrí listados de futuros, Spot y Pre-Market, agenda, exposición, máximos, retrocesos y exportación CSV. Los gráficos utilizan exclusivamente observaciones disponibles. Diferenciá los contratos sin anuncio verificado.
+- Combiná el WebSocket oficial con el directorio público de Binance al iniciar y periódicamente. Recuperá hasta diez artículos por categoría, deduplicá por código o fecha y título, conservá enlaces y consultá el cuerpo antes de inferir eventos. No reproduzcas avisos antiguos. Mostrá las tres publicaciones recientes en Resumen y el historial filtrable en Anuncios.
+
+### Entrega y comprobación
+
+Conservá un README.md único, sin historial de actualizaciones. Incluí PROMPT-RECONSTRUCCION.md en Git y en la carpeta y ZIP de Windows. Probá el cruce de medianoche local, la importación con pares repetidos, presupuesto modificado y archivo inválido, la ausencia de activación y el comportamiento de Radar sin credenciales. Revisá que los archivos empaquetados coincidan con las fuentes. No confundas las pruebas automáticas con una validación en cuenta real.
 
 ## Propósito y límites
 

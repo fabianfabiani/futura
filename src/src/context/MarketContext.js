@@ -1,3 +1,4 @@
+import {mergeAlerts} from '../services/portableAlerts';
 import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
 import {alertFilters} from '../services/strategyProfiles';
 import {observeMoves} from '../services/observedMoves';
@@ -35,6 +36,12 @@ export function MarketProvider({ children }) {
     const changed=JSON.stringify(previous.map(signature))!==JSON.stringify(value.map(signature));
     profilesRef.current = value; setProfilesState(value);
     if(changed){scannerRef.current?.refresh(); exclusiveScannerRef.current?.refresh();}
+  };
+  const importAlerts = (text,symbols) => {
+    const previous=currentProfiles();
+    const next=mergeAlerts(previous,text,symbols);
+    setProfiles(next);
+    return next.length-previous.length;
   };
   const saveProfile = (value, id) => {
     const previous = currentProfiles();
@@ -323,7 +330,7 @@ export function MarketProvider({ children }) {
     scannerRef.current?.stop();exclusiveScannerRef.current?.stop();
   };
 
-  return <C.Provider value={{ postBlocks,updatePair, setGlobalAlertVolume, profiles: profiles ?? currentProfiles(), exclusiveError, createCandidateAlert, saveProfile, toggleProfile, deleteProfile, isAlertEnabled, settings, setSettings, market, status, scanning, start, stop,
+  return <C.Provider value={{ postBlocks,updatePair, setGlobalAlertVolume, profiles: profiles ?? currentProfiles(), exclusiveError, createCandidateAlert, importAlerts, saveProfile, toggleProfile, deleteProfile, isAlertEnabled, settings, setSettings, market, status, scanning, start, stop,
     alerts, setAlerts, history, setDayHours, dayLoading, historyStatus, historyRetryAt, historyProgress,
     retryHistory: () => retryHistoryRef.current(), audioStatus, audioError, enableAudio, testSound, lastUpdate, scannerDiagnostics }}>{children}</C.Provider>;
 }

@@ -15,7 +15,7 @@ function validateSources(directory = root) {
   for (const file of runtimeFiles) {
     if (!pkg.build.files.includes(file) || !fs.existsSync(path.join(directory, file))) throw Error(`Falta el módulo de ejecución: ${file}`);
   }
-  for (const file of ['Iniciar-FuturaSignals.ps1', 'Abrir-DEMO.cmd', 'Abrir-REAL.cmd', 'LEEME-PORTABLE.md', 'README.md', 'FEATURES.md', 'ARQUITECTURA.md']) {
+  for (const file of ['Iniciar-FuturaSignals.ps1', 'Abrir-DEMO.cmd', 'Abrir-REAL.cmd', 'LEEME-PORTABLE.md', 'README.md', 'PROMPT-RECONSTRUCCION.md', 'FEATURES.md', 'ARQUITECTURA.md']) {
     if (!fs.existsSync(path.join(directory, file))) throw Error(`Falta el archivo de distribución: ${file}`);
   }
   if (pkg.build.win.artifactName !== 'FuturaSignals.exe') throw Error('El nombre del ejecutable no coincide con el lanzador.');
@@ -65,7 +65,7 @@ function run() {
   const output = path.join(root, 'releases'); fs.mkdirSync(output, { recursive: true });
   const folder = fs.mkdtempSync(path.join(output, `FuturaSignals-${pkg.version}-Windows-x64-`));
   fs.copyFileSync(exe, path.join(folder, 'FuturaSignals.exe'));
-  for (const file of ['Iniciar-FuturaSignals.ps1', 'Abrir-DEMO.cmd', 'Abrir-REAL.cmd', 'LEEME-PORTABLE.md', 'README.md', 'FEATURES.md', 'ARQUITECTURA.md']) fs.copyFileSync(path.join(root, file), path.join(folder, file));
+  for (const file of ['Iniciar-FuturaSignals.ps1', 'Abrir-DEMO.cmd', 'Abrir-REAL.cmd', 'LEEME-PORTABLE.md', 'README.md', 'PROMPT-RECONSTRUCCION.md', 'FEATURES.md', 'ARQUITECTURA.md']) fs.copyFileSync(path.join(root, file), path.join(folder, file));
   const files = fs.readdirSync(folder).sort().map(name => ({ name, sha256: crypto.createHash('sha256').update(fs.readFileSync(path.join(folder, name))).digest('hex') }));
   fs.writeFileSync(path.join(folder, 'manifest.json'), JSON.stringify({ version: pkg.version, builtAt: new Date().toISOString(), platform: 'win32-x64', signed: false, authenticatedTradingValidated: false, windowsManualValidationRequired: true, files }, null, 2));
   // Use the packager's bundled archiver without changing Windows script policy.

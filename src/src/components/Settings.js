@@ -1,4 +1,5 @@
 import {alertIssues,numericLimits} from '../services/strategyProfiles';
+import PortableAlerts from './PortableAlerts';
 import MomentumFields from './MomentumFields';
 import ExclusiveBudget from './ExclusiveBudget';
 import TextField from './EditableField';
@@ -10,7 +11,7 @@ import { SOUND_OPTIONS } from '../services/alertSound';
 import { alpha } from '@mui/material/styles';
 
 export default function Settings() {
-  const { postBlocks,updatePair,exclusiveError, settings, profiles, saveProfile, toggleProfile, deleteProfile, audioStatus, audioError, testSound } = useMarket();
+  const { importAlerts, postBlocks,updatePair,exclusiveError, settings, profiles, saveProfile, toggleProfile, deleteProfile, audioStatus, audioError, testSound } = useMarket();
   const [editing, setEditing] = useState(profiles?.[0]?.id || null);
   const [draft, setDraft] = useState({ ...settings, ...profiles?.[0], direction: profiles?.[0]?.direction || 'BOTH' });
   const form=useRef(null);
@@ -104,6 +105,7 @@ export default function Settings() {
       {draft.entryLogic==='MOMENTUM'&&<Typography variant="caption">Las nuevas alertas Momentum quedan apagadas. Guardá una estrategia propia en Configuración → Estrategia antes de activarlas.</Typography>}
       {exclusiveError&&<Alert severity="warning">Alertas exclusivas: {exclusiveError}</Alert>}
       {error && <Alert severity="error">{error}</Alert>}
+      {importAlerts&&<PortableAlerts profiles={profiles||[]} onImport={importAlerts}/>}
       {(profiles || []).map(profile => <Box key={profile.id} sx={{ display: 'flex', gap: 1, alignItems: 'center', flexWrap: 'wrap', borderBottom: '1px solid', borderColor: 'divider', pb: .5 }}>
         <Button onClick={() => { resetEditor(); setEditing(profile.id); setDraft({ ...settings, ...profile }); setError(''); }}>{profile.name}{profile.entryLogic==='MOMENTUM'?' · Momentum LONG':''}</Button>
         <Typography variant="caption">{profile.threshold}% · {profile.windowMinutes} min · {{ UP: 'Alcista', DOWN: 'Bajista', BOTH: 'Ambas' }[profile.direction]}</Typography>

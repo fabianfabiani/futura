@@ -1,5 +1,11 @@
 # FuturaSignals · funciones actuales
 
+## Hora local y alertas portátiles (1.3.73)
+
+- Ejes y cursores de Operar, Backtesting y Radar siguen la zona horaria de Windows. El calendario de Radar agrupa por fecha local.
+- Config. alertas exporta e importa alertas exclusivas de backtesting por par. El archivo incluye el presupuesto editado y las protecciones. Un candidato compatible también se puede exportar desde los resultados. Las importadas quedan apagadas y reservan su par. Los duplicados existentes se conservan.
+- La entrega de Windows incluye el prompt de reconstrucción.
+
 ## Alertas y anuncios de Binance (1.3.72)
 
 - Al guardar una alerta se resalta el campo inválido y se indica el rango permitido. Momentum LONG empieza con 10 % en 5 minutos, mínimo de 0,001 USDT y volumen de 10 a 15 millones de USDT en 24 h. La vigencia inicial es de 8 segundos y admite de 1 a 15.

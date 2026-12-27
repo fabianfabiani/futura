@@ -22,7 +22,6 @@ export const num = (n, digits = 2) =>
 export const price = (n) => num(n, 10);
 export const percent = (n) => (Number.isFinite(n) ? (n > 0 ? '+' : '') + num(n) + '%' : '—');
 export const pct = (p, b) => (p > 0 && b > 0 ? 100 * (p / b - 1) : null);
-const tz = 'America/Argentina/Buenos_Aires';
 const dateFormat = new Intl.DateTimeFormat('es-AR', {
   weekday: 'short',
   day: '2-digit',
@@ -31,7 +30,6 @@ const dateFormat = new Intl.DateTimeFormat('es-AR', {
   hour: '2-digit',
   minute: '2-digit',
   second: '2-digit',
-  timeZone: tz,
 });
 export const date = (t) => (t ? dateFormat.format(t) : 'Sin confirmar');
 export const period = (n) => (n >= 1440 ? n / 1440 + ' d' : n >= 60 ? n / 60 + ' h' : n + ' min');

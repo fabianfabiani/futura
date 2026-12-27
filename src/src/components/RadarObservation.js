@@ -1,3 +1,4 @@
+import {chartTime} from '../services/chartTime';
 import React, { useEffect, useRef, useState } from 'react';
 import { Box, Button, Paper, Typography, useTheme } from '@mui/material';
 import { createChart, CandlestickSeries, HistogramSeries, createSeriesMarkers } from 'lightweight-charts';
@@ -8,11 +9,13 @@ function Chart({ id, step, rows }) {
     api = useRef(),
     theme = useTheme();
   useEffect(() => {
+    const time = chartTime(step < 60);
     const chart = createChart(host.current, {
+      localization: time.localization,
       autoSize: true,
       layout: { background: { color: theme.palette.background.paper }, textColor: theme.palette.text.secondary },
       grid: { vertLines: { color: theme.palette.divider }, horzLines: { color: theme.palette.divider } },
-      timeScale: { timeVisible: true, secondsVisible: step < 60 },
+      timeScale: { tickMarkFormatter: time.tickMarkFormatter, timeVisible: true, secondsVisible: step < 60 },
     });
     const candles = chart.addSeries(CandlestickSeries, {
       upColor: '#20c997',
@@ -97,7 +100,7 @@ export default function RadarObservation({ event: e, data, now, duration }) {
           </Button>
         ))}
         <Typography variant="caption" sx={{ ml: 'auto' }} color={active ? 'success.main' : 'text.secondary'}>
-          {active ? 'En vivo' : e.opened ? 'Última muestra' : 'Esperando operaciones'} · ARG
+          {active ? 'En vivo' : e.opened ? 'Última muestra' : 'Esperando operaciones'} · Hora local
         </Typography>
       </Box>
       <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.6, my: 1 }}>

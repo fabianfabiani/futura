@@ -1,3 +1,4 @@
+import {chartTime} from '../services/chartTime';
 import ChartFrame from './ChartFrame';
 import {useTheme} from '@mui/material/styles';
 import {chartAppearance} from '../services/chartAppearance';
@@ -10,7 +11,8 @@ export default function BacktestCharts({result,run,trade,compact=false,trades=[]
   if(!result||!run)return;
   let charts=[],observer;
   try{
-   const options={layout:{background:{color:'#10161e'},textColor:'#c7d0dc'},grid:{vertLines:{color:'#202a36'},horzLines:{color:'#202a36'}},timeScale:{timeVisible:true,lockVisibleTimeRangeOnResize:true},height:priceHost.current.clientHeight||270};
+   const time=chartTime();
+   const options={localization:time.localization,layout:{background:{color:'#10161e'},textColor:'#c7d0dc'},grid:{vertLines:{color:'#202a36'},horzLines:{color:'#202a36'}},timeScale:{tickMarkFormatter:time.tickMarkFormatter,timeVisible:true,lockVisibleTimeRangeOnResize:true},height:priceHost.current.clientHeight||270};
    const chart=createChart(priceHost.current,{...options,width:priceHost.current.clientWidth});charts.push(chart);
    const lowest=Math.min(...result.candles.map(c=>c.low)),precision=Math.min(10,Math.max(2,4-Math.floor(Math.log10(lowest))));
    const candles=chart.addSeries(CandlestickSeries,{priceFormat:{type:'price',precision,minMove:10**-precision},upColor:'#0ecb81',downColor:'#f6465d',borderVisible:false,wickUpColor:'#0ecb81',wickDownColor:'#f6465d'});candles.setData(result.candles);

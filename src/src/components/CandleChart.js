@@ -13,6 +13,7 @@ import ChartRuler from './ChartRuler';
 import ExecutionMarkers from './ExecutionMarkers';
 import SettingsOutlinedIcon from '@mui/icons-material/SettingsOutlined';
 import ChartOrders, { chartLevels } from './ChartOrders';
+import {chartTime} from '../services/chartTime';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Box, Button, Checkbox, FormControlLabel, MenuItem, TextField, Typography, IconButton, DialogTitle, DialogContent, DialogActions, Switch } from '@mui/material';
 import { createChart, CandlestickSeries, HistogramSeries, LineSeries, CrosshairMode, LineStyle } from 'lightweight-charts';
@@ -74,12 +75,13 @@ function ChartCanvas({ expanded, height, symbol, prefs, position, markPrice, mar
   }, [symbol, prefs.interval]);
 
   useEffect(() => {
+    const time = chartTime();
     const chart = createChart(container.current, {
       autoSize: true, layout: { background: { color: '#0f141c' }, textColor: '#aeb9c8', fontSize: 11, attributionLogo: true },
       grid: { vertLines: { color: '#19212c' }, horzLines: { color: '#19212c' } },
       crosshair: { mode: CrosshairMode.Normal, vertLine: { visible: true, style: LineStyle.Dashed, width: 1, color: '#95a2b6' }, horzLine: { visible: true, style: LineStyle.Dashed, width: 1, color: '#95a2b6' } },
-      localization: { locale: 'es-AR' },
-      timeScale: { lockVisibleTimeRangeOnResize: true, timeVisible: true, secondsVisible: false, rightOffset: 0, shiftVisibleRangeOnNewBar:false, borderColor: '#293442' },
+      localization: time.localization,
+      timeScale: { tickMarkFormatter: time.tickMarkFormatter, lockVisibleTimeRangeOnResize: true, timeVisible: true, secondsVisible: false, rightOffset: 0, shiftVisibleRangeOnNewBar:false, borderColor: '#293442' },
       rightPriceScale: { borderColor: '#293442', minimumWidth: 85 },
     });
     const candle = chart.addSeries(CandlestickSeries, { upColor: '#0ecb81', downColor: '#f6465d', wickUpColor: '#0ecb81', wickDownColor: '#f6465d', borderVisible: false, priceFormat: { type: 'custom', minMove: 0.00000001, formatter: price } });

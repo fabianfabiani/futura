@@ -1,3 +1,4 @@
+import {localDay} from '../services/chartTime';
 import React, { useEffect, useState } from 'react';
 import {
   Box,
@@ -37,7 +38,7 @@ const iconColor = (e) =>
   e.risk ? '#ff7886' : e.kind === 'Pre-Market' ? '#5bc7ff' : e.market === 'Spot' ? '#22d79d' : '#b69fff';
 const open = (a) => a?.url && window.futuraInformation?.open(a.url).catch(() => {});
 const panel = { p: 1.75, mb: 1 };
-const desc = 'Los contratos recuperados sin anuncio se identifican como «Contrato». Horario de Argentina.';
+const desc = 'Los contratos recuperados sin anuncio se identifican como «Contrato». Hora local de Windows.';
 function Events({ items, pick, now, related, tracking = false }) {
   if (!items.length)
     return (
@@ -53,7 +54,7 @@ function Events({ items, pick, now, related, tracking = false }) {
             {[
               'Par',
               'Evento',
-              'Fecha ARG',
+              'Fecha local',
               ...(tracking ? ['Último', 'Variación', 'Máximo', 'Datos'] : ['Faltan', 'Estado']),
             ].map((k) => (
               <TableCell key={k}>{k}</TableCell>
@@ -231,7 +232,7 @@ export default function Radar() {
       .filter((e) => e.risk)
       .sort((a, b) => Number(!!(b.orders || b.position)) - Number(!!(a.orders || a.position)));
   const next = upcoming[0],
-    startDay = Math.floor((now - 10800000) / day) * day + 10800000;
+    startDay = localDay(now), tomorrow = localDay(now, 1), afterTomorrow = localDay(now, 2);
   const show = (items) => (
     <>
       <Events
@@ -274,7 +275,7 @@ export default function Radar() {
   );
   const monthGroups = new Map();
   for (const e of events.filter((e) => e.at >= startDay && !e.cancelled).reverse()) {
-    const start = Math.floor((e.at - 10800000) / day) * day + 10800000;
+    const start = localDay(e.at);
     if (!monthGroups.has(start)) monthGroups.set(start, []);
     monthGroups.get(start).push(e);
   }
@@ -300,7 +301,7 @@ export default function Radar() {
             : data.stream
               ? '● Contratos en vivo'
               : 'Contratos · conectando'}{' '}
-          · ARG
+          · Hora local
         </Typography>
       </Box>
       <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: 'minmax(0,1fr) 162px' }, gap: 1.5 }}>
@@ -332,11 +333,11 @@ export default function Radar() {
               <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, mb: 1 }}>
                 <Metric
                   title="Lanzamientos hoy"
-                  value={launches.filter((e) => e.at >= startDay && e.at < startDay + day).length}
+                  value={launches.filter((e) => e.at >= startDay && e.at < tomorrow).length}
                 />
                 <Metric
                   title="Mañana"
-                  value={launches.filter((e) => e.at >= startDay + day && e.at < startDay + 2 * day).length}
+                  value={launches.filter((e) => e.at >= tomorrow && e.at < afterTomorrow).length}
                 />
                 <Metric
                   title="Con datos de 24 h"
@@ -422,11 +423,10 @@ export default function Radar() {
                   <b>
                     {start === startDay
                       ? 'Hoy'
-                      : start === startDay + day
+                      : start === tomorrow
                         ? 'Mañana'
                         : new Date(start).toLocaleDateString('es-AR', {
                             dateStyle: 'full',
-                            timeZone: 'America/Argentina/Buenos_Aires',
                           })}
                   </b>
                   {show(list)}
