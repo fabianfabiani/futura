@@ -1,5 +1,11 @@
 # FuturaSignals · funciones actuales
 
+## Capital · primera etapa (1.3.74)
+
+- Gestión opcional de ganancias en REAL. Reserva configurable en Spot USDT por objetivos sobre el resultado neto realizado, con recuperación de pérdidas, revisión de movimientos externos y conciliación en Binance.
+- Reducción progresiva del porcentaje de estrategias seleccionadas, edición manual, pausa, gráficos reales e historial local por cuenta. No se agregaron compras ni búsqueda de oportunidades.
+- Limitaciones y activación en README.md y en Ayuda → Capital.
+
 ## Hora local y alertas portátiles (1.3.73)
 
 - Ejes y cursores de Operar, Backtesting y Radar siguen la zona horaria de Windows. El calendario de Radar agrupa por fecha local.

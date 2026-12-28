@@ -1,6 +1,6 @@
 # FuturaSignals — Prompt de reconstrucción y mantenimiento
 
-Versión de referencia 1.3.73 · [Repositorio principal](https://github.com/fabianfabiani/futura) · rama main.
+Versión de referencia 1.3.74 · [Repositorio principal](https://github.com/fabianfabiani/futura) · rama main.
 
 ## Instrucción para la IA que reciba este documento
 
@@ -11,6 +11,15 @@ Este documento reemplaza como especificación vigente al texto histórico anteri
 ## Comportamiento vigente que debe reproducirse
 
 Este apartado tiene prioridad sobre descripciones históricas. Verificá cada flujo contra las pruebas de la rama entregada y conservá las claves de almacenamiento que ya usan las instalaciones.
+
+### Capital · primera etapa
+
+- Implementá una pestaña Capital con Resumen, Configuración e Historial. La integración usa Capital.js y CapitalRate.js, el puente restringido capitalPulse, capitalState y capitalSave en preload.js y main.js, y los módulos capital.js y capital-service.js en el proceso principal. Conservá las pruebas de capital.test.js y Capital.test.js. No envíes claves al renderer.
+- Estado por identidad verificada de Binance y por instalación. Empezá pausado. Antes de habilitar la regla recurrente, obtené la confirmación del usuario en la app. Solo REAL con interfaz activa. La autorización persiste al reiniciar. La pausa no sube porcentajes ni abandona un envío incierto. No supongas sincronización entre PC.
+- Base inicial con cuenta libre, resultados realizados desde el último objetivo y conciliación exacta en unidades de 10⁻⁸ USDT. Consultá el historial de ingresos de Futuros en intervalos cerrados sin solapamiento. Separá costos, funding, PnL, transferencias y otros movimientos. Conservá el déficit neto hasta su recuperación. Exigí igualdad entre saldo conciliado y billetera. Ante costos en otra moneda o datos incompletos, evitá distribuir y permití una nueva referencia con revisión expresa estando pausado y sin envíos pendientes.
+- Valores iniciales configurables de meta 5 %, reserva 30 % sobre la ganancia efectiva acumulada, reducción 0,1 puntos por meta confirmada y mínimo 3 %. Por defecto elegí solo la estrategia general si es porcentual. Trasladá el porcentaje efectivo a la entrada automática después de esperar al motor, sin alterar órdenes abiertas, manuales, importes fijos o riesgo fijo. Permitir edición manual y presupuestos independientes por perfil. No agregar límites de pérdida diaria.
+- Usá exclusivamente la ruta firmada de Binance para transferencia universal de USDT UMFUTURE_MAIN. Verificá permisos, identidad, saldo transferible, posiciones, órdenes convencionales y condicionales, y diario local. Compartí el bloqueo de mantenimiento con las entradas. Persistí la intención antes del POST. Nunca repitas un envío dudoso. Consultá el historial por ID, tipo, monto y tiempo, conservando enteros grandes. Registrá la reserva y la reducción una sola vez y conciliá el débito en la siguiente lectura. Una salida externa requiere revisión.
+- Gráficos con mediciones reales de billetera y reservas históricas, sin inventar puntos previos. El historial muestra la reserva efectuada, sin atribuirle el saldo actual de Spot. Un posible buscador o motor de compra de criptoactivos sería una etapa distinta, separada de la transferencia. No existen permisos ni rutas de compra en este módulo.
 
 ### Reloj y terminal
 

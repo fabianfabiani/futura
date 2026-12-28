@@ -1,5 +1,8 @@
 const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('binanceDemo', Object.freeze({
+  capitalPulse: input => ipcRenderer.invoke('binance-demo:capitalPulse', input),
+  capitalState: () => ipcRenderer.invoke('binance-demo:capitalState'),
+  capitalSave: input => ipcRenderer.invoke('binance-demo:capitalSave', input),
   userStreamState: () => ipcRenderer.invoke('binance-demo:userStreamState'),
   onMarkPrice: callback => { if(typeof callback!=='function')throw Error('Callback inválido.');const listener=(_event,data)=>callback({symbol:data.symbol,price:data.price,eventTime:data.eventTime,environment:data.environment});ipcRenderer.on('binance-demo:markPrice',listener);return ()=>ipcRenderer.removeListener('binance-demo:markPrice',listener); },
   onOrderPlan: callback => { if(typeof callback!=='function')throw Error('Callback inválido.');const listener=(_event,data)=>callback(data);ipcRenderer.on('binance-demo:orderPlan',listener);return ()=>ipcRenderer.removeListener('binance-demo:orderPlan',listener); },

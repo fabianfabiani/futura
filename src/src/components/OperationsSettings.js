@@ -1,3 +1,4 @@
+import CapitalRate from './CapitalRate';
 import {useMarket} from '../context/MarketContext';
 import {initialStrategy,ownStrategy,strategyFields,validatedStrategies} from '../services/strategyProfiles';
 import CelebrationSettings from './CelebrationSettings';
@@ -112,7 +113,7 @@ export default function OperationsSettings({active=true}){
  <Paper sx={card}><Typography variant="h6">Entrada y presupuesto</Typography><Box sx={cells}>
  <TextField label="Saldo (USDT)" type={isReal?'text':'number'} value={isReal?balanceHidden?'••••':usdt?Number(usdt.walletBalance).toLocaleString('es-AR',{maximumFractionDigits:0}):'':settings.simulatedBalance} InputProps={{readOnly:isReal,endAdornment:isReal?<BalanceEye/>:undefined}} inputProps={{min:.00000001,step:.01}} onChange={isReal?undefined:numeric('simulatedBalance')} helperText={isReal?(accountError?'Saldo sin actualizar':!usdt?'Esperando saldo de Binance':undefined):undefined}/>
  <TextField select label="Importe en" value={settings.sizeUnit} onChange={numeric('sizeUnit')}><MenuItem value="MARGIN_USDT">USDT</MenuItem><MenuItem value="BALANCE_MARGIN_PERCENT">% del disponible</MenuItem>{custom&&<MenuItem value="RISK_USDT">Riesgo por operación (USDT)</MenuItem>}</TextField>
- {settings.sizeUnit==='RISK_USDT'?field('riskUSDT','Riesgo previsto (USDT)',.00000001):settings.sizeUnit==='BALANCE_MARGIN_PERCENT'?field('walletPercent','Disponible / operación (%)',.00000001,100):field('entryMargin','Importe por operación (USDT)',.00000001)}
+ {settings.sizeUnit==='RISK_USDT'?field('riskUSDT','Riesgo previsto (USDT)',.00000001):settings.sizeUnit==='BALANCE_MARGIN_PERCENT'?<Box>{field('walletPercent','Disponible / operación (%)',.00000001,100)}{isReal&&<CapitalRate id={custom?chosen.id:'general'} base={settings.walletPercent}/>}</Box>:field('entryMargin','Importe por operación (USDT)',.00000001)}
  {field('maxOpenPositions',chosen?'Máx. de esta alerta':'Máx. posiciones abiertas',1,50,1,true)}{field('leverage','Apalancamiento máximo',1,125,1,true)}
  <TextField select label="Margen" value={settings.marginType} onChange={numeric('marginType')}><MenuItem value="CROSSED">CROSS</MenuItem><MenuItem value="ISOLATED">ISOLATED</MenuItem></TextField>
  {!isReal&&field('simulationFeePercent','Comisión SIM (%)',0,5)}

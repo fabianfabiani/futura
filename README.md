@@ -12,6 +12,17 @@ Terminal de escritorio para Windows x64 con scanner de mercado, alertas, órdene
 
 SIM usa la contabilidad local. REAL puede enviar órdenes y producir pérdidas. Los resultados de backtesting son independientes de los resultados de la cuenta. El portable guarda datos en el perfil de Windows y protege las credenciales en ese equipo.
 
+## Capital · gestión de ganancias en REAL
+
+Capital empieza **pausado**. Para usarlo, abrí **Capital → Configuración**. Elegí la meta, la fracción de ganancias que irá a Spot y las estrategias porcentuales que querés reducir. Revisá la confirmación antes de autorizar movimientos reales y recurrentes. Usá una sola PC para administrar la cuenta. La API necesita el [permiso de transferencia universal de Binance](https://developers.binance.com/en/docs/catalog/core-trading-wallet/api/rest-api/asset). Esta función nunca requiere habilitar retiros externos.
+
+- La referencia inicial se registra al estar libre de posiciones, órdenes y ciclos pendientes. Se consideran las ganancias y pérdidas realizadas en Futuros, las comisiones y el funding en USDT desde esa referencia. Las pérdidas deben recuperarse antes de distribuir. Las entradas de capital corrigen la base. Las salidas externas requieren revisión.
+- Valores iniciales editables de 5 % de rentabilidad, 30 % de la ganancia del tramo a Spot, reducción de 0,1 puntos porcentuales por transferencia confirmada y piso de 3 %. El porcentaje se aplica al disponible de nuevas operaciones automáticas seleccionadas. Los controles generales y los presupuestos fijos se conservan. Se puede transferir sin reducir estrategias.
+- Si se supera la meta con posiciones u órdenes abiertas, Capital espera y recalcula el resultado al quedar libre. Una transferencia incierta queda pendiente y se consulta sin repetir el envío. La nueva referencia se establece después de la transferencia confirmada. **Historial** conserva fecha, ID de Binance, importes y cambios de porcentaje. El total transferido es histórico y puede diferir del saldo actual en Spot.
+- Capital funciona con la app abierta en REAL, independientemente del botón Automático de entradas. Si quedó activo, se reanuda al volver a REAL. **Pausar** mantiene los porcentajes efectivos, las confirmaciones pendientes y la referencia. La reanudación incluye los movimientos del intervalo. Desmarcar una estrategia devuelve su porcentaje a la base configurada. Editar la base también reemplaza el ajuste.
+- Cada PC guarda su propia referencia e historial por cuenta. No hay coordinación simultánea entre equipos. Antes de cambiar de PC, pausá la anterior y verificá el historial de Binance. La importación de alertas no transfiere esta autorización. Si faltan datos, hay costos en otra moneda o pasaron más de 85 días sin conciliar, se omite la distribución. Para establecer una nueva referencia pausá Capital, revisá movimientos y usá **Establecer nueva base**. Esta acción excluye las ganancias sin repartir y los movimientos no conciliados y conserva las pérdidas registradas.
+- La primera etapa solo mueve USDT de Futuros a Spot dentro de la misma cuenta. El buscador y las compras Spot quedan fuera de esta entrega.
+
 ## Llevar alertas de backtesting a otra PC
 
 | Paso | Acción |

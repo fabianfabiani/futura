@@ -1,4 +1,5 @@
 import {alertIssues,numericLimits} from '../services/strategyProfiles';
+import CapitalRate from './CapitalRate';
 import PortableAlerts from './PortableAlerts';
 import MomentumFields from './MomentumFields';
 import ExclusiveBudget from './ExclusiveBudget';
@@ -69,6 +70,7 @@ export default function Settings() {
       <TextField size="small" label="No automático" {...feedback('noAutomatic')} value={draft.noAutomatic??settings.noAutomatic??''} onChange={signal('noAutomatic')} placeholder="BTCUSDT, ETHUSDT" multiline minRows={2}/>
       {!!Object.keys(postBlocks||{}).length&&<Box><Typography variant="caption">No automático por cierre · tocá para habilitar</Typography>{Object.keys(postBlocks).map(s=><Button key={s} size="small" onClick={()=>updatePair(s,'','AUTO').catch(e=>setError(e.message))}>{s} ×</Button>)}</Box>}
       {draft.strategy&&<ExclusiveBudget feedback={feedback('budget')} value={draft.strategy.budget} onChange={budget=>setDraft(old=>({...old,strategy:{...old.strategy,budget}}))} research={draft.research?.config}/>}
+      {draft.strategy?.budget?.unit==='PERCENT'&&<CapitalRate id={editing} base={draft.strategy.budget.amount}/>}
       {draft.strategy&&<Typography variant="body2">{draft.strategy.leverage}x · CROSS. Órdenes {(draft.strategy.grid?.count||0)+1}, separación {draft.strategy.grid?.stepPercent||'—'}%, factor {draft.strategy.grid?.factor||'—'}. TP {draft.strategy.protection.tpEnabled?draft.strategy.protection.tpPercent+'%':'apagado'} · SL {draft.strategy.protection.slPercent}% · trailing {draft.strategy.protection.activationPercent||'apagado'} / {draft.strategy.protection.callbackPercent||'—'}%{draft.strategy.protection.maxHours!==undefined?` · duración máxima ${draft.strategy.protection.maxHours} h (requiere la app abierta)`:''}. El presupuesto se aplica solo a posiciones nuevas; los demás parámetros conservan la estrategia del candidato.</Typography>}
     </Box>
     <Box sx={{ display: 'grid', gap: 1.5, minWidth: 0 }}>

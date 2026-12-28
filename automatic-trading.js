@@ -156,6 +156,7 @@ function createAutomaticTrading({client,orders,store,tracker,credentialRevision=
      await verifyPriority();signal.checkMarket=verifyPriority;
    }
    check();
+   signal.capitalKey=p.strategy?p.id:'general';
    const selected=p.strategy?{...p.strategy,maxOpenPositions:frozen.config.maxOpenPositions}:frozen.config;
    const result=await orders.executeAutomatic(p.momentum?{...selected,deviation:p.momentum.slippage}:selected,signal,check);
    const completed={...record,completedAt:now(),durationMs:now()-record.at,status:'DONE',message:'Entrada confirmada'+(result.grid?' y grid activado.':'.'),orderId:result.entry.id,gridId:result.grid?.id};save(completed);return completed;

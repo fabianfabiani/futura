@@ -52,7 +52,7 @@ function reductionQuantity(position, percent, filters) {
   validateQuantity(format(quantity),filters);validateQuantity(format(original-quantity),filters);
   return format(quantity);
 }
-function createDemoOrders({ client, journal, protection, trailing, dca, gridStore, defenseStore, strategyTracker, credentialRevision, gridExecutionMode="EXCHANGE", credentialBinding, onOrderPlan=()=>{}, externalEditStore, symbolSettingsStore, leverageDiagnosticStore }) {
+function createDemoOrders({ adjustCapital, client, journal, protection, trailing, dca, gridStore, defenseStore, strategyTracker, credentialRevision, gridExecutionMode="EXCHANGE", credentialBinding, onOrderPlan=()=>{}, externalEditStore, symbolSettingsStore, leverageDiagnosticStore }) {
   let symbolMemory={},diagnosticMemory=[];
   const preferences=symbolSettingsStore||{get:()=>symbolMemory,set:v=>symbolMemory=v};
   const leverageLogs=leverageDiagnosticStore||{get:()=>diagnosticMemory,set:v=>diagnosticMemory=v};
@@ -87,7 +87,7 @@ function createDemoOrders({ client, journal, protection, trailing, dca, gridStor
         await new Promise(resolve => setTimeout(resolve, 25));
       }
       try { check(); } catch (error) { error.automaticSkip = true; throw error; }
-      return await executeAutomatic(config, signal, check);
+      return await executeAutomatic(adjustCapital?adjustCapital(config,signal):config, signal, check);
     } finally { automaticWaiting--; }
   }
 
@@ -889,7 +889,7 @@ function createDemoOrders({ client, journal, protection, trailing, dca, gridStor
     if(!grid)throw Error('Motor grid no disponible.');busy=true;
     try{return await grid[method](input);}finally{busy=false;}
   }
-  return { simulationRisk, isPriorityBusy:()=>busy||manualWaiting||automaticWaiting>0, reconcileFlat:()=>foreground(async()=>{if(busy)throw Error('Hay una operación en curso; esperá que termine antes de activar Automático.');const pending=journal.get();if(pending)throw Error('Hay un envío pendiente de verificar para '+pending.symbol+'. En Config. operaciones → Conexión Binance, pulsá Verificar última orden. No se repetirá el envío.');busy=true;try{return await reconcileFlat(await client.snapshot());}finally{busy=false;}}), leverageDiagnostics:()=>leverageLogs.get(), symbolSettings, executeManual:input=>foreground(()=>executeManual(input)), previewStrategy:input=>foreground(()=>previewStrategy(input)), submitStrategy:input=>foreground(()=>submitStrategy(input)), executeAutomatic:automaticEntry, verifyAutomaticReady:()=>foreground(async()=>{if(busy)throw Error('Hay una operación en curso.');busy=true;try{const account=await client.snapshot();checkAutomaticReady(account,true);return account;}finally{busy=false;}}), checkAutomaticReady, gridState:()=>grid?.list() || [], previewGrid:input=>gridCommand('preview',input), activateGrid:input=>gridCommand('activate',input?.token), controlGrid:input=>foreground(()=>gridCommand('control',input)),
+  return { capitalTransfer:fn=>maintenance(fn), simulationRisk, isPriorityBusy:()=>busy||manualWaiting||automaticWaiting>0, reconcileFlat:()=>foreground(async()=>{if(busy)throw Error('Hay una operación en curso; esperá que termine antes de activar Automático.');const pending=journal.get();if(pending)throw Error('Hay un envío pendiente de verificar para '+pending.symbol+'. En Config. operaciones → Conexión Binance, pulsá Verificar última orden. No se repetirá el envío.');busy=true;try{return await reconcileFlat(await client.snapshot());}finally{busy=false;}}), leverageDiagnostics:()=>leverageLogs.get(), symbolSettings, executeManual:input=>foreground(()=>executeManual(input)), previewStrategy:input=>foreground(()=>previewStrategy(input)), submitStrategy:input=>foreground(()=>submitStrategy(input)), executeAutomatic:automaticEntry, verifyAutomaticReady:()=>foreground(async()=>{if(busy)throw Error('Hay una operación en curso.');busy=true;try{const account=await client.snapshot();checkAutomaticReady(account,true);return account;}finally{busy=false;}}), checkAutomaticReady, gridState:()=>grid?.list() || [], previewGrid:input=>gridCommand('preview',input), activateGrid:input=>gridCommand('activate',input?.token), controlGrid:input=>foreground(()=>gridCommand('control',input)),
     runGrid:()=>maintenance(async()=>{if(!grid||busy||journal.get()||!grid.list().some(g=>!['FINISHED','CANCELED'].includes(g.status)))return;busy=true;try{await grid.tick();}finally{busy=false;}}),
     saveDca: input => previewDca(input, true), cancelDca: (input = {}) => {
       if (busy || journal.get()) throw Error('Primero verificá la operación pendiente.');

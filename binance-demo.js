@@ -37,7 +37,8 @@ function createFuturesClient({ environment = 'DEMO', fetchImpl = globalThis.fetc
     try {
       const identityRead=method==='GET'&&environment==='REAL'&&
         (path.startsWith('/api/v3/account?')||path.startsWith('/sapi/v1/account/apiRestrictions?'));
-      response = await fetchImpl((identityRead?'https://api.binance.com':runtime.restURL) + path, { method, headers,
+      const transfer=environment==='REAL'&&path.startsWith('/sapi/v1/asset/transfer?')&&['GET','POST'].includes(method);
+      response = await fetchImpl((identityRead||transfer?'https://api.binance.com':runtime.restURL) + path, { method, headers,
         redirect: 'error', signal: AbortSignal.timeout(10000) });
     } catch { throw Object.assign(new Error(`No se pudo conectar con Binance ${environment} (red o tiempo agotado).`), { code: 'NETWORK' }); }
     if (response.status === 429 || response.status === 418) {
@@ -59,7 +60,11 @@ function createFuturesClient({ environment = 'DEMO', fetchImpl = globalThis.fetc
         [-1003, -1015, -1021, -1022, -1100, -1102, -1111, -1121, -2014, -2015, -2019, -2021, -2027].includes(code);
       throw error;
     }
-    try { return await response.json(); }
+    try {
+      // Binance transaction identifiers can exceed the JS safe-integer range.
+      if((path.startsWith('/sapi/v1/asset/transfer?')||path.startsWith('/fapi/v1/income?'))&&response.text)
+        return JSON.parse((await response.text()).replace(/("tranId"\s*:\s*)(-?\d+)(?=\s*[,}])/g,'$1"$2"'));
+      return await response.json(); }
     catch { throw new Error(`Respuesta inválida de Binance ${environment}.`); }
   }
   function getCredentials() {
@@ -71,6 +76,9 @@ function createFuturesClient({ environment = 'DEMO', fetchImpl = globalThis.fetc
   // identifiers for bounded read-back, never a cached assertion of protection.
   const recentProtections=new Map();
   function signed(path,values={},method='GET') {
+    if(path==='/sapi/v1/asset/transfer'&&(environment!=='REAL'||values.type!=='UMFUTURE_MAIN'||
+      !['GET','POST'].includes(method)||method==='POST'&&(values.asset!=='USDT'||!/^\d+(\.\d{1,8})?$/.test(values.amount)||!(Number(values.amount)>0)||Object.keys(values).length!==3)))
+      throw Error('Solo se permite reservar USDT de Futuros a Spot en REAL.');
     if(path==='/fapi/v1/algoOrder'&&values.clientAlgoId){
       if(method==='DELETE')recentProtections.delete(values.clientAlgoId);
       if(method==='POST'&&['STOP','STOP_MARKET','TAKE_PROFIT','TAKE_PROFIT_MARKET'].includes(values.type)){
@@ -96,7 +104,7 @@ function createFuturesClient({ environment = 'DEMO', fetchImpl = globalThis.fetc
     catch(error) {
       // -1021 is an explicit rejection before execution. Never retry network,
       // timeout, duplicate-ID or ambiguous order responses.
-      if(error.code!==-1021||!error.definitiveRejection)throw error;
+      if(path==='/sapi/v1/asset/transfer'||error.code!==-1021||!error.definitiveRejection)throw error;
       await syncClock(true);return send();
     }
   }
