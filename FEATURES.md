@@ -1,5 +1,11 @@
 # FuturaSignals · funciones actuales
 
+## Capital · Oportunidades Spot y Compras Spot (1.3.75)
+
+- Buscador con filtros de recuperación o impulso, volumen, cambio y confirmación en velas cerradas de 15 minutos. Muestra los criterios faltantes y permite elegir pares.
+- Compras reales opcionales en USDT, pausa propia y autorización recurrente. Presupuesto independiente para reservas de Capital o saldo libre de Spot. Protección de saldo, espera por par y límite de precio.
+- Historial local por cuenta. Una sola orden limitada de ejecución inmediata por cierre. Las ejecuciones parciales se contabilizan por el gasto confirmado. Un envío incierto bloquea nuevos envíos hasta conciliarlo.
+
 ## Capital · primera etapa (1.3.74)
 
 - Gestión opcional de ganancias en REAL. Reserva configurable en Spot USDT por objetivos sobre el resultado neto realizado, con recuperación de pérdidas, revisión de movimientos externos y conciliación en Binance.

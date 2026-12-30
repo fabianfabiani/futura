@@ -1,5 +1,8 @@
 const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('binanceDemo', Object.freeze({
+  spotState: () => ipcRenderer.invoke('binance-demo:spotState'),
+  spotSave: input => ipcRenderer.invoke('binance-demo:spotSave', input),
+  spotSearch: input => ipcRenderer.invoke('binance-demo:spotSearch', input),
   capitalPulse: input => ipcRenderer.invoke('binance-demo:capitalPulse', input),
   capitalState: () => ipcRenderer.invoke('binance-demo:capitalState'),
   capitalSave: input => ipcRenderer.invoke('binance-demo:capitalSave', input),

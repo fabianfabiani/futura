@@ -23,6 +23,7 @@ import {
   DialogContent,
   DialogActions,
 } from '@mui/material';
+import Spot from './Spot';
 import { RateContext } from './CapitalRate';
 import { Link } from 'react-router-dom';
 import { useTrading } from '../context/TradingContext';
@@ -332,8 +333,8 @@ function Editor({ data: d, save, saving }) {
         label="Gestión automática de capital REAL"
       />
       <Typography variant="body2" color="text.secondary">
-        Al cumplir el objetivo, Capital espera hasta que no haya posiciones ni órdenes. Transfiere USDT de Futuros
-        a Spot y aplica la reducción al confirmarse. Usá una sola PC para gestionar esta cuenta.
+        Al cumplir el objetivo, Capital espera hasta que no haya posiciones ni órdenes. Transfiere USDT de
+        Futuros a Spot y aplica la reducción al confirmarse. Usá una sola PC para gestionar esta cuenta.
       </Typography>
       <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(220px,1fr))', gap: 2 }}>
         {fields.map(([key, label, min, max]) => (
@@ -353,8 +354,8 @@ function Editor({ data: d, save, saving }) {
         <Typography fontWeight={600}>Estrategias que reducen su porcentaje</Typography>
         <Typography color="text.secondary" variant="body2">
           Solo figuran presupuestos en porcentaje del disponible. El valor actual se usa en nuevas entradas
-          automáticas. Cambiar la base en Configuración reemplaza el ajuste. Al desmarcar una estrategia vuelve a
-          su base. Pausar conserva los porcentajes actuales.
+          automáticas. Cambiar la base en Configuración reemplaza el ajuste. Al desmarcar una estrategia
+          vuelve a su base. Pausar conserva los porcentajes actuales.
         </Typography>
       </Box>
       {!rows.length && (
@@ -408,7 +409,11 @@ function Editor({ data: d, save, saving }) {
         />
       )}
       <Stack direction="row" alignItems="center" gap={2}>
-        <Button variant="contained" disabled={disabled} onClick={() => (draft.enabled ? ask(true) : submit())}>
+        <Button
+          variant="contained"
+          disabled={disabled}
+          onClick={() => (draft.enabled ? ask(true) : submit())}
+        >
           Guardar cambios
         </Button>
         <Button component={Link} to="/operation-settings">
@@ -423,10 +428,10 @@ function Editor({ data: d, save, saving }) {
           <Dialog open={reset} onClose={() => setReset(false)}>
             <DialogTitle>Iniciar otro período de medición</DialogTitle>
             <DialogContent>
-              Usá esta opción si el historial ya no se puede conciliar. El saldo actual de Futuros pasará a ser la
-              referencia. Se descartan las ganancias sin distribuir y los movimientos no conciliados del período
-              anterior. Las pérdidas ya registradas quedan pendientes de recuperar. Se conserva el historial de
-              transferencias y Capital sigue pausado.
+              Usá esta opción si el historial ya no se puede conciliar. El saldo actual de Futuros pasará a
+              ser la referencia. Se descartan las ganancias sin distribuir y los movimientos no conciliados
+              del período anterior. Las pérdidas ya registradas quedan pendientes de recuperar. Se conserva el
+              historial de transferencias y Capital sigue pausado.
             </DialogContent>
             <DialogActions>
               <Button onClick={() => setReset(false)}>Cancelar</Button>
@@ -454,7 +459,7 @@ function Editor({ data: d, save, saving }) {
           <Typography sx={{ mt: 2 }}>
             La reducción es de {parse(draft.step)} puntos por objetivo para{' '}
             {selected.map((r) => r.name).join(', ') || 'ninguna estrategia'}. Se requiere el permiso de
-            transferencia universal. No se compran criptomonedas.
+            transferencia universal. Esta autorización solo transfiere USDT.
           </Typography>
         </DialogContent>
         <DialogActions>
@@ -530,7 +535,14 @@ export default function Capital() {
   const d = data;
   return (
     <Box
-      sx={{ mx: 'auto', maxWidth: 1200, py: 2, display: 'grid', gap: 1.5, gridTemplateColumns: 'minmax(0,1fr)' }}
+      sx={{
+        mx: 'auto',
+        maxWidth: 1200,
+        py: 2,
+        display: 'grid',
+        gap: 1.5,
+        gridTemplateColumns: 'minmax(0,1fr)',
+      }}
     >
       <Stack direction="row" alignItems="center" flexWrap="wrap" gap={1}>
         <Typography variant="h5" fontWeight={700}>
@@ -539,30 +551,38 @@ export default function Capital() {
         <Chip
           size="small"
           label={
-            d.hold
+            'Transferencias · ' +
+            (d.hold
               ? 'En revisión'
               : d.pending
                 ? 'Pendiente'
                 : d.config.enabled
                   ? d.started
-                    ? 'Activo'
+                    ? 'Activas'
                     : 'Esperando base'
-                  : 'Pausado'
+                  : 'Pausadas')
           }
           color={d.hold || d.pending ? 'warning' : d.config.enabled ? 'success' : 'default'}
         />
-        <Typography color="text.secondary" variant="caption">
-          Futuros → Spot · USDT
-        </Typography>
+        {d.spotStatus && (
+          <Chip
+            size="small"
+            color={
+              d.spotStatus === 'Activas' ? 'success' : d.spotStatus === 'Pendiente' ? 'warning' : 'default'
+            }
+            onClick={() => go('Compras Spot')}
+            label={'Compras Spot · ' + d.spotStatus}
+          />
+        )}
         <Box sx={{ flex: 1 }} />
         {d.config.enabled && (
           <Button disabled={saving} color="warning" onClick={() => save({ pause: true })}>
-            Pausar
+            Pausar transferencias
           </Button>
         )}
       </Stack>
       <Stack direction="row" flexWrap="wrap" gap={1}>
-        {['Resumen', 'Configuración', 'Historial'].map((label) => (
+        {['Resumen', 'Configuración', 'Historial', 'Oportunidades Spot', 'Compras Spot'].map((label) => (
           <Button
             size="small"
             key={label}
@@ -588,6 +608,9 @@ export default function Capital() {
         <Typography variant="body2" color="text.secondary">
           {d.status}
         </Typography>
+      )}
+      {(tab === 'Oportunidades Spot' || tab === 'Compras Spot') && (
+        <Spot key={d.account} account={d.account} tab={tab} go={go} />
       )}
       {tab === 'Resumen' && <Summary data={d} />}
       {tab === 'Configuración' && (

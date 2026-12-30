@@ -1,6 +1,6 @@
 # FuturaSignals
 
-Terminal de escritorio para Windows x64 con scanner de mercado, alertas, órdenes manuales y automáticas de Binance USD-M Futures, estadísticas, Radar e investigación histórica.
+Terminal de escritorio para Windows x64 con scanner de mercado, alertas, órdenes manuales y automáticas de Binance USD-M Futures, reservas de capital, búsqueda y compras Spot, estadísticas, Radar e investigación histórica.
 
 **[Prompt para reconstruir el programa con una IA](PROMPT-RECONSTRUCCION.md)** · [Arquitectura](ARQUITECTURA.md) · [Detalle de funciones](FEATURES.md)
 
@@ -21,7 +21,18 @@ Capital empieza **pausado**. Para usarlo, abrí **Capital → Configuración**. 
 - Si se supera la meta con posiciones u órdenes abiertas, Capital espera y recalcula el resultado al quedar libre. Una transferencia incierta queda pendiente y se consulta sin repetir el envío. La nueva referencia se establece después de la transferencia confirmada. **Historial** conserva fecha, ID de Binance, importes y cambios de porcentaje. El total transferido es histórico y puede diferir del saldo actual en Spot.
 - Capital funciona con la app abierta en REAL, independientemente del botón Automático de entradas. Si quedó activo, se reanuda al volver a REAL. **Pausar** mantiene los porcentajes efectivos, las confirmaciones pendientes y la referencia. La reanudación incluye los movimientos del intervalo. Desmarcar una estrategia devuelve su porcentaje a la base configurada. Editar la base también reemplaza el ajuste.
 - Cada PC guarda su propia referencia e historial por cuenta. No hay coordinación simultánea entre equipos. Antes de cambiar de PC, pausá la anterior y verificá el historial de Binance. La importación de alertas no transfiere esta autorización. Si faltan datos, hay costos en otra moneda o pasaron más de 85 días sin conciliar, se omite la distribución. Para establecer una nueva referencia pausá Capital, revisá movimientos y usá **Establecer nueva base**. Esta acción excluye las ganancias sin repartir y los movimientos no conciliados y conserva las pérdidas registradas.
-- La primera etapa solo mueve USDT de Futuros a Spot dentro de la misma cuenta. El buscador y las compras Spot quedan fuera de esta entrega.
+- La transferencia mueve USDT dentro de la misma cuenta. Las compras de criptomonedas se autorizan por separado.
+
+## Capital · Oportunidades Spot y Compras Spot
+
+1. En REAL con cuenta vinculada, abrí **Capital → Oportunidades Spot** y pulsá **Buscar ahora**. Se usa información pública de Binance. La búsqueda no da permiso para operar.
+2. Elegí **Recuperación** para exigir un retroceso desde el máximo móvil de 24 h o **Impulso alcista** para exigir una suba en 24 h. Se filtra el volumen negociado en millones de USDT. Se analizan las velas de los 30 candidatos con más volumen después de esos filtros y de todos los pares que hayas elegido. Se exige que la última vela cerrada de 15 min haya subido, que su volumen supere el umbral relativo al promedio de las 20 anteriores y que el último precio sostenga el cierre. Las señales no garantizan ganancias.
+3. Usá **Elegir** o escribí hasta 12 pares en **Compras Spot**. La selección es un borrador hasta confirmar la activación. Mientras las compras estén activas, explorar con otros filtros no cambia la autorización.
+4. Elegí **Reservas de Capital** o **Saldo libre Spot**. La primera limita el gasto al total histórico confirmado por Capital en esta PC menos lo comprado con esa fuente. La segunda puede usar cualquier USDT libre en Spot y no necesita transferencias previas. Ambas comparten la billetera Spot. No se identifican depósitos individuales. Si movés fondos por otra vía, revisá los límites y el saldo que querés conservar.
+5. Indicá USDT por compra, tope acumulado por fuente, USDT libres a conservar, espera por par y desvío máximo respecto del cierre. Los importes son brutos, sin comisiones. Los topes no se reinician al pausar ni al cambiar de fuente. El saldo se comprueba de nuevo antes de cada intento.
+6. **Revisar y activar → Activar compras reales** requiere el [permiso de trading Spot](https://developers.binance.com/en/docs/catalog/core-trading-wallet/api/rest-api/account). No requiere retiros. La compra arranca pausada, sin pares ni montos preseleccionados. Al confirmar, la regla queda vigente en esta instalación y se reanuda con la aplicación abierta en REAL. **Pausar compras** detiene nuevas compras, incluso si hay una consulta en curso. No cancela lo ya enviado. Las transferencias y el automático de Futuros se pausan por separado.
+7. Por cada nuevo cierre de 15 minutos se permite una orden como máximo en los primeros 150 segundos. Se prioriza el mayor volumen relativo entre señales autorizadas fuera de la espera. Se usa [BUY LIMIT IOC](https://developers.binance.com/en/docs/catalog/core-trading-spot-trading/api/rest-api/trade) al mejor precio vendedor dentro del desvío, respetando paso de precio, lote y monto permitido. Si no se completa, se cancela el resto. El historial registra las ejecuciones brutas incluso parciales. Las ventas quedan a cargo del usuario.
+8. Un envío incierto se guarda y se vuelve a consultar por identificador, sin repetirlo. Si Binance no devuelve un resultado definitivo, las compras quedan bloqueadas. Revisá el identificador en Binance. El registro y los límites son locales por cuenta. Usá una sola PC.
 
 ## Llevar alertas de backtesting a otra PC
 

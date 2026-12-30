@@ -1,6 +1,6 @@
 # FuturaSignals — Prompt de reconstrucción y mantenimiento
 
-Versión de referencia 1.3.74 · [Repositorio principal](https://github.com/fabianfabiani/futura) · rama main.
+Versión de referencia 1.3.75 · [Repositorio principal](https://github.com/fabianfabiani/futura) · rama main.
 
 ## Instrucción para la IA que reciba este documento
 
@@ -19,7 +19,14 @@ Este apartado tiene prioridad sobre descripciones históricas. Verificá cada fl
 - Base inicial con cuenta libre, resultados realizados desde el último objetivo y conciliación exacta en unidades de 10⁻⁸ USDT. Consultá el historial de ingresos de Futuros en intervalos cerrados sin solapamiento. Separá costos, funding, PnL, transferencias y otros movimientos. Conservá el déficit neto hasta su recuperación. Exigí igualdad entre saldo conciliado y billetera. Ante costos en otra moneda o datos incompletos, evitá distribuir y permití una nueva referencia con revisión expresa estando pausado y sin envíos pendientes.
 - Valores iniciales configurables de meta 5 %, reserva 30 % sobre la ganancia efectiva acumulada, reducción 0,1 puntos por meta confirmada y mínimo 3 %. Por defecto elegí solo la estrategia general si es porcentual. Trasladá el porcentaje efectivo a la entrada automática después de esperar al motor, sin alterar órdenes abiertas, manuales, importes fijos o riesgo fijo. Permitir edición manual y presupuestos independientes por perfil. No agregar límites de pérdida diaria.
 - Usá exclusivamente la ruta firmada de Binance para transferencia universal de USDT UMFUTURE_MAIN. Verificá permisos, identidad, saldo transferible, posiciones, órdenes convencionales y condicionales, y diario local. Compartí el bloqueo de mantenimiento con las entradas. Persistí la intención antes del POST. Nunca repitas un envío dudoso. Consultá el historial por ID, tipo, monto y tiempo, conservando enteros grandes. Registrá la reserva y la reducción una sola vez y conciliá el débito en la siguiente lectura. Una salida externa requiere revisión.
-- Gráficos con mediciones reales de billetera y reservas históricas, sin inventar puntos previos. El historial muestra la reserva efectuada, sin atribuirle el saldo actual de Spot. Un posible buscador o motor de compra de criptoactivos sería una etapa distinta, separada de la transferencia. No existen permisos ni rutas de compra en este módulo.
+- Gráficos con mediciones reales de billetera y reservas históricas, sin inventar puntos previos. El historial muestra la reserva efectuada, sin atribuirle el saldo actual de Spot. La autorización de transferencia nunca autoriza una compra.
+
+### Capital · oportunidades y compra Spot
+
+- Integrá Spot.js en Capital.js con dos vistas y pausa independiente. Exponé solo spotState, spotSearch y spotSave sobre IPC confiable. El pulso de Capital informa si la app está abierta en REAL. El servicio principal spot-service.js conserva por identidad de cuenta el permiso recurrente, configuración, topes y gasto por fuente, intención pendiente e historial. Empezá sin pares, importes ni compras activas. Exigí autorización explícita para cada activación y para cambiar la fuente.
+- spot-market.js analiza pares TRADING Spot USDT con LIMIT, 30 candidatos por volumen tras filtrar y hasta 12 pares elegidos. Para la compra analizá exclusivamente los autorizados. Elegí recuperación desde máximo de 24 h o impulso por variación de 24 h. Pedí suba y volumen USDT de la última vela cerrada de 15 min respecto del promedio de las 20 anteriores, datos continuos y precio que sostenga el cierre. La búsqueda no envía órdenes.
+- spot-client.js limita el transporte a datos de mercado, cuenta, permisos, consulta por origClientOrderId y BUY LIMIT IOC Spot USDT. Verificá cuenta, reloj, saldo libre, permiso, capital reservado si corresponde, tope acumulado, espera por símbolo, lote, precio y nocional. No confundir reservas históricas con fondos segregados. Usá unidades enteras de 10⁻⁸. Un solo envío por nuevo cierre, vigencia de 150 s y desvío máximo sobre el cierre. No habilitar ventas, margen ni retiros.
+- Persistí antes del POST. Conciliá resultados inciertos incluso al pausar o reiniciar, sin reenvío. Actualizá el gasto bruto por fuente solo con ejecuciones confirmadas, incluidas parciales. Mantené spot.test.js y Spot.test.js, el empaquetado y la validación de los tres módulos. No agregues datos de demostración a la aplicación.
 
 ### Reloj y terminal
 
