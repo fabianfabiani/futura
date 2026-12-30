@@ -59,3 +59,26 @@ test('defense alone saves the REAL position identity without editing TP, SL or t
   expect(engine.actions.configurePosition).not.toHaveBeenCalled();
  }finally{window.binanceDemo=previous;}
 });
+
+test('B and C share a limit, C can run alone and invalid loss steps cannot be saved', async()=>{
+ const previous=window.binanceDemo;
+ const config={enabled:false,recovery:true,loss:false,waitGrid:true,limit:60,activation:30,levels:[{bounce:5,percent:10},{bounce:10,percent:15},{bounce:15,percent:25}],lossLevels:[1,2,3].map(loss=>({loss,percent:20}))};
+ const save=jest.fn(async input=>({ok:true,data:{...input,revision:'b'}}));
+ window.binanceDemo={defenseState:async()=>({ok:true,data:{revision:'a',config}}),configureDefense:save};
+ const input=text=>{const label=[...document.querySelectorAll('label')].find(l=>l.textContent===text);return label.control||label.querySelector('input');};
+ const toggle=text=>act(()=>input(text).click());
+ const fill=(label,value)=>act(()=>{const field=input(label);Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(field,value);field.dispatchEvent(new Event('input',{bubbles:true}));});
+ try{
+  await open();toggle('Reducción defensiva');
+  expect(input('Esperar a que finalice el grid').checked).toBe(true);
+  expect(input('B · Recuperación').checked).toBe(true);
+  toggle('C · Pérdida acumulada');expect(input('B · Recuperación').checked).toBe(true);
+  fill('Pérdida 2 %','1');expect(button('Guardar cambios').disabled).toBe(true);
+  fill('Pérdida 2 %','1,75');fill('Límite conjunto %','55');
+  toggle('B · Recuperación');expect(input('C · Pérdida acumulada').checked).toBe(true);
+  toggle('Esperar a que finalice el grid');expect(document.body.textContent).toContain('cancelará las reentradas');
+  await act(async()=>button('Guardar cambios').click());
+  expect(save).toHaveBeenCalledWith(expect.objectContaining({config:expect.objectContaining({enabled:true,recovery:false,loss:true,limit:'55',waitGrid:false,lossLevels:[{loss:1,percent:20},{loss:'1,75',percent:20},{loss:3,percent:20}]})}));
+  expect(engine.actions.configurePosition).not.toHaveBeenCalled();
+ }finally{window.binanceDemo=previous;}
+});

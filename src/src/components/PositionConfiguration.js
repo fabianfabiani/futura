@@ -31,7 +31,7 @@ export default function PositionConfiguration({engine,position,onClose}) {
  const trailChange=fields=>setDraft(old=>({...old,trail:{...old.trail,...fields}}));
  const disabled=busy||!engine.capabilities.edit;
  async function save(){
-  if(lock.current||disabled||changed||reload||invalid||(!changes.length&&!defense.dirty))return;
+  if(lock.current||disabled||changed||reload||invalid||defense.invalid||(!changes.length&&!defense.dirty))return;
   lock.current=true;setBusy(true);setError('');
   try{if(defense.dirty)await defense.save(initial.current.exchangeIdentity);if(changes.length)await engine.actions.configurePosition(initial.current,changes);retry.current=0;onClose();}
   catch(e){if(retry.current<2&&/^La posición cambió;( abrí nuevamente Configurar\.| revisá los niveles\.)$|^La posición cambió antes de modificar la protección\.$/.test(e.message)){retry.current++;retryPosition.current=current;setRetryPending(true);engine.refresh?.();}else{setError(e.message);setReload(true);engine.refresh?.();}}
@@ -58,6 +58,6 @@ export default function PositionConfiguration({engine,position,onClose}) {
    {(!current||reload)&&<Alert severity="info" action={<Button disabled={!current||busy} onClick={reloadData}>Actualizar datos</Button>}>La posición o sus órdenes cambiaron o requieren revisión. Actualizá los datos y revisá tus valores antes de guardar.</Alert>}
    {invalid&&<Alert severity="warning">{invalid}</Alert>}{error&&<Alert severity="error">{error}</Alert>}
   </DialogContent>
-  <DialogActions><Button disabled={busy} onClick={onClose}>Cancelar</Button><Button variant="contained" disabled={disabled||changed||reload||!!invalid||(!changes.length&&!defense.dirty)} onClick={save}>{busy?'Guardando…':'Guardar cambios'}</Button></DialogActions>
+  <DialogActions><Button disabled={busy} onClick={onClose}>Cancelar</Button><Button variant="contained" disabled={disabled||changed||reload||!!invalid||!!defense.invalid||(!changes.length&&!defense.dirty)} onClick={save}>{busy?'Guardando…':'Guardar cambios'}</Button></DialogActions>
  </Dialog>;
 }

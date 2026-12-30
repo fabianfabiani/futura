@@ -349,6 +349,7 @@ app.whenReady().then(() => {
     if(Date.now()-lastHistoryPoll>60000){lastHistoryPoll=Date.now();void refreshHistory().catch(()=>{});}
     priceFeed.setSymbols([...accountSymbols,...orders.trailingSymbols()]);
     await credentialGate.run(() => orders.runTrailing());
+    void credentialGate.run(() => orders.refreshDefense()).catch(()=>{});
     await credentialGate.run(() => orders.runDefense());
     if(Date.now()-lastGridPoll>=5000){lastGridPoll=Date.now();void runGridMonitor();}
    }

@@ -43,12 +43,13 @@ function decimal(value) {
   const [a,b='']=String(value).split('.'); return BigInt(a)*SCALE+BigInt(b.padEnd(36,'0'));
 }
 function format(value) { return `${value/SCALE}.${String(value%SCALE).padStart(36,'0')}`.replace(/\.?0+$/,'') || '0'; }
-function reductionQuantity(position, percent, filters) {
+function reductionQuantity(position, percent, filters, defenseQuantity) {
   const pct=decimal(percent), original=decimal(String(position.quantity).replace(/^-/,''));
   if(!pct || pct>=100n*SCALE)throw Error('Reducir requiere más de 0% y menos de 100%. Para todo, usá Cerrar posición.');
   const gcd=(a,b)=>b?gcd(b,a%b):a;let step=1n;
   for(const f of filters.filter(f=>['LOT_SIZE','MARKET_LOT_SIZE'].includes(f.filterType))){const v=decimal(f.stepSize);if(v)step=step/gcd(step,v)*v;}
-  const quantity=original*pct/(100n*SCALE)/step*step;
+  const quantity=(defenseQuantity===undefined?original*pct/(100n*SCALE):decimal(defenseQuantity))/step*step;
+  if(!quantity||quantity>=original)throw Error('El lote de Binance no permite esta reducción parcial.');
   validateQuantity(format(quantity),filters);validateQuantity(format(original-quantity),filters);
   return format(quantity);
 }
@@ -95,6 +96,15 @@ function createDemoOrders({ adjustCapital, client, journal, protection, trailing
   const grid = gridStore ? createGridExecution({client,store:gridStore,protection,trailing,validateQuantity,credentialRevision,executionMode:gridExecutionMode,shouldYield:yieldMaintenance}) : null;
   const defense=defenseStore&&client.environment==='REAL'?require('./defensive-reduction').createDefense({
     store:defenseStore,skipInherited:symbol=>strategyTracker?.skipDefense(symbol),binding:credentialBinding,grids:()=>grid?.list()||[],history:()=>journal.history?.()||[],
+    readLedger:(...args)=>require('./defense-loss').readLossLedger(client,...args),
+    canCancel:symbol=>!yieldMaintenance()&&!journal.get()&&!!grid?.hasActive(symbol)&&
+      !trailing?.list().some(r=>r.symbol===symbol&&['REVIEW','TRIGGERED','CLOSING'].includes(r.status)),
+    cancelGrid:async(g,expected,check)=>{
+      const current=(await client.snapshot()).positions.find(p=>p.symbol===g.symbol);
+      if(!current||['quantity','entryPrice','updateTime'].some(k=>String(current[k])!==String(expected[k])))throw Error('Cambió la posición del grid.');
+      check();
+      await grid.control({id:g.id,action:'CANCEL'});
+    },
     now:()=>client.serverNow?.()??Date.now(),canSend:symbol=>!yieldMaintenance()&&!journal.get()&&!grid?.hasActive(symbol)&&
       !trailing?.list().some(r=>r.symbol===symbol&&['REVIEW','TRIGGERED','CLOSING'].includes(r.status))
   }):null;
@@ -106,7 +116,7 @@ function createDemoOrders({ adjustCapital, client, journal, protection, trailing
   async function configureDefense(input){
     if(!defense||busy||journal.get())throw Error('Verificá la conexión REAL y las órdenes pendientes.');
     busy=true;
-    try{return defense.configure(input,(await client.snapshot()).positions);}finally{busy=false;}
+    try{const a=await client.snapshot();return defense.configure(input,a.positions,a.assets?.find(x=>x.asset==='USDT')?.walletBalance);}finally{busy=false;}
   }
   async function remember(entry, order, localRejection = false) {
     if (entry.trailingId && !localRejection && (order.symbol !== entry.symbol || order.clientOrderId !== entry.id ||
@@ -349,7 +359,7 @@ function createDemoOrders({ adjustCapital, client, journal, protection, trailing
       const riskClient=entryType==='LIMIT'?{...client,markPrice:async()=>({markPrice:String(input.limitPrice)})}:client;
       const sizingContract=entryType==='LIMIT'?{...contract,filters:contract.filters.filter(f=>f.filterType!=='MARKET_LOT_SIZE')}:contract;
       const sized = ['OPEN','ADD'].includes(action) && input.budget ? await sizeBudget(riskClient, account, sizingContract, input.budget, input.quantityCap) : null;
-      let quantity = validateQuantity(action==='REDUCE'?reductionQuantity(position,input.percent,contract.filters):action === 'CLOSE' ? String(position.quantity).replace(/^-/, '') : sized?.quantity ?? input.quantity, sizingContract.filters);
+      let quantity = validateQuantity(action==='REDUCE'?reductionQuantity(position,input.percent,contract.filters,beforeDispatch?.defenseQuantity):action === 'CLOSE' ? String(position.quantity).replace(/^-/, '') : sized?.quantity ?? input.quantity, sizingContract.filters);
       let estimate = ['OPEN','ADD'].includes(action) ? await assessEntry(riskClient, account, sizingContract, quantity, action==='ADD'?String(position.quantity).replace(/^-/,''):'0', sized?.context) : null;
       if (sized) checkBudget(estimate, sized.budgetCap, input.expectedConfig);
       const projected = requestedProtection ? buildProtection({ symbol, quantity: side === 'BUY' ? quantity : '-' + quantity,
@@ -448,7 +458,7 @@ function createDemoOrders({ adjustCapital, client, journal, protection, trailing
       reconcileResolvedTrailing(account);
       if (trailing && protection) trailing.sync(protection.list().filter(g=>!journal.history?.().some(r=>r.symbol===g.symbol&&r.workingLimit)), account.positions);
       dca?.observe(account.positions);
-      if(!journal.get()){strategyTracker?.sync(account.positions);defense?.sync(account.positions);}
+      if(!journal.get()){strategyTracker?.sync(account.positions);defense?.sync(account.positions,false,account.assets?.find(x=>x.asset==='USDT')?.walletBalance);}
     }
     catch (error) { warning = [warning, error.message].filter(Boolean).join(' '); }
     return { account, warning, grids: grid?.list() || [], dcaPlans: dca?.list() || [], pending: journal.get(), history: journal.history?.() || [], protections: protection?.list() || [], trailing: trailing?.list() || [] };
@@ -909,7 +919,7 @@ function createDemoOrders({ adjustCapital, client, journal, protection, trailing
         const cancel={...input,configure:'LEG',enabled:false};
         return await (grid?.hasActive(input.symbol)?grid.protectionMove(cancel,()=>protection.configureLeg(cancel)):protection.configureLeg(cancel));
       } finally {busy=false;}
-    }), diagnose, defenseState:input=>defense?.view(input), configureDefense:input=>foreground(()=>configureDefense(input)), runDefense:()=>maintenance(runDefense), runTrailing:()=>maintenance(runTrailing,true), stopTrailing, moveProtection:input=>foreground(()=>moveProtection(input)), previewDca, priceTick: tick => {trailing?.accept(tick);defense?.accept(tick);return grid?.accept(tick);}, trailingSymbols: () => trailing?.symbols() || [],
+    }), diagnose, defenseState:input=>defense?.view(input), configureDefense:input=>foreground(()=>configureDefense(input)), refreshDefense:()=>defense?.refresh(), runDefense:()=>maintenance(runDefense), runTrailing:()=>maintenance(runTrailing,true), stopTrailing, moveProtection:input=>foreground(()=>moveProtection(input)), previewDca, priceTick: tick => {trailing?.accept(tick);defense?.accept(tick);return grid?.accept(tick);}, trailingSymbols: () => trailing?.symbols() || [],
     submit: input => foreground(()=>submit(input)), preview: input => foreground(()=>submit({ ...input, action: ['REDUCE','ADD'].includes(input.action)?input.action:'OPEN' }, true)), reconcile:()=>foreground(reconcile), monitor:()=>maintenance(monitor,!!journal.get()), protect:input=>foreground(()=>protect(input)) };
 }
 module.exports = { prepareGridWithCooldown, createDemoOrders, validateQuantity, reductionQuantity };

@@ -252,7 +252,7 @@ function createGridExecution({client,store,protection,trailing,validateQuantity,
     l.exchangeStatus=o.status;l.executedQty=o.executedQty;l.status='REVIEW';
    }
   }
-  if(input.action==='CANCEL'){r.status='CANCELED';r.remainingBudget='0';r.levels=r.levels.map(l=>l.status==='WAITING'?{...l,status:'SKIPPED'}:l);r.message=r.levels.some(l=>l.status==='REVIEW')?'Grid detenido. Hubo una ejecución sin conciliar: revisá posición y TP/SL en Binance.':'Reentradas canceladas. La posición y TP/SL permanecen.';return save(r);}
+  if(input.action==='CANCEL'){r.cancelReason=input.reason||'USER_REQUEST';r.status='CANCELED';r.remainingBudget='0';r.levels=r.levels.map(l=>l.status==='WAITING'?{...l,status:'SKIPPED'}:l);r.message=r.levels.some(l=>l.status==='REVIEW')?'Grid detenido. Hubo una ejecución sin conciliar: revisá posición y TP/SL en Binance.':'Reentradas canceladas. La posición y TP/SL permanecen.';return save(r);}
   if(input.action!=='RESUME')throw Error('Acción de grid inválida.');
   if(r.levels.some(l=>l.status==='REJECTED'))throw Error('Cancelá y recalculá el grid rechazado.');
   await checkPosition(r.symbol,r.expected);const group=await protections(r.symbol);if(group.id!==r.groupId)throw Error('Cambió el ciclo de protección.');r.timeInForce='GTC';r.status='ACTIVE';r.message='Grid reanudado.';return save(r);

@@ -1,5 +1,6 @@
 'use strict';
 const { randomUUID } = require('crypto');
+const { S, amount, abs, fmt, lossLevel, lossValue, planSize } = require('./defense-loss');
 const defaults = {
   enabled: false,
   activation: 30,
@@ -8,21 +9,57 @@ const defaults = {
     { bounce: 10, percent: 15 },
     { bounce: 15, percent: 25 },
   ],
+  recovery: true,
+  loss: false,
+  lossLevels: [
+    { loss: 1, percent: 20 },
+    { loss: 2, percent: 20 },
+    { loss: 3, percent: 20 },
+  ],
+  limit: 60,
+  waitGrid: true,
 };
 function validateDefense(config) {
   if (config?.enabled === false) return { ...defaults, enabled: false };
-  if (typeof config?.enabled !== 'boolean' || !Array.isArray(config.levels) || config.levels.length !== 3)
-    throw Error('Revisá los tres niveles de reducción.');
-  function percent(value) {
-    const s = String(value).trim().replace(',', '.');
-    if (!/^\d{1,2}(\.\d{1,4})?$/.test(s) || !(Number(s) > 0))
+  if (config?.enabled !== true) throw Error('Revisá la reducción defensiva.');
+  function percent(v) {
+    const s = String(v).trim().replace(',', '.');
+    if (!/^\d{1,2}(\.\d{1,4})?$/.test(s) || Number(s) <= 0)
       throw Error('Usá porcentajes mayores a 0 y menores a 100 (hasta 4 decimales).');
     return Number(s);
   }
-  const levels = config.levels.map((l) => ({ bounce: percent(l.bounce), percent: percent(l.percent) }));
-  if (levels.some((l, i) => i && l.bounce <= levels[i - 1].bounce))
-    throw Error('Los retrocesos deben ser crecientes.');
-  return { enabled: config.enabled, activation: percent(config.activation), levels };
+  function levels(rows, key) {
+    if (!Array.isArray(rows) || rows.length !== 3) throw Error('Revisá los tres niveles de reducción.');
+    const steps = rows.map((r) => ({ [key]: percent(r?.[key]), percent: percent(r?.percent) }));
+    if (steps.some((l, i) => i && l[key] <= steps[i - 1][key]))
+      throw Error(
+        key === 'loss' ? 'Las pérdidas deben ser crecientes.' : 'Los retrocesos deben ser crecientes.',
+      );
+    return steps;
+  }
+  const b = {
+    enabled: true,
+    activation: percent(config.activation),
+    levels: levels(config.levels, 'bounce'),
+  };
+  if (['recovery', 'loss', 'lossLevels', 'limit', 'waitGrid'].every((k) => config[k] === undefined)) return b;
+  if (
+    ['recovery', 'loss', 'waitGrid'].some((k) => typeof config[k] !== 'boolean') ||
+    !(config.recovery || config.loss)
+  )
+    throw Error('Elegí B, C o ambas modalidades.');
+  return {
+    ...b,
+    limit: percent(config.limit),
+    recovery: config.recovery,
+    loss: config.loss,
+    waitGrid: config.waitGrid,
+    lossLevels: levels(config.lossLevels, 'loss'),
+  };
+}
+function complete(row) {
+  const c = row.config;
+  return row.capped || ((c.recovery === false || row.done >= 3) && (!c.loss || row.lossDone >= 3));
 }
 const identity = (p) => ({
   quantity: String(p.quantity),
@@ -52,10 +89,73 @@ function settled(g, p) {
 }
 // A row belongs to one observed position. Only a reconciled grid or our own
 // confirmed reduction is allowed to rebind that identity automatically.
-function createDefense({ store, binding, grids, history, now, canSend, skipInherited }) {
-  let state;
+function createDefense({
+  store,
+  binding,
+  grids,
+  history,
+  now,
+  canSend,
+  skipInherited,
+  readLedger,
+  cancelGrid,
+  canCancel,
+}) {
+  let state,
+    refreshing = false;
   const marks = new Map(),
-    retry = new Map();
+    retry = new Map(),
+    ledgers = new Map();
+  const eligible = (r) => r.config.enabled && ['READY', 'TRACKING'].includes(r.status);
+  const key = (r) => JSON.stringify([r.position, r.lastOrder]);
+  function ledger(r) {
+    const v = ledgers.get(r.symbol);
+    return v &&
+      v.key === key(r) &&
+      now() >= v.at &&
+      now() - v.at < 90000 &&
+      Math.floor(now() / 3600000) === Math.floor(v.at / 3600000)
+      ? v
+      : null;
+  }
+  async function refresh() {
+    const s = load();
+    if (!readLedger || !s || refreshing) return;
+    const rows = Object.values(s.rows).filter((r) => {
+      const v = ledgers.get(r.symbol);
+      return (
+        eligible(r) &&
+        r.config.loss &&
+        r.capital &&
+        !(r.lossDone >= 3) &&
+        (!v || v.key !== key(r) || now() >= v.next || (!v.error && !ledger(r)))
+      );
+    });
+    const row = rows.sort(
+      (a, b) => (ledgers.get(a.symbol)?.next || 0) - (ledgers.get(b.symbol)?.next || 0),
+    )[0];
+    if (!row) return;
+    refreshing = true;
+    const k = key(row);
+    const valid = () =>
+      s === state && s.rows[row.symbol] === row && eligible(row) && row.config.loss && key(row) === k;
+    try {
+      const old = ledgers.get(row.symbol);
+      const data = await readLedger(
+        row.symbol,
+        row.position,
+        row.lastOrder,
+        valid,
+        old?.key === k && !old.error ? old : undefined,
+      );
+      if (valid()) ledgers.set(row.symbol, { ...data, key: k, next: now() + 60000 });
+    } catch (e) {
+      if (valid())
+        ledgers.set(row.symbol, { key: k, error: e.message, next: Math.max(now() + 15000, e.retryAt || 0) });
+    } finally {
+      refreshing = false;
+    }
+  }
   function load() {
     const scope = binding()?.fingerprint;
     if (!scope) {
@@ -64,6 +164,7 @@ function createDefense({ store, binding, grids, history, now, canSend, skipInher
     }
     if (scope !== state?.scope) {
       marks.clear();
+      ledgers.clear();
       retry.clear();
       const saved = store.get();
       state =
@@ -84,16 +185,36 @@ function createDefense({ store, binding, grids, history, now, canSend, skipInher
   function view({ symbol } = {}) {
     const s = load(),
       row = s?.rows[symbol];
+    const config = symbol
+      ? row?.config || { ...(s?.config || defaults), enabled: false }
+      : s?.config || defaults;
+    const info = row && config.loss ? ledger(row) : null;
+    const tick = marks.get(symbol);
     return {
       revision: s?.revision,
-      config: symbol ? row?.config || { ...(s?.config || defaults), enabled: false } : s?.config || defaults,
+      config: config.enabled ? config : { ...defaults, ...config },
       status: row?.status,
       done: row?.done || 0,
+      lossDone: row?.lossDone || 0,
       extreme: row?.extreme,
-      error: row?.error,
+      capital: row?.capital,
+      base: row?.base,
+      reduced: row?.base
+        ? Number(((amount(row.base) - abs(amount(row.position.quantity))) * 1000000n) / amount(row.base)) /
+          10000
+        : 0,
+      net: info && fresh(tick, row) ? fmt(lossValue(row.position, tick.price, info.net) / S) : undefined,
+      error:
+        row?.error ||
+        (row && config.loss && eligible(row) && !info && !(row.lossDone >= 3)
+          ? row.capital
+            ? ledgers.get(symbol)?.error || 'C · Verificando el resultado del ciclo.'
+            : 'C · Esperando saldo USDT de referencia.'
+          : undefined),
     };
   }
   function reset(row, status) {
+    if (status !== 'REVIEW') delete row.error;
     row.status = status;
     row.extreme = null;
     row.since = now();
@@ -128,12 +249,30 @@ function createDefense({ store, binding, grids, history, now, canSend, skipInher
         !entry.gridIntentCanceled &&
         !entry.gridId &&
         !relevant.some((g) => g.sourceEntryId === entry.id));
-    if (waiting || (row.gridId && !g) || (g && !settled(g, p))) return 'WAIT_GRID';
+    const early =
+      g &&
+      row.config.waitGrid === false &&
+      row.gridId === g.id &&
+      g.status === 'ACTIVE' &&
+      same(g.expected, p) &&
+      !g.rebasePending &&
+      !g.stopRequested &&
+      g.levels?.length > 0 &&
+      g.levels.every(
+        (l) =>
+          !l.amendment &&
+          (g.executionMode === 'EXCHANGE'
+            ? ['NEW', 'PARTIALLY_FILLED', 'FILLED', 'CANCELED'].includes(l.exchangeStatus) &&
+              Number(l.appliedQty || 0) === Number(l.executedQty || 0)
+            : l.status === 'WAITING' || (l.status === 'FILLED' && l.applied)),
+      );
+    if (waiting || (row.gridId && !g) || (g && !early && !settled(g, p))) return 'WAIT_GRID';
+    if (row.base && abs(amount(p.quantity)) > amount(row.base)) return 'CHANGED';
     if (!same(row.position, p)) return 'CHANGED';
     if (changed || row.status === 'WAIT_GRID' || row.status === 'CHANGED') return 'READY';
     return '';
   }
-  function sync(positions, apply = false) {
+  function sync(positions, apply = false, wallet) {
     const s = load();
     if (!s || (!s.config.enabled && !Object.keys(s.rows).length)) return;
     const old = JSON.stringify(s.rows),
@@ -144,6 +283,7 @@ function createDefense({ store, binding, grids, history, now, canSend, skipInher
         delete s.rows[symbol];
         marks.delete(symbol);
         retry.delete(symbol);
+        ledgers.delete(symbol);
       }
     }
     for (const p of positions) {
@@ -160,8 +300,13 @@ function createDefense({ store, binding, grids, history, now, canSend, skipInher
       if (apply) {
         row.config = s.config;
         row.inherited = true;
-        if (row.status !== 'REVIEW') reset(row, row.done >= row.config.levels.length ? 'DONE' : 'READY');
+        if (row.status !== 'REVIEW') {
+          row.capped = false;
+          reset(row, complete(row) ? 'DONE' : 'READY');
+        }
       }
+      if (row.config.enabled && row.config.loss && !row.capital && Number(wallet) > 0)
+        row.capital = String(wallet);
       if (!row.config.enabled) {
         if (row.status !== 'OFF') reset(row, 'OFF');
       } else if (row.status === 'REVIEW' || row.status === 'DONE') continue;
@@ -169,7 +314,7 @@ function createDefense({ store, binding, grids, history, now, canSend, skipInher
     }
     if (old !== JSON.stringify(s.rows)) persist();
   }
-  function configure(input, positions) {
+  function configure(input, positions, wallet) {
     const s = load();
     if (!s || s.revision !== input.revision)
       throw Error('Cambió la cuenta o la configuración. Volvé a abrir la ventana.');
@@ -190,8 +335,12 @@ function createDefense({ store, binding, grids, history, now, canSend, skipInher
         config,
         inherited: false,
         done: old?.done || 0,
+        lossDone: old?.lossDone || 0,
+        capital: old?.capital,
+        base: old?.base,
+        lastOrder: old?.lastOrder,
       });
-      reset(row, !config.enabled ? 'OFF' : row.done >= config.levels.length ? 'DONE' : 'READY');
+      reset(row, !config.enabled ? 'OFF' : complete(row) ? 'DONE' : 'READY');
     } else {
       s.config = config;
       for (const p of positions) {
@@ -209,7 +358,7 @@ function createDefense({ store, binding, grids, history, now, canSend, skipInher
       }
     }
     s.revision = randomUUID();
-    sync(positions, !symbol && input.applyOpen === true);
+    sync(positions, !symbol && input.applyOpen === true, wallet);
     persist();
     return view(input);
   }
@@ -235,6 +384,7 @@ function createDefense({ store, binding, grids, history, now, canSend, skipInher
     )
       return;
     marks.set(tick.symbol, tick);
+    if (row.config.recovery === false || row.done >= 3) return;
     const price = Number(tick.price),
       avg = Number(row.position.entryPrice),
       sign = Math.sign(Number(row.position.quantity));
@@ -248,41 +398,92 @@ function createDefense({ store, binding, grids, history, now, canSend, skipInher
   }
   function due(row) {
     const tick = marks.get(row.symbol),
-      level = row.config.levels[row.done];
-    if (!row.config.enabled || row.status !== 'TRACKING' || !level || !fresh(tick, row) || !row.extreme)
-      return false;
+      c = row.config;
+    if (!eligible(row) || !fresh(tick, row)) return null;
     const price = Number(tick.price),
-      sign = Math.sign(Number(row.position.quantity));
-    return (
+      sign = Math.sign(Number(row.position.quantity)),
+      level = c.levels[row.done];
+    const b =
+      c.recovery !== false &&
+      row.extreme &&
+      level &&
       sign * (price - Number(row.position.entryPrice)) < 0 &&
       sign * (price - row.extreme) * 100 + 1e-10 >= level.bounce * row.extreme
-    );
+        ? row.done + 1
+        : 0;
+    const loss = c.loss ? lossLevel(row, tick.price, ledger(row)?.net) : 0;
+    const l = loss > (row.lossDone || 0) ? loss : 0;
+    if (!b && !l) return null;
+    if (c.limit == null) return { b, l };
+    return { b, l, ...planSize(row, b, l) };
   }
   async function run(send) {
     const s = load();
     if (!s) return;
-    const row = Object.values(s.rows).find((r) => due(r) && now() >= (retry.get(r.symbol) || 0));
+    // Give each pair a turn. A failed preflight on one must not starve the rest.
+    const row = Object.values(s.rows).find((r) => now() >= (retry.get(r.symbol) || 0) && due(r));
     if (!row) return;
-    const { symbol, position } = row;
-    const guard = () => {
-      if (load() !== s || !due(row) || gate(row, position, grids(), history()) || !canSend(symbol))
+    const { symbol, position } = row,
+      plan = due(row);
+    if (!plan) return;
+    const check = (cancel = false) => {
+      const current = due(row);
+      if (
+        load() !== s ||
+        s.rows[symbol] !== row ||
+        !current ||
+        current.b !== plan.b ||
+        current.l !== plan.l ||
+        current.qty !== plan.qty ||
+        gate(row, position, grids(), history()) ||
+        !(cancel ? canCancel?.(symbol) : canSend(symbol))
+      )
         throw Error('Esperando precio, grid o protecciones.');
     };
+    const guard = () => check();
+    if (plan.qty) guard.defenseQuantity = plan.qty;
     guard.reserve = (entry) => {
       guard();
+      if (plan.qty && amount(entry.quantity) > amount(plan.qty))
+        throw Error('El lote supera la reducción permitida.');
+      row.base = plan.base || row.base || fmt(abs(amount(position.quantity)));
       row.pending = entry.id;
       row.status = 'PENDING';
       delete row.error;
-      entry.defenseStep = row.done + 1;
+      entry.defenseStep = plan.b || plan.l;
+      entry.defensePlan = { b: plan.b, loss: plan.l, atLimit: plan.atLimit === true };
       persist();
     };
     try {
+      if (plan.qty === '0') {
+        if (gate(row, position, grids(), history())) return;
+        row.lossDone = Math.max(row.lossDone || 0, plan.l);
+        row.capped = plan.full;
+        if (complete(row)) row.status = 'DONE';
+        persist();
+        return;
+      }
+      const g = grids().find((g) => g.symbol === symbol && active(g));
+      if (g && row.config.waitGrid === false) {
+        check(true);
+        if (g.id !== row.gridId || !same(g.expected, position))
+          throw Error('Esperando conciliación del grid.');
+        await cancelGrid(g, position, () => check(true));
+        const after = grids().find((item) => item.id === g.id);
+        row.status = after && settled(after, position) ? (row.extreme ? 'TRACKING' : 'READY') : 'WAIT_GRID';
+        row.since = now();
+        marks.delete(symbol);
+        persist();
+        return;
+      }
       guard();
       await send(
         {
           symbol,
           action: 'REDUCE',
-          percent: String(row.config.levels[row.done].percent),
+          percent: String(
+            plan.b ? row.config.levels[plan.b - 1].percent : row.config.lossLevels[plan.l - 1].percent,
+          ),
           expectedPosition: position,
         },
         guard,
@@ -324,20 +525,32 @@ function createDefense({ store, binding, grids, history, now, canSend, skipInher
     const row = load()?.rows[entry.symbol];
     if (row?.pending !== entry.id) return;
     delete row.pending;
-    if (p && record.status === 'FILLED' && Number(record.executedQty) === Number(entry.quantity)) {
-      row.position = identity(p);
-      row.done = entry.defenseStep;
+    const plan = entry.defensePlan || { b: entry.defenseStep, loss: 0 };
+    const filled = amount(record.executedQty) > 0n;
+    const matched =
+      p &&
+      filled &&
+      Math.sign(Number(p.quantity)) === Math.sign(Number(row.position.quantity)) &&
+      abs(amount(p.quantity)) + amount(record.executedQty) === abs(amount(row.position.quantity));
+    if (filled) {
+      row.done = Math.max(row.done || 0, plan.b);
+      row.lossDone = Math.max(row.lossDone || 0, plan.loss);
+      row.lastOrder = record.orderId == null ? undefined : String(record.orderId);
+      if (matched) row.position = identity(p);
       delete row.gridId;
-      row.status = row.done === row.config.levels.length ? 'DONE' : 'TRACKING';
+      ledgers.delete(entry.symbol);
+    }
+    if (matched && record.status === 'FILLED' && amount(record.executedQty) === amount(entry.quantity)) {
+      row.capped = plan.atLimit === true;
+      row.status = complete(row) ? 'DONE' : row.extreme ? 'TRACKING' : 'READY';
       row.since = now();
       marks.delete(entry.symbol);
     } else {
-      if (Number(record.executedQty) > 0) row.done = entry.defenseStep;
       row.status = 'REVIEW';
       row.error = 'Revisá la ejecución y las protecciones antes de reactivar.';
     }
     persist();
   }
-  return { view, configure, sync, accept, run, result, cycle };
+  return { view, configure, sync, accept, run, result, cycle, refresh };
 }
-module.exports = { createDefense, validateDefense, settled };
+module.exports = { createDefense, validateDefense, settled, defaults };
